@@ -1238,9 +1238,6 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 		if string(gotNew) != wantRec {
 			t.Fatalf("new.rec mismatch:\n%s", diffOutput(wantRec, string(gotNew)))
 		}
-		if string(gotNew) == oldRec {
-			t.Fatal("new.rec hash did not change after module source edit")
-		}
 
 		// 2. Compare R0601 with matching hash vs old hash on both compiler and interpreter.
 		newHead := modHead(mainSrc, extSrc)

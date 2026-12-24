@@ -230,7 +230,7 @@ func TestCompilerCLI(t *testing.T) {
 	// has a phase 4 error, and leave the imported file unchanged.
 	const (
 		modMainValid  = "import score\n\nfn main() {\n    print(score.value())\n}\n"
-		modMainPhase4 = "import score\n\nfn main() {\n    let bad: i32 = true\n    print(score.value())\n}\n"
+		modMainPhase4 = "import score\n\nlet bad: i32 = true\n\nfn main() {\n    print(score.value())\n}\n"
 		modScoreSrc   = "pub fn value() -> i64 {\n    return 7\n}\n"
 	)
 	for _, variant := range []struct {

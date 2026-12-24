@@ -212,6 +212,8 @@ fn main() {
 		{"a.chi --replay bad.rec", 2, "", usage},
 		{"a.chi --replay bad_later.rec", 2, "", usage},
 		{"a.chi --replay old.rec", 2, "", usage},
+		{"a.chi --replay v4.rec", 2, "", usage},
+		{"a.chi --replay v7.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
 
 		// --record-version is not an option of rule 12.5 and must be refused as unknown.

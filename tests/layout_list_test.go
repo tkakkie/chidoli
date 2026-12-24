@@ -1037,9 +1037,9 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 			checkPickDefsC: true,
 		},
 		{
-			// 24.6, 24.8, 24.9: two differently sized uses (i64 and u16).
-			// later_called() precedes main() in source order, so Cell[i64]'s origin
-			// precedes Cell[u16]'s even though main() encounters u16 first.
+			// 24.6, 24.8, 24.9: two differently sized uses (u16 and i64).
+			// later_called() precedes main() in source order, so Cell[u16]'s origin
+			// precedes Cell[i64]'s, unlike the order of the calls from main() and of the names.
 			// copy reports max(8, 2) = 8 once; --checks reports bounds check once;
 			// emitted C has two chdg_*_chdu_util__pick specializations.
 			name: "two_uses_origin_order",
@@ -1047,32 +1047,32 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 				"util.chi": utilSrc,
 				"main.chi": "import util\n" +
 					"\n" +
-					"fn later_called() -> i64 {\n" +
-					"    let big: [2]util.Cell[i64] = [util.Cell{tag: 1, val: 10}, util.Cell{tag: 2, val: 20}]\n" +
-					"    return util.pick(big, 1)\n" +
+					"fn later_called() -> u16 {\n" +
+					"    let early: [2]util.Cell[u16] = [util.Cell{tag: 1, val: 10}, util.Cell{tag: 2, val: 20}]\n" +
+					"    return util.pick(early, 1)\n" +
 					"}\n" +
 					"\n" +
 					"fn main() {\n" +
-					"    let small: [2]util.Cell[u16] = [util.Cell{tag: 1, val: 7}, util.Cell{tag: 2, val: 8}]\n" +
-					"    print(util.pick(small, 0))\n" +
+					"    let late: [2]util.Cell[i64] = [util.Cell{tag: 1, val: 7}, util.Cell{tag: 2, val: 8}]\n" +
+					"    print(util.pick(late, 0))\n" +
 					"    print(later_called())\n" +
 					"}\n",
 			},
 			wantChecks: "util.chi:7:12: copy of 8 bytes\n" +
 				"util.chi:7:19: bounds check\n",
-			wantLayout: "util.chi:1:12: struct Cell[i64]: size 16, alignment 8, padding 7\n" +
-				"util.chi:2:5:   field tag: offset 0, size 1\n" +
-				"util.chi:3:5:   field val: offset 8, size 8\n" +
-				"util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
+			wantLayout: "util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
 				"util.chi:2:5:   field tag: offset 0, size 1\n" +
 				"util.chi:3:5:   field val: offset 2, size 2\n" +
+				"util.chi:1:12: struct Cell[i64]: size 16, alignment 8, padding 7\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 8, size 8\n" +
 				"util.chi:7:12: copy of 8 bytes\n",
-			wantCombined: "util.chi:1:12: struct Cell[i64]: size 16, alignment 8, padding 7\n" +
-				"util.chi:2:5:   field tag: offset 0, size 1\n" +
-				"util.chi:3:5:   field val: offset 8, size 8\n" +
-				"util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
+			wantCombined: "util.chi:1:12: struct Cell[u16]: size 4, alignment 2, padding 1\n" +
 				"util.chi:2:5:   field tag: offset 0, size 1\n" +
 				"util.chi:3:5:   field val: offset 2, size 2\n" +
+				"util.chi:1:12: struct Cell[i64]: size 16, alignment 8, padding 7\n" +
+				"util.chi:2:5:   field tag: offset 0, size 1\n" +
+				"util.chi:3:5:   field val: offset 8, size 8\n" +
 				"util.chi:7:12: copy of 8 bytes\n" +
 				"util.chi:7:19: bounds check\n",
 			wantPickDefsC:  2,

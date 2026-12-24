@@ -702,27 +702,34 @@ var (
 // notice changes, additions, or removals in the implementation tree.
 func recordImplDeps(t *testing.T, cmdDir string) {
 	t.Helper()
+	if err := readImplDeps(cmdDir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readImplDeps(cmdDir string) error {
 	implRoot, err := implRootDir(cmdDir)
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 
 	recordedImplDepsMu.Lock()
 	defer recordedImplDepsMu.Unlock()
 	if recordedImplDeps[implRoot] {
-		return
+		return nil
 	}
 
 	if err := touchBuildFile("../go.mod", false); err != nil {
-		t.Fatalf("recording build dependency ../go.mod: %v", err)
+		return fmt.Errorf("recording build dependency ../go.mod: %w", err)
 	}
 	if err := touchBuildFile("../go.sum", true); err != nil {
-		t.Fatalf("recording build dependency ../go.sum: %v", err)
+		return fmt.Errorf("recording build dependency ../go.sum: %w", err)
 	}
 	if err := walkBuildDeps(implRoot); err != nil {
-		t.Fatalf("recording build dependencies under %s: %v", implRoot, err)
+		return fmt.Errorf("recording build dependencies under %s: %w", implRoot, err)
 	}
 	recordedImplDeps[implRoot] = true
+	return nil
 }
 
 func implRootDir(cmdDir string) (string, error) {
@@ -830,23 +837,9 @@ func interpBinForVersion(recordVersion string) (string, error) {
 		return bin, nil
 	}
 	const cmdDir = "../interp/cmd/interp"
-	recordedImplDepsMu.Lock()
-	if !recordedImplDeps["../interp"] {
-		if err := touchBuildFile("../go.mod", false); err != nil {
-			recordedImplDepsMu.Unlock()
-			return "", fmt.Errorf("recording build dependency ../go.mod: %w", err)
-		}
-		if err := touchBuildFile("../go.sum", true); err != nil {
-			recordedImplDepsMu.Unlock()
-			return "", fmt.Errorf("recording build dependency ../go.sum: %w", err)
-		}
-		if err := walkBuildDeps("../interp"); err != nil {
-			recordedImplDepsMu.Unlock()
-			return "", fmt.Errorf("recording build dependencies under ../interp: %w", err)
-		}
-		recordedImplDeps["../interp"] = true
+	if err := readImplDeps(cmdDir); err != nil {
+		return "", err
 	}
-	recordedImplDepsMu.Unlock()
 
 	binName := "interp-" + recordVersion
 	if runtime.GOOS == "windows" {
