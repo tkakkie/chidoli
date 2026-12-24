@@ -1,0 +1,17 @@
+import m
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+fn swap[A, B](p: ref Pair[A, B]) -> Result[Pair[B, A], Option[Tree[A]]] {
+    let a: Map[u8, Pool[Handle[Pair[i32, f32]]]]
+    let b: m.Pair[[4]u8, []Tree[i32]]
+    return Ok(Pair{first: copy(p.second), second: copy(p.first)})
+}
