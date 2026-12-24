@@ -8,12 +8,15 @@ specification.
 
 ## What lanes bring
 
-SIMD means that one instruction works on several numbers. C compilers already
-do this for simple loops, but not for a sum of floating-point numbers, whose
-order they must keep, nor for a loop that leaves early. The trial: C written by
-hand as Chidoli would emit it, 4,096 elements, one bounds check for each load,
-eight numbers at once, median of 201 measurements, range over three runs on the
-reference machine and one run on x86-64:
+SIMD means that one instruction works on several numbers. C compilers do this
+for simple loops by themselves. In a sum of floating-point numbers they must
+keep the order of the additions, and a loop that leaves early they often leave
+as it is. The trial: C written by hand as Chidoli would emit it, compiled with
+`-O2` and without options for a certain processor, 4,096 elements. The loops
+with lanes take eight numbers at once, with one bounds check for each load; the
+others have no bounds check, since Chidoli leaves it out there. The search finds nothing, so it
+reads every element. Median of 201 measurements, range over three runs on the
+reference machine (AArch64) and one run on x86-64:
 
 | Loop | Clang, one by one | Clang, lanes | GCC on x86-64, one by one | GCC on x86-64, lanes |
 | --- | ---: | ---: | ---: | ---: |
@@ -22,8 +25,8 @@ reference machine and one run on x86-64:
 | Count of near points | 670 ns | 420 ns | 819 ns | 539 ns |
 | Position plus speed | 210 ns | 220 ns | 836 ns | 311 ns |
 
-So lanes are worth having for sums, searches and counts. For the last loop
-Clang does as well alone. This is one trial, not a benchmark; the sample of
+In this trial lanes made the sum, the search and the count faster with both
+compilers, and the last loop only with GCC, 2.7 times. This is one trial, not a benchmark; the sample of
 v0.0.7 measures the feature.
 
 ## The main forms in one program
@@ -122,13 +125,15 @@ fn main() {
 ### 1. Lanes
 
 `f32x4` and `f32x8` are four and eight `f32` that are computed with at once.
-They are value types: copied without `copy`, and allowed wherever a `Vec4` is.
+Like their masks (2), they are value types, copied without `copy`, and may stand
+wherever a value type may. They are no struct, so there is no `soa [N]f32x8`,
+no key of a map, and are never passed to C.
 
 | Written as | Result | Meaning |
 | --- | --- | --- |
 | `let v: f32x8 = filled(x)`, `= zeroed()` | `f32x8` | Every lane is `x`, or 0 |
 | `load8(xs, i)` | `f32x8` | The elements `i` to `i + 7` of a `ref []f32` |
-| `store8(mut xs, i, v)` | none | Writes the lanes of `v` to these elements |
+| `store8(mut xs, i, v)` | none | Writes the lanes of `v` to the elements `i` to `i + 7` of a `mut []f32` |
 | `+`, `-`, `*`, `/`, unary `-`, `sqrt(v)` | `f32x8` | Lane by lane, each rounded as for one `f32` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | `boolx8` | Lane by lane |
 | `v[k]` | `f32` | The value of one lane; it cannot be assigned |
@@ -138,8 +143,11 @@ They are value types: copied without `copy`, and allowed wherever a `Vec4` is.
   slice, the program stops before anything is read or written. `i` need not be
   a multiple of eight.
 - **Both operands have the same lanes type.** A single number is spread with
-  `filled` first, which needs a declared type: `let step: f32x8 = filled(dt)`.
-- `+=`, `-=`, `*=` and `/=` work as for a `Vec4`.
+  `filled` first. As today, `filled` needs a place that says the type, such as
+  `let step: f32x8 = filled(dt)` or the last argument in
+  `store8(mut xs, i, filled(0.0))`; an operator does not.
+- `+=`, `-=`, `*=` and `/=` take lanes of the same type on their right side,
+  and no single number.
 - There is no literal, and none of the operators mixes `f32x4` with `f32x8`.
 
 ### 2. Masks
@@ -151,12 +159,14 @@ lane. An `if` takes no mask, so a program says which question it asks:
 | --- | --- | --- |
 | `any_of(m)`, `all_of(m)` | `bool` | Whether at least one, or every, lane is `true` |
 | `count_of(m)` | `i64` | How many lanes are `true` |
-| `select(m, a, b)` | lanes | From `a` where `m` is `true`, otherwise from `b`; both are computed before |
-| `m & n`, `m \| n`, `~m` | mask | Lane by lane |
-| `m[k]` | `bool` | The value of one lane |
+| `select(m, a, b)` | as `a` | From `a` where `m` is `true`, otherwise from `b`; both are computed before. `a` and `b` are lanes or masks of one type, with as many lanes as `m` |
+| `m & n`, `m \| n`, `~m` | as `m` | Lane by lane, for two masks of one type; with `&=` and `\|=` |
+| `m[k]` | `bool` | The value of one lane; it cannot be assigned |
 
-`filled` and `zeroed` make masks too. The minimum of two lanes is
-`select(a < b, a, b)`.
+`filled` and `zeroed` make masks too. `select(a < b, a, b)` gives the smaller
+number of each lane, and `b` where the two are equal or one of them is NaN.
+`select` with a `bool` stays as it is, and then chooses between two whole
+values.
 
 ### 3. Columns as arguments
 
@@ -187,7 +197,8 @@ fn update(ps: mut soa []Dot, mid: Vec2) -> i64 {
   `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` or
   `copy_string`.
 - **It is checked when the program is compiled**, through all calls and
-  modules. The functions that are called need no mark. An error stands at the
+  modules. The functions that are called need no mark; one that has it is
+  checked by itself. An error stands at the
   call in the marked function and names the way to the allocation:
   `update` calls `spawn`, which calls `alloc_list`.
 - Working in memory that is there already is allowed: `append`, `insert`,
