@@ -953,10 +953,9 @@ func (g *generator) externalDecl(e *ast.Extern) {
 	fn := e.Head()
 	names := g.functionNames(fn.Name, 0)
 	g.parameterStruct(fn, g.program.Resolve, names.params)
-	types, args := []string{}, []string{}
+	var args []string
 	for _, p := range fn.Params {
 		t := g.program.Resolve(p.Type)
-		types = append(types, g.abi.parameter(t, "", p.Mode.Kind))
 		arg := "chd_args->" + user(p.Name.Text)
 		if t.Kind() == check.StringKind || t.Kind() == check.SliceKind {
 			data := arg + ".p"
@@ -968,22 +967,16 @@ func (g *generator) externalDecl(e *ast.Extern) {
 		}
 		args = append(args, arg)
 	}
-	if len(types) == 0 {
-		types = append(types, "void")
-	}
 	resultType := g.program.Resolve(fn.Result)
-	abiResult, params := resultType, strings.Join(types, ", ")
-	opening := resultType != (check.Type{}) && resultType.Kind() == check.OptionKind
-	if opening {
-		abiResult = resultType.Elem()
-	}
+	cResult, opening := abiResult(resultType)
 	symbol := string(e.Symbol.Value)
 	out := &g.declarations
 	if !g.Replay && !g.externSymbols[symbol] {
 		g.externSymbols[symbol] = true
-		prototype := g.abi.declaration(abiResult, "chdx_"+symbol+"("+params+")", opening, false)
+		params := g.abi.parameters(e, false)
+		prototype := g.abi.declaration(cResult, "chdx_"+symbol+"("+params+")", opening, false)
 		fmt.Fprintf(&g.resources, "extern %s __asm__(chd_stringify(__USER_LABEL_PREFIX__) %q);\n", prototype, symbol)
-		keep := g.abi.declaration(abiResult, "(*const chd_keep_"+symbol+")("+params+")", opening, false)
+		keep := g.abi.declaration(cResult, "(*const chd_keep_"+symbol+")("+params+")", opening, false)
 		fmt.Fprintf(&g.resources, "static %s __attribute__((used)) = &chdx_%s;\n", keep, symbol)
 	}
 	if g.Hash != "" {
@@ -991,7 +984,7 @@ func (g *generator) externalDecl(e *ast.Extern) {
 		return
 	}
 	if opening {
-		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, .u.e1 = p }; }\n", g.signature(fn, resultType, names), g.cType(abiResult), symbol, strings.Join(args, ", "), g.cType(resultType))
+		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, .u.e1 = p }; }\n", g.signature(fn, resultType, names), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType))
 		return
 	}
 	ret := ""

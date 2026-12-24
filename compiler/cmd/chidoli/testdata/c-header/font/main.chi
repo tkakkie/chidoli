@@ -1,0 +1,14 @@
+resource Font
+
+struct Mark {
+    at: Vec2
+    long: [2]u8
+}
+
+extern "font_open" fn open_font(path: ref str) -> Option[Font]
+
+extern "font_draw" fn draw(font: ref Font, marks: ref []Mark, scale: f32)
+
+extern "font_close" fn close_font(font: move Font)
+
+fn main() {}
