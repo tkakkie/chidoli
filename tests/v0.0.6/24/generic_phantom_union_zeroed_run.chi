@@ -1,0 +1,28 @@
+// rule: 24.2, 24.3
+// expect: run
+// stdout:
+// 0
+// 1
+// end
+union Phantom[T] {
+    Num(i32)
+    Empty
+}
+
+fn test_p[T](v: ref T) {
+    let p: Phantom[T] = zeroed()
+    let p2 = p
+    match p2 {
+        Phantom.Num(n) {
+            print(n)
+        }
+        Phantom.Empty {
+            print(9)
+        }
+    }
+}
+
+fn main() {
+    test_p(true)
+    print(1)
+}

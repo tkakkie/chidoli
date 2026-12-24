@@ -1,0 +1,24 @@
+// rule: 24.4, 24.7
+// expect: run
+// stdout:
+// 10
+// 20
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn flip[A, B](a: A, b: B, n: i64) -> Pair[A, B] {
+    if n <= 0 {
+        return Pair{first: copy(a), second: copy(b)}
+    }
+    let swapped = flip(copy(b), copy(a), n - 1)
+    return Pair{first: copy(swapped.second), second: copy(swapped.first)}
+}
+
+fn main() {
+    let p = flip(10, u8(20), 5)
+    print(p.first)
+    print(p.second)
+}
