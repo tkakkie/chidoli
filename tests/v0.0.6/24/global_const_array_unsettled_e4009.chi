@@ -1,0 +1,10 @@
+// rule: 24.5, 6.16
+// expect: compile-error E4009 line 8 column 10
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+let a = [Tree.Leaf]
+
+fn main() {}

@@ -303,35 +303,122 @@ func (l *lowerer) lowerStmt(st Stmt) {
 }
 
 func (l *lowerer) lowerPlace(e Expr) {
-	switch x := e.(type) {
-	case *ParenExpr:
-		l.lowerPlace(x.Inner)
-	case *IdentExpr:
-		l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
-	case *FieldExpr:
-		l.lowerPlace(x.Base)
-		if x.IsRows {
-			l.emit(instr{op: opPlacePoolRows, typ: x.Typ})
-		} else if x.IsMapKeys {
-			l.emit(instr{op: opPlaceMapKeys, typ: x.Typ})
-		} else if x.IsMapValues {
-			l.emit(instr{op: opPlaceMapValues, typ: x.Typ})
-		} else {
-			l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
+	var buf [8]Expr
+	chain := buf[:0]
+	cur := e
+	for {
+		switch x := cur.(type) {
+		case *ParenExpr:
+			cur = x.Inner
+		case *FieldExpr:
+			chain = append(chain, x)
+			cur = x.Base
+		case *IndexExpr:
+			chain = append(chain, x)
+			cur = x.Base
+		case *IdentExpr:
+			l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+			goto emitChain
+		default:
+			panic(fmt.Sprintf("unexpected place Expr: %T", cur))
 		}
-	case *IndexExpr:
-		l.lowerPlace(x.Base)
-		// Only reference-stored indexable bases (slices, column slices, lists,
-		// strings and pool rows) hold a ref/arena that must be checked before
-		// the index runs; arrays and column arrays are byte-stored with a fixed
-		// length and check their memory when the resulting place is used.
-		if bt := x.Base.GetType(); bt.isIndexable() && bt.storage() == storeRef {
-			l.emit(instr{op: opCheckPlaceIndexBase})
+	}
+emitChain:
+	for i := len(chain) - 1; i >= 0; i-- {
+		switch x := chain[i].(type) {
+		case *FieldExpr:
+			if x.IsRows {
+				l.emit(instr{op: opPlacePoolRows, typ: x.Typ})
+			} else if x.IsMapKeys {
+				l.emit(instr{op: opPlaceMapKeys, typ: x.Typ})
+			} else if x.IsMapValues {
+				l.emit(instr{op: opPlaceMapValues, typ: x.Typ})
+			} else {
+				l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
+			}
+		case *IndexExpr:
+			// Only reference-stored indexable bases (slices, column slices, lists,
+			// strings and pool rows) hold a ref/arena that must be checked before
+			// the index runs; arrays and column arrays are byte-stored with a fixed
+			// length and check their memory when the resulting place is used.
+			if bt := x.Base.GetType(); bt.isIndexable() && bt.storage() == storeRef {
+				l.emit(instr{op: opCheckPlaceIndexBase})
+			}
+			l.lowerExpr(x.Index)
+			l.emit(instr{op: opPlaceIndex, flag: x.Index.GetType().IsSigned(), pos: x.LBracket})
+		default:
+			panic(fmt.Sprintf("unexpected place Expr: %T", chain[i]))
 		}
-		l.lowerExpr(x.Index)
-		l.emit(instr{op: opPlaceIndex, flag: x.Index.GetType().IsSigned(), pos: x.LBracket})
-	default:
-		panic(fmt.Sprintf("unexpected place Expr: %T", e))
+	}
+}
+
+func (l *lowerer) lowerPostfix(e Expr) {
+	var buf [8]Expr
+	chain := buf[:0]
+	cur := e
+	for {
+		switch x := cur.(type) {
+		case *ParenExpr:
+			cur = x.Inner
+		case *FieldExpr:
+			if x.IsLen {
+				if isPlace(x.Base, l.placeVisits) {
+					l.lowerPlace(x.Base)
+					l.emit(instr{op: opPlaceLen})
+					goto emitChain
+				}
+				chain = append(chain, x)
+				cur = x.Base
+				continue
+			}
+			if !x.IsSwizzle && isPlace(x.Base, l.placeVisits) {
+				l.lowerPlace(x)
+				l.emit(instr{op: opReadPlace})
+				goto emitChain
+			}
+			chain = append(chain, x)
+			cur = x.Base
+		case *IndexExpr:
+			if isPlace(x.Base, l.placeVisits) {
+				l.lowerPlace(x)
+				l.emit(instr{op: opReadPlace})
+				goto emitChain
+			}
+			chain = append(chain, x)
+			cur = x.Base
+		default:
+			l.lowerExpr(cur)
+			goto emitChain
+		}
+	}
+emitChain:
+	for i := len(chain) - 1; i >= 0; i-- {
+		switch x := chain[i].(type) {
+		case *FieldExpr:
+			if x.IsLen {
+				l.emit(instr{op: opValLen, typ: x.Base.GetType()})
+			} else if x.IsSwizzle {
+				packed := 0
+				for j := range x.SwizzleLen {
+					packed |= int(x.Swizzle[j]) << (j * 2)
+				}
+				l.emit(instr{op: opSwizzle, typ: x.Typ, arg: packed, arg2: x.SwizzleLen})
+			} else {
+				l.emit(instr{op: opValField, arg: x.FieldIdx, typ: x.Base.GetType()})
+			}
+		case *IndexExpr:
+			bt := x.Base.GetType()
+			// Non-place index bases need checkRef only when reference-stored (arrays
+			// and column arrays are plain byte values); TyPoolRows is excluded
+			// because pool.rows is always a place (20.1) and never a value.
+			if bt.isIndexable() && bt.storage() == storeRef && !bt.isRowsView() {
+				l.emit(instr{op: opCheckValIndexBase, typ: bt})
+			}
+			l.lowerExpr(x.Index)
+			l.emit(instr{op: opValIndex, typ: bt, flag: x.Index.GetType().IsSigned(), pos: x.LBracket})
+		default:
+			panic(fmt.Sprintf("unexpected postfix Expr: %T", chain[i]))
+		}
 	}
 }
 
@@ -349,8 +436,8 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
 	case *MoveExpr:
 		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, typ: x.Typ})
-	case *ParenExpr:
-		l.lowerExpr(x.Inner)
+	case *ParenExpr, *FieldExpr, *IndexExpr:
+		l.lowerPostfix(e)
 	case *UnaryExpr:
 		l.lowerExpr(x.Operand)
 		l.emit(instr{op: opUnary, tok: x.Op, pos: x.OpPos, typ: x.Typ})
@@ -383,69 +470,6 @@ func (l *lowerer) lowerExpr(e Expr) {
 			l.lowerExpr(b.Right)
 			l.emit(instr{op: opBinary, tok: b.Op, pos: b.OpPos, typ: b.Left.GetType(), typ2: b.Right.GetType()})
 		}
-	case *FieldExpr:
-		if x.IsLen {
-			if isPlace(x.Base, l.placeVisits) {
-				l.lowerPlace(x.Base)
-				l.emit(instr{op: opPlaceLen})
-			} else {
-				l.lowerExpr(x.Base)
-				l.emit(instr{op: opValLen, typ: x.Base.GetType()})
-			}
-			return
-		}
-		if x.IsSwizzle {
-			var buf [8]*FieldExpr
-			spine := buf[:0]
-			var cur Expr = x
-			for {
-				f, ok := cur.(*FieldExpr)
-				if !ok || !f.IsSwizzle {
-					break
-				}
-				spine = append(spine, f)
-				cur = f.Base
-			}
-			if isPlace(cur, l.placeVisits) {
-				l.lowerPlace(cur)
-				l.emit(instr{op: opReadPlace})
-			} else {
-				l.lowerExpr(cur)
-			}
-			for i := len(spine) - 1; i >= 0; i-- {
-				f := spine[i]
-				packed := 0
-				for j := range f.SwizzleLen {
-					packed |= int(f.Swizzle[j]) << (j * 2)
-				}
-				l.emit(instr{op: opSwizzle, typ: f.Typ, arg: packed, arg2: f.SwizzleLen})
-			}
-			return
-		}
-		if isPlace(x.Base, l.placeVisits) {
-			l.lowerPlace(x.Base)
-			l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
-			l.emit(instr{op: opReadPlace})
-			return
-		}
-		l.lowerExpr(x.Base)
-		l.emit(instr{op: opValField, arg: x.FieldIdx, typ: x.Base.GetType()})
-	case *IndexExpr:
-		if isPlace(x.Base, l.placeVisits) {
-			l.lowerPlace(x)
-			l.emit(instr{op: opReadPlace})
-			return
-		}
-		bt := x.Base.GetType()
-		l.lowerExpr(x.Base)
-		// Non-place index bases need checkRef only when reference-stored (arrays
-		// and column arrays are plain byte values); TyPoolRows is excluded
-		// because pool.rows is always a place (20.1) and never a value.
-		if bt.isIndexable() && bt.storage() == storeRef && !bt.isRowsView() {
-			l.emit(instr{op: opCheckValIndexBase, typ: bt})
-		}
-		l.lowerExpr(x.Index)
-		l.emit(instr{op: opValIndex, typ: bt, flag: x.Index.GetType().IsSigned(), pos: x.LBracket})
 	case *CallExpr:
 		l.lowerCall(x)
 	case *StructLitExpr:

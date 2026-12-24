@@ -1,0 +1,9 @@
+// rule: 24.5, 6.9, 5.14, 11.2, 5.16
+// expect: compile-error E7001 line 7 column 23
+struct Box[T] {
+    v: T
+}
+
+let a = Some(Box{v: 1 / 0})
+
+fn main() {}
