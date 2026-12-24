@@ -5143,7 +5143,6 @@ v0.0.6/23/extern_same_c_name_mut_move_mismatch_e3007/main.chi
 v0.0.6/23/extern_same_c_name_only_param_mismatch_e3007/main.chi
 v0.0.6/23/extern_same_c_name_own_resource_e3007/main.chi
 v0.0.6/23/extern_same_c_name_resource_mode_mismatch_e3007/main.chi
-v0.0.6/23/extern_same_c_name_resource_run/main.chi
 v0.0.6/23/extern_same_c_name_run/main.chi
 v0.0.6/23/extern_same_c_name_second_param_mismatch_e3007/main.chi
 v0.0.6/23/extern_same_c_name_second_param_mut_move_mismatch_e3007/main.chi
