@@ -278,5 +278,5 @@ Rejected, with `var v: Vec3`, `a: Vec2` and `fn turn(v: mut Vec2)`: `a.xz` and
 With the flags of 14.9, C does what 22.1 asks: `-ffp-contract=off` forbids fused operations, `FLT_EVAL_METHOD == 0`
 (14.1) means no extra precision, and no flag lets the C compiler regroup operations, ignore NaN, infinities or the sign of zero, or
 treat subnormal values as zero. The generated C and the runtime never change the floating-point environment (22.1),
-and use no `#pragma` and no attribute that would allow any of this.
+and use no `#pragma` and no attribute that would allow any of this. The one exception is the `#pragma` of 21.9 under its conditions, with which every result is still that of 22.1.
 The accepted examples of 22.1 to 22.6 apply to this translation.
