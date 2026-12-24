@@ -1,0 +1,6 @@
+pub struct Box[T] {
+    v: T
+}
+
+pub let item = Some(Box{v: 4})
+pub let items = [Box{v: 8}]
