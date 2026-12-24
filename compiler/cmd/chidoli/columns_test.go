@@ -171,7 +171,11 @@ exec "$REAL_CC" "$@" -O0
 		{"division", "x = x / 3.0", 200},
 		{"shift", "k = k << 1", 200},
 		{"swizzle", "w = v.xy", 200},
-		{"vector", "v *= 2.0", 200},
+		{"vector of the body", "u *= 2.0", 200},
+		{"16 divisions", "x /= 3.0", 16},
+		{"16 swizzles", "w = v.xy", 16},
+		{"wide index", "ps[i].x /= 3.0", 200},
+		{"narrow index", "ps[b].x /= 3.0", 200},
 		{"addition", "x = x + 3.0", 200},
 		{"negation", "x = -x", 200},
 		{"conversion", "x = f64(k)", 200},
@@ -190,7 +194,9 @@ fn f(ps: mut soa []Row, s: ref []Row, n: i64) {
     var k: i64 = 0
     var v = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
     var w = Vec2{x: 1.0, y: 2.0}
+    let b: u8 = 0
     for i in 0..n {
+        var u = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
         ps[i].x = 1.0
 `+strings.Repeat("        "+tc.statement+"\n", tc.times)+`    }
     ps[0].x = x + f64(k) + f64(v.x) + f64(w.x)

@@ -142,10 +142,6 @@ func (c *checker) planExpression(e ast.Expr, result *expression) {
 			c.planArithmetic(n.Op.Position, n.Op.Kind, t, nil)
 		}
 	case *ast.Binary:
-		switch n.Op.Kind {
-		case "/", "%", "<<", ">>":
-			c.columnLoop.countValue()
-		}
 		c.planArithmetic(n.Op.Position, n.Op.Kind, t, n.Right)
 	case *ast.Call:
 		target := c.body.Call(n)
@@ -185,7 +181,9 @@ func integerConversionLimits(to, from *checkedType) (low, high bool) {
 // same arithmetic checks as the corresponding binary expressions.
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
 	if left.known() && n.Op.Kind != "=" {
-		c.columnLoop.countValue()
+		if !c.wideIndex(n.Target) {
+			c.columnLoop.countValue()
+		}
 		c.planArithmetic(n.Op.Position, n.BinaryOp().Kind, left.typ, n.Value)
 	}
 }
@@ -341,6 +339,25 @@ func (r *columnRange) countValue() {
 	}
 }
 
+// wideIndex reports whether the place has an index of 64 bits. Its cost pays for
+// the temporary values of two compound assignments to the place.
+func (c *checker) wideIndex(e ast.Expr) bool {
+	for {
+		if index, ok := e.(*ast.Index); ok {
+			if t := c.runtimeType(index.Index).underlying(); t.integer() && t.bits == 64 {
+				return true
+			}
+			e = index.Base
+		} else if field, ok := e.(*ast.Field); ok {
+			e = field.Base
+		} else if group, ok := e.(*ast.Group); ok {
+			e = group.Value
+		} else {
+			return false
+		}
+	}
+}
+
 func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 	r := c.columnLoop
 	if r == nil || r.nested || base.typ.kind != sliceKind || !base.typ.columns ||
@@ -366,10 +383,11 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 
 // Without optimization each copy of a body has its own storage for temporary
 // values, while the cost of 11.3 counts the source once. Most parts of a body
-// stay below the limit of 11.8 also in two copies. Calls, compound assignments,
-// divisions, shifts and swizzles can be above it, so the loops of a function
-// that are in the C twice have together at most this many of them, arguments
-// included. The first loops in the source come first; others are written once.
+// stay below the limit of 11.8 also in two copies. Calls, swizzles and compound
+// assignments (but those of wideIndex) can be above it, so the loops of a
+// function that are in the C twice have together at most this many of them,
+// arguments included. The first loops in the source come first; others are
+// written once.
 const maxColumnLoopValues = 16
 
 func (c *checker) finishColumnRange(r *columnRange) {

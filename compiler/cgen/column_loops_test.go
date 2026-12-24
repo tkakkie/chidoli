@@ -125,8 +125,10 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"many conversions", strings.Repeat("ps[i].pos = f32(Metres(ps[i].pos))\n        ", 17), 2, true},
 		{"most arguments", "touch_all(mut ps[i].pos, " + strings.Repeat("1.0, ", 13) + "1.0)", 2, false},
 		{"too many arguments", "touch_all(mut ps[i].pos, " + strings.Repeat("1.0, ", 14) + "1.0)", 1, false},
-		{"most divisions", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = sum / 3.0\n        ", 8) + strings.Repeat("sum /= 3.0\n        ", 8), 2, false},
-		{"too many divisions", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = sum / 3.0\n        ", 9) + strings.Repeat("sum /= 3.0\n        ", 8), 1, false},
+		{"most compound assignments", "ps[i].pos = 1.0\n        " + strings.Repeat("sum /= 3.0\n        ", 16), 2, false},
+		{"too many compound assignments", "ps[i].pos = 1.0\n        " + strings.Repeat("sum /= 3.0\n        ", 17), 1, false},
+		{"many divisions and updates of the element", strings.Repeat("ps[i].pos = ps[i].pos / 3.0\n        ps[i].pos /= 3.0\n        ", 17), 2, true},
+		{"too many updates with a narrow index", "ps[i].pos = 1.0\n        " + strings.Repeat("ps[narrow].pos /= 3.0\n        ", 17), 1, false},
 		{"too many swizzles", "ps[i].pos = 1.0\n        " + strings.Repeat("sum = Vec3{x: 1.0, y: 2.0, z: 3.0}.xy.x\n        ", 17), 1, false},
 		{"too many arguments of an external function", "outside(" + strings.Repeat("ps[i].pos, ", 15) + "1.0)", 1, false},
 		{"loop after a refused one", strings.Repeat("touch(mut ps[i].pos)\n        ", 9) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 3, false},
@@ -142,6 +144,8 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 			switch tc.name {
 			case "only proved checks", "some proved checks":
 				end = "ps.len"
+			case "too many updates with a narrow index":
+				source += "    let narrow: u8 = 0\n"
 			case "outside struct read":
 				source += "    let outside = Row{pos: 1.0}\n"
 			case "array field":
