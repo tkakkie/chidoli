@@ -1,0 +1,9 @@
+// rule: 23.4, 23.5, 23.12, 3.23, 7.10
+// expect: compile-error E3010 line 7 column 15
+import level
+
+fn main() {
+    match level.Shape.Empty {
+        level.Secret {}
+    }
+}

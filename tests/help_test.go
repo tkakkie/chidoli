@@ -318,9 +318,13 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/23/anchor_pair_wrong_result_type_e4001/main.chi":        true,
 	"v0.0.6/23/doubtful_bad_decl_other_module_e3001/main.chi:16:18": true,
 	"v0.0.6/23/same_distinct_name_mismatch_e4001/main.chi":          true,
-	// E4024: the pattern names a union, only not the right one: no row
-	"v0.0.6/23/pair_pattern_on_option_e4024/main.chi":   true,
-	"v0.0.6/23/pair_pattern_wrong_union_e4024/main.chi": true,
+	// E4024: the pattern names a case of the wrong union, or a union without a case: no row
+	"v0.0.6/23/pair_pattern_no_case_on_option_e4024/main.chi":     true,
+	"v0.0.6/23/pair_pattern_no_case_other_union_e4024/main.chi":   true,
+	"v0.0.6/23/pair_pattern_no_case_union_e4024/main.chi":         true,
+	"v0.0.6/23/pair_pattern_no_case_union_payload_e4024/main.chi": true,
+	"v0.0.6/23/pair_pattern_on_option_e4024/main.chi":             true,
+	"v0.0.6/23/pair_pattern_wrong_union_e4024/main.chi":           true,
 	// E5008: the length of an array of another module: no row
 	"v0.0.6/23/pair_assign_len_e5008/main.chi": true,
 
@@ -551,9 +555,12 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/27/extern_result_array_e4020.chi":                true,
 	"v0.0.6/27/extern_result_union_e4020.chi":                true,
 	// E3005: a pair in the wrong role: no row (23.13)
-	"v0.0.6/23/pair_pattern_struct_e3005/main.chi":      true,
-	"v0.0.6/23/pair_struct_as_case_e3005/main.chi":      true,
-	"v0.0.6/23/pair_union_as_struct_lit_e3005/main.chi": true,
+	"v0.0.6/23/pair_pattern_no_case_const_e3005/main.chi":  true,
+	"v0.0.6/23/pair_pattern_no_case_fn_e3005/main.chi":     true,
+	"v0.0.6/23/pair_pattern_no_case_struct_e3005/main.chi": true,
+	"v0.0.6/23/pair_pattern_struct_e3005/main.chi":         true,
+	"v0.0.6/23/pair_struct_as_case_e3005/main.chi":         true,
+	"v0.0.6/23/pair_union_as_struct_lit_e3005/main.chi":    true,
 	// E4001: no row in 13.5, 21.7, 23.13 or 24.10
 	"v0.0.6/23/same_struct_name_mismatch_e4001/main.chi":                      true,
 	"v0.0.6/24/generic_struct_lit_other_module_wrong_expected_e4001/main.chi": true,
