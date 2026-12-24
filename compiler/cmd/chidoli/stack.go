@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -14,22 +15,25 @@ import (
 	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
-func (signals interrupts) compileCheckedC(cc, source, exe string, sanitize bool, stderr io.Writer,
-	costs map[string]int64, links ...string) (interrupted int, err, stackErr error) {
+var errMissingRetryDefinition = errors.New("missing C function definition for stack frame retry")
+
+func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags, linkFlags []string, stderr io.Writer,
+	frames cgen.StackFrames, links ...string) (interrupted int, err, stackErr error) {
 	dir := filepath.Dir(source)
-	args := cCompilerFlags(sanitize)
-	// Reuse these inputs when a stack frame check requires recompiling the generated C.
-	inputs, interrupted, err := signals.compileLinkInputs(cc, dir, stderr, args, links)
+	inputs, interrupted, err := signals.compileLinkInputs(cc, dir, stderr, linkFlags, links)
 	if interrupted != 0 || err != nil {
 		return interrupted, err, nil
 	}
-	image := exe
-	for attempt := range 2 {
-		interrupted, err = signals.linkC(cc, source, image, stderr, args, inputs)
+	original, image := source, exe
+	for attempt := range 3 {
+		interrupted, err = signals.linkC(cc, source, image, stderr, generatedFlags, inputs)
 		if interrupted != 0 || err != nil {
 			return interrupted, err, nil
 		}
-		failures, err := checkStackReports(dir, costs)
+		// Clang uses the output name. GCC can append the source stem.
+		// Linked LTO partitions have their own reports in this directory.
+		stem := strings.TrimSuffix(filepath.Base(source), ".c")
+		failures, err := checkStackReports(frames, source, image+".su", image+"-"+stem+".su")
 		if err != nil {
 			return 0, nil, err
 		}
@@ -39,40 +43,37 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, sanitize bool,
 			}
 			return 0, nil, nil
 		}
-		if attempt == 1 {
-			return 0, nil, failures[0].err
-		}
 		marked := make(map[string]bool)
 		for _, failure := range failures {
-			if costs[failure.name] != 0 {
+			if frames.Costs[failure.name] > 0 {
 				marked[failure.name] = true
 			}
 		}
-		if len(marked) == 0 {
+		if attempt == 2 || len(marked) == 0 {
 			return 0, nil, failures[0].err
 		}
-		// Keep the original C for output and the result key. A fresh
-		// directory also keeps the first compilation's reports out of the
-		// second check.
+		if attempt == 0 {
+			clear(marked)
+		}
+		// Keep the first C for output and the result key. Use a fresh
+		// directory so the reports are only from the current compilation.
 		dir = filepath.Join(dir, "retry")
 		if err := os.Mkdir(dir, 0700); err != nil {
 			return 0, err, nil
 		}
-		retry := filepath.Join(dir, filepath.Base(source))
-		if err := writeStackRetry(source, retry, marked); err != nil {
+		source = filepath.Join(dir, filepath.Base(original))
+		if err := writeStackRetry(original, source, frames.Costs, marked); err != nil {
+			if errors.Is(err, errMissingRetryDefinition) {
+				return 0, nil, err
+			}
 			return 0, err, nil
 		}
-		if len(marked) != 0 {
-			return 0, nil, errors.New("missing C function definition for stack frame retry")
-		}
-		source = retry
 		image = filepath.Join(dir, filepath.Base(exe))
 	}
 	panic("unreachable stack check")
 }
 
-// writeStackRetry removes each function from marked when it finds its definition.
-func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
+func writeStackRetry(source, retry string, costs map[string]int64, marked map[string]bool) (err error) {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
@@ -84,8 +85,9 @@ func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
 	}
 	defer func() { err = errors.Join(err, out.Close()) }()
 	reader, writer := bufio.NewReader(in), bufio.NewWriter(out)
-	// Test Clang first because it also defines __GNUC__.
-	const preamble = `#if defined(__clang__)
+	if len(marked) != 0 {
+		// Clang also defines __GNUC__.
+		const preamble = `#if defined(__clang__)
 #define CHD_STACK_UNOPTIMIZED __attribute__((optnone))
 #elif defined(__GNUC__)
 #define CHD_STACK_UNOPTIMIZED __attribute__((optimize("O0")))
@@ -93,26 +95,33 @@ func writeStackRetry(source, retry string, marked map[string]bool) (err error) {
 #define CHD_STACK_UNOPTIMIZED
 #endif
 `
-	if _, err := writer.WriteString(preamble); err != nil {
-		return err
+		if _, err := writer.WriteString(preamble); err != nil {
+			return err
+		}
 	}
+	seen := make(map[string]bool)
 	for {
 		line, err := reader.ReadString('\n')
 		if err != nil && err != io.EOF {
 			return err
 		}
-		if name, definition := cgen.StackRetryDefinition(line); name != "" && marked[name] {
-			if _, err := writer.WriteString("CHD_STACK_UNOPTIMIZED "); err != nil {
-				return err
-			}
+		if name, definition := cgen.StackRetryDefinition(line); costs[name] > 0 {
 			line = definition
-			delete(marked, name)
+			seen[name] = true
+			if marked[name] {
+				line = "CHD_STACK_UNOPTIMIZED " + line
+			}
 		}
 		if _, err := writer.WriteString(line); err != nil {
 			return err
 		}
 		if err == io.EOF {
 			break
+		}
+	}
+	for name, cost := range costs {
+		if cost > 0 && !seen[name] {
+			return errMissingRetryDefinition
 		}
 	}
 	return writer.Flush()
@@ -123,49 +132,61 @@ type stackFrameFailure struct {
 	err  error
 }
 
-func checkStackReports(dir string, costs map[string]int64) ([]stackFrameFailure, error) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, err
-	}
-	seen := make(map[string]bool)
-	var failures []stackFrameFailure
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".su") {
-			continue
-		}
-		if err := checkStackReport(filepath.Join(dir, entry.Name()), costs, seen, &failures); err != nil {
+type stackUsage struct {
+	exact, seen bool
+	total       int64
+	err         error
+}
+
+func checkStackReports(frames cgen.StackFrames, source string, paths ...string) ([]stackFrameFailure, error) {
+	usage := make(map[string]stackUsage)
+	for _, path := range paths {
+		if err := checkStackReport(path, source, frames, usage); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
 	}
-	var missing []string
-	for name := range costs {
-		if !seen[name] {
-			missing = append(missing, name)
+	var failures []stackFrameFailure
+	add := func(name string, exact bool) {
+		u := usage[name]
+		if exact && !u.exact || !u.seen {
+			u.err = fmt.Errorf("missing C stack usage report for %s", name)
+		}
+		if u.err != nil {
+			failures = append(failures, stackFrameFailure{name, u.err})
 		}
 	}
-	if len(missing) != 0 {
-		slices.Sort(missing)
-		return nil, fmt.Errorf("missing C stack usage report for %s", missing[0])
+	for name, cost := range frames.Costs {
+		add(name, cost > 0)
 	}
+	for name := range frames.Columns {
+		add(name, false)
+	}
+	slices.SortFunc(failures, func(a, b stackFrameFailure) int { return strings.Compare(a.name, b.name) })
 	return failures, nil
 }
 
-func checkStackReport(path string, costs map[string]int64, seen map[string]bool, failures *[]stackFrameFailure) error {
+func checkStackReport(path, source string, frames cgen.StackFrames, usage map[string]stackUsage) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 	lines := bufio.NewScanner(file)
+	if strings.ContainsAny(source, "\t\n") {
+		lines.Split(stackReportLines(source))
+	}
 	for lines.Scan() {
 		fields := strings.Split(lines.Text(), "\t")
 		location := fields[0]
 		symbol := location[strings.LastIndexByte(location, ':')+1:]
-		// GCC can also report optimized clones such as .constprop.N.
-		name, _, _ := strings.Cut(symbol, ".")
-		cost, ok := costs[name]
-		if !ok {
+		// Copies and pieces have a nonempty suffix after the first dot.
+		name, suffix, copy := strings.Cut(symbol, ".")
+		cost, checked := frames.Costs[name]
+		column := frames.Columns[name]
+		if copy && suffix == "" || !checked && !column && !frames.Runtime[name] {
+			return fmt.Errorf("unknown C stack usage symbol %s", symbol)
+		}
+		if !checked && !column {
 			continue
 		}
 		if len(fields) != 3 {
@@ -175,15 +196,27 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool,
 		if err != nil || size < 0 {
 			return fmt.Errorf("invalid C stack frame size %q for %s", fields[1], symbol)
 		}
-		limit := 4*cost - 16
-		if cost == 0 {
+		u := usage[name]
+		u.exact = u.exact || !copy
+		u.seen = true
+		limit := 4 * cost
+		switch {
+		case column:
+			limit = (4 << 10) - 16
+		case cost == 0:
 			limit = 16 << 10 // External wrapper (19.2).
 		}
-		seen[name] = true
 		var failure error
 		switch fields[2] {
 		case "static", "dynamic,bounded":
-			if size > limit {
+			if cost > 0 {
+				// Compare before adding so oversized reports cannot overflow.
+				if size > limit-u.total-16 {
+					failure = fmt.Errorf("C stack frames for %s exceed their limit (adding %s: %d bytes plus 16 to %d bytes, limit %d)", name, symbol, size, u.total, limit)
+				} else {
+					u.total += size + 16
+				}
+			} else if size > limit {
 				failure = fmt.Errorf("C stack frame for %s exceeds its limit (%d bytes, limit %d)", symbol, size, limit)
 			}
 		case "dynamic":
@@ -191,9 +224,38 @@ func checkStackReport(path string, costs map[string]int64, seen map[string]bool,
 		default:
 			failure = fmt.Errorf("unknown C stack usage qualifier %q for %s", fields[2], symbol)
 		}
-		if failure != nil {
-			*failures = append(*failures, stackFrameFailure{name, failure})
+		if u.err == nil {
+			u.err = failure
 		}
+		usage[name] = u
 	}
 	return lines.Err()
+}
+
+// Drivers can copy TMPDIR verbatim. Clang can omit the directory prefix
+// shared with the working directory.
+// Only skip the known path at the start of a record, keeping its final colon.
+func stackReportLines(source string) bufio.SplitFunc {
+	prefixes := [][]byte{[]byte(source + ":")}
+	if cwd, err := os.Getwd(); err == nil {
+		if rel, err := filepath.Rel(cwd, source); err == nil {
+			for strings.HasPrefix(rel, "../") {
+				rel = rel[3:]
+			}
+			prefixes = append(prefixes, []byte(rel+":"))
+		}
+	}
+	return func(data []byte, atEOF bool) (int, []byte, error) {
+		for _, prefix := range prefixes {
+			if !atEOF && len(data) < len(prefix) && bytes.HasPrefix(prefix, data) {
+				return 0, nil, nil
+			}
+			if bytes.HasPrefix(data, prefix) {
+				skip := len(prefix) - 1
+				n, line, err := bufio.ScanLines(data[skip:], atEOF)
+				return skip + n, line, err
+			}
+		}
+		return bufio.ScanLines(data, atEOF)
+	}
 }

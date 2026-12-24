@@ -9,7 +9,7 @@ static void *chd_alloc(chd_arena *, int64_t, int64_t, int64_t, int, int);
 static void *chd_alloc_zeroed(chd_arena *, int64_t, int64_t, int64_t, int, int);
 static bool chd_is_utf8(const uint8_t *, int64_t);
 static uint8_t *chd_copy_string(chd_arena *, const uint8_t *, int64_t, int, int);
-static int64_t chd_clock_ns(void);
+static inline int64_t chd_clock_ns(void);
 static void chd_print_str(chd_str);
 static void chd_print_bool(bool);
 static void chd_print_f32(float);

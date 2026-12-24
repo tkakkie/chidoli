@@ -370,7 +370,7 @@ func TestRecordRejectsRenamedModule(t *testing.T) {
 	const src = "import a\nfn main() {}\n"
 	const module = "pub let value = 1\n"
 	testFile(t, "a.chi", module, 0600)
-	testFile(t, "cc", "#!/bin/sh\nset -e\nmv a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
+	testFile(t, "cc", recordCCScript+"mv a.chi r\nexec \"$REAL_CC\" \"$@\"\n", 0700)
 	recordRun(t, bin, src, 2, "", "usage error: --record must be distinct", "--record", "r", "--no-cache")
 	requireFileContents(t, "r", module)
 }

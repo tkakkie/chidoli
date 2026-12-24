@@ -27,7 +27,7 @@ func (g *generator) traceWrapper(fn *ast.Function, names functionNames, symbol s
 	out := &g.declarations
 	t := g.program.Resolve(fn.Result)
 	opening := t != (check.Type{}) && t.Kind() == check.OptionKind
-	fmt.Fprintf(out, "%s {\n    chd_literal(\"call %s\");\n", g.signature(fn, t, names), symbol)
+	fmt.Fprintf(out, "%s {\n    chd_literal(\"call %s\");\n", g.signature(fn, t, names, true), symbol)
 	var outputs []string
 	for _, p := range fn.Params {
 		typ := g.program.Resolve(p.Type)

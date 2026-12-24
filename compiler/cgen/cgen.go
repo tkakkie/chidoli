@@ -16,21 +16,33 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
-// Translate checks program and, on success, writes its standalone C translation.
-// The returned costs are keyed by the C symbols checked against -fstack-usage.
-// Zero denotes an external wrapper with a fixed frame limit (19.2).
-func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
-	checked, diagnostic := check.AnalyzeForTranslation(program)
-	if diagnostic != nil {
-		return nil, diagnostic, nil
-	}
-	costs, err := trace.generateC(program, checked, path, virtualClock, out)
-	return costs, nil, err
+// StackFrames describes the symbols in the generated C. A zero cost denotes
+// an external wrapper with a fixed frame limit (19.2).
+type StackFrames struct {
+	Costs   map[string]int64
+	Columns map[string]bool
+	Runtime map[string]bool
 }
 
-func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, error) {
+// Translate checks program and, on success, writes its standalone C translation.
+func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (StackFrames, *check.Diagnostics, error) {
+	checked, diagnostic := check.AnalyzeForTranslation(program)
+	if diagnostic != nil {
+		return StackFrames{}, diagnostic, nil
+	}
+	frames, err := trace.generateC(program, checked, path, virtualClock, out)
+	return frames, nil, err
+}
+
+func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (StackFrames, error) {
+	frames := StackFrames{
+		Costs:   make(map[string]int64),
+		Columns: make(map[string]bool),
+		Runtime: make(map[string]bool),
+	}
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
+		runtimeSymbols:  frames.Runtime,
 		typeNames:       make(map[check.Type]string),
 		mapArrayStorage: make(map[check.Type]bool),
 		constants:       make(map[check.Constant]string),
@@ -39,7 +51,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.sourcePaths(path)
 	g.prepareABI()
-	costs := make(map[string]int64)
+	costs := frames.Costs
 	type function struct {
 		fn   *ast.Function
 		body *check.Body
@@ -55,8 +67,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		switch n := decl.(type) {
 		case *ast.Import:
 		case *ast.Extern:
-			costs[g.functionNames(n.Name, 0).symbol] = 0
-			g.externalDecl(n)
+			names := g.functionNames(n.Name, 0)
+			costs[names.symbol] = 0
+			g.externalDecl(n, names)
 		case *ast.Resource:
 			// Introduce the C tag before any system header can define a macro for it.
 			t := checked.DeclType(n)
@@ -102,17 +115,19 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
 		check.StackBudget, costs["chdu_main"], clock, g.paths[0])
 	if err != nil {
-		return costs, err
+		return frames, err
 	}
 	if err := g.writeSourceTable(out); err != nil {
-		return costs, err
+		return frames, err
 	}
 	// Registration selects the optional runtime sections, which must
 	// precede the streamed typedefs.
 	runtime, entry := g.runtime()
+	const initGlobals = "static void chd_init_globals(void) {\n"
+	g.collectRuntimeSymbols(runtime, entry, initGlobals)
 	for _, part := range []string{g.resources.String(), runtime, operationMacros} {
 		if _, err := io.WriteString(out, part); err != nil {
-			return costs, err
+			return frames, err
 		}
 	}
 	g.types.Reset(out)
@@ -120,13 +135,13 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		g.emitType(t)
 	}
 	if err := g.types.Flush(); err != nil {
-		return costs, err
+		return frames, err
 	}
 	g.typeOrder = nil
 	for _, part := range []string{g.traceTypes.String(), g.declarations.String(), g.initializers.String(),
-		"static void chd_init_globals(void) {\n", g.globalInit.String(), "}\n"} {
+		initGlobals, g.globalInit.String(), "}\n"} {
 		if _, err := io.WriteString(out, part); err != nil {
-			return costs, err
+			return frames, err
 		}
 	}
 	g.declarations.Reset()
@@ -145,8 +160,8 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		// same starting position for either body pass.
 		pass = g.functionBody(fn, buffered, pass, nil)
 		overflow := buffered.Flush() != nil
-		g.emitColumnHelpers(costs)
-		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names))
+		g.emitColumnHelpers(frames.Columns)
+		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
 		if pass.peak.mut != 0 {
 			g.emit(fn.Position(), "void *volatile chd_mut[%d];", pass.peak.mut)
@@ -179,10 +194,10 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		body.Reset()
 	}
 	if err := g.code.Flush(); err != nil {
-		return costs, err
+		return frames, err
 	}
 	_, err = io.WriteString(out, entry)
-	return costs, err
+	return frames, err
 }
 
 type generator struct {
@@ -191,12 +206,14 @@ type generator struct {
 	body    *check.Body
 	Recording
 	bodyState
-	abi           cABI
-	fragment      [cLineLimit]byte
-	directive     [32]byte
-	paths         []string
-	stopBase      []int32
-	externSymbols map[string]bool
+	abi            cABI
+	fragment       [cLineLimit]byte
+	directive      [32]byte
+	paths          []string
+	stopBase       []int32
+	externSymbols  map[string]bool
+	runtimeSymbols map[string]bool
+	runtimeMacros  map[string]runtimeMacro
 	// Temporary names run across functions. Advance only after the final pass.
 	tempBase                                          int
 	typeNames                                         map[check.Type]string
@@ -521,9 +538,9 @@ func (g *generator) emitType(t check.Type) {
 		g.emitTaggedType(t, name)
 	case check.PoolKind:
 		if wrapper := g.arrayWrapper(t.Elem()); wrapper != "" {
-			fmt.Fprintf(&g.types, "CHD_DEFINE_ARRAY_POOL(%s, %s, %s)\n", name, g.elementType(t.Elem()), wrapper)
+			g.emitRuntimeMacro("CHD_DEFINE_ARRAY_POOL", name, g.elementType(t.Elem()), wrapper)
 		} else {
-			fmt.Fprintf(&g.types, "CHD_DEFINE_POOL(%s, %s)\n", name, g.elementType(t.Elem()))
+			g.emitRuntimeMacro("CHD_DEFINE_POOL", name, g.elementType(t.Elem()))
 		}
 	case check.MapKind:
 		g.emitMapType(t, name)
@@ -837,6 +854,7 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 		switch {
 		case next == count:
 			g.cType(t)
+			g.runtimeSymbols[g.constants[v]] = true
 			fmt.Fprintf(&g.initializers, "static void %s(%s *chd_out) {\n%s}\n", g.constants[v], g.elementType(t), f.body)
 			stack = stack[:i]
 		case t.Columns():
@@ -931,20 +949,20 @@ func StackRetryDefinition(line string) (string, string) {
 		return "", line
 	}
 	tail = strings.TrimPrefix(tail, noinlineAttribute)
-	tail, inline := strings.CutPrefix(tail, "inline ")
 	head, _, _ := strings.Cut(tail, "(")
-	if inline {
-		line = noinlinePrefix + tail
-	}
-	return head[strings.LastIndexByte(head, ' ')+1:], line
+	return head[strings.LastIndexByte(head, ' ')+1:], noinlinePrefix + tail
 }
 
-func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames) string {
+func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames, external bool) string {
 	params := "void"
 	if len(fn.Params) != 0 {
 		params = "const " + names.params + " *chd_args"
 	}
-	return fmt.Sprintf(noinlinePrefix+"%s %s(%s)", g.cType(result), names.symbol, params)
+	prefix := functionPrefix
+	if external || names.symbol == "chdu_main" {
+		prefix = noinlinePrefix
+	}
+	return fmt.Sprintf(prefix+"%s %s(%s)", g.cType(result), names.symbol, params)
 }
 
 func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) check.Type, name string) {
@@ -959,12 +977,11 @@ func (g *generator) parameterStruct(fn *ast.Function, resolve func(ast.Type) che
 
 func (g *generator) functionDecl(fn *ast.Function, body *check.Body, names functionNames) {
 	g.parameterStruct(fn, body.Resolve, names.params)
-	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, body.Resolve(fn.Result), names))
+	fmt.Fprintf(&g.declarations, "enum { %s = %d };\n%s;\n", names.cost, body.FrameCost(), g.signature(fn, body.Resolve(fn.Result), names, false))
 }
 
-func (g *generator) externalDecl(e *ast.Extern) {
+func (g *generator) externalDecl(e *ast.Extern, names functionNames) {
 	fn := e.Head()
-	names := g.functionNames(fn.Name, 0)
 	g.parameterStruct(fn, g.program.Resolve, names.params)
 	var args []string
 	for _, p := range fn.Params {
@@ -997,14 +1014,14 @@ func (g *generator) externalDecl(e *ast.Extern) {
 		return
 	}
 	if opening {
-		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, .u.e1 = p }; }\n", g.signature(fn, resultType, names), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType))
+		fmt.Fprintf(out, "%s { %s p = chdx_%s(%s); return (%s){ .tag = p != 0, .u.e1 = p }; }\n", g.signature(fn, resultType, names, true), g.cType(cResult), symbol, strings.Join(args, ", "), g.cType(resultType))
 		return
 	}
 	ret := ""
 	if fn.Result != nil {
 		ret = "return "
 	}
-	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn, resultType, names), ret, symbol, strings.Join(args, ", "))
+	fmt.Fprintf(out, "%s { %schdx_%s(%s); }\n", g.signature(fn, resultType, names, true), ret, symbol, strings.Join(args, ", "))
 }
 
 // Keep generated C within a fixed memory budget even for a single huge

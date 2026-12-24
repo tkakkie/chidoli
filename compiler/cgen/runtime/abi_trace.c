@@ -3,7 +3,7 @@ static int64_t chd_trace_clock(int, int);
 static void chd_literal(const char *);
 static void chd_part(void);
 #if CHD_ABI_REPLAY
-static void chd_location(int, int);
+static inline void chd_location(int, int);
 static int chd_next(void);
 static _Noreturn void chd_bad_call(void);
 #define CHD_TRACE_DECL(suffix, type) \

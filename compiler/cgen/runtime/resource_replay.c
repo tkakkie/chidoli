@@ -1,6 +1,6 @@
 
 static uint64_t chd_number;
-static uint64_t chd_opened(void) {
+static inline uint64_t chd_opened(void) {
     const char *s = chd_value();
     if (!strcmp(s, "none")) return 0;
     if (*s != '#' || strtoumax(s + 1, NULL, 10) != ++chd_number) chd_bad_call();

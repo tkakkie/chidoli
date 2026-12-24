@@ -28,9 +28,10 @@ var runningCompiler = func() *os.File {
 }()
 
 type buildTools struct {
-	cc         string
-	executable *os.File
-	target     string
+	cc             string
+	executable     *os.File
+	target         string
+	generatedFlags []string
 }
 
 func buildEnvironment() []string {
@@ -57,9 +58,9 @@ func (tools buildTools) buildKey(o options, c string, start time.Time) (resultKe
 		return resultKey{}, false
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "Chidoli "+cgen.Version+"/2 %s %q %q %q %t %t %t []",
+	fmt.Fprintf(h, "Chidoli "+cgen.Version+"/3 %s %q %q %q %t %t %t [] %q",
 		tools.target, cc, cwd, buildEnvironment(),
-		o.virtualClock, o.record != "", o.replay != "")
+		o.virtualClock, o.record != "", o.replay != "", tools.generatedFlags)
 	cutoff := start.Add(-10 * time.Second)
 	f := tools.executable
 	st, err := f.Stat()

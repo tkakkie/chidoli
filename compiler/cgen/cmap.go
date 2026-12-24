@@ -19,7 +19,7 @@ func (g *generator) emitMapType(t check.Type, name string) {
 	if g.nativeArray(elem) {
 		value = storage
 	}
-	fmt.Fprintf(&g.types, "CHD_DEFINE_MAP(%s, %s, %s, %s, %s, %s)\n",
+	g.emitRuntimeMacro("CHD_DEFINE_MAP",
 		name, g.typeNames[key], storage, value, hash, equal)
 }
 

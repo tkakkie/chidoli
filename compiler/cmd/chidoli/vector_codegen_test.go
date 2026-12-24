@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -127,23 +128,23 @@ func TestVectorCompoundStackFrame(t *testing.T) {
 		t.Fatal(d.Format("vectors.chi"))
 	}
 	var code bytes.Buffer
-	costs, ds, err := cgen.Recording{}.Translate(tree, "vectors.chi", false, &code)
+	frames, ds, err := cgen.Recording{}.Translate(tree, "vectors.chi", false, &code)
 	if ds != nil || err != nil {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}
 	for name, want := range wantCosts {
-		if got := costs[name]; got != want {
+		if got := frames.Costs[name]; got != want {
 			t.Errorf("%s frame cost = %d, want %d", name, got, want)
 		}
 	}
 	dir := t.TempDir()
 	path := testFile(t, filepath.Join(dir, "vectors.c"), code.String(), 0600)
-	args := append(cCompilerFlags(false), "-O0", "-c", path, "-o", filepath.Join(dir, "vectors.o"))
+	args := append(cCompilerFlags(false, unknownCompiler, runtime.GOARCH), "-O0", "-c", path, "-o", filepath.Join(dir, "vectors.o"))
 	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
 		t.Fatalf("compile: %v: %s", err, out)
 	}
 	// This also rejects a missing report for any function in costs.
-	failures, err := checkStackReports(dir, costs)
+	failures, err := checkStackReports(frames, path, filepath.Join(dir, "vectors.su"))
 	if err != nil {
 		t.Fatal(err)
 	}

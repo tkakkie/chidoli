@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -593,21 +594,71 @@ func compilerName() string {
 	return cc
 }
 
-func cCompilerFlags(sanitize bool) []string {
+type cCompilerFamily int
+
+const (
+	unknownCompiler cCompilerFamily = iota
+	clangCompiler
+	gccCompiler
+)
+
+func (signals interrupts) cCompilerFamily(cc, dir string, stderr io.Writer) (cCompilerFamily, int, error) {
+	if runtime.GOOS == "darwin" && os.Getenv("DEVELOPER_DIR") == "" && os.Getenv("TOOLCHAINS") == "" {
+		switch cc {
+		case "/usr/bin/cc", "/usr/bin/clang", "/usr/bin/gcc":
+			return clangCompiler, 0, nil
+		}
+	}
+	// A driver or wrapper can have any name. --version needs no input,
+	// preprocessing or compiler subprocess.
+	var output bytes.Buffer
+	code, err := signals.invokeCC(cc, dir, &output, []string{"--version"})
+	if code != 0 || err != nil {
+		output.WriteTo(stderr)
+		return unknownCompiler, code, err
+	}
+	banner := output.String()
+	switch {
+	case strings.Contains(banner, "clang version"):
+		return clangCompiler, 0, nil
+	case strings.Contains(banner, "(GCC)") || strings.Contains(banner, "Free Software Foundation"):
+		return gccCompiler, 0, nil
+	default:
+		return unknownCompiler, 0, fmt.Errorf("cannot identify C compiler %q as Clang or GCC from --version", cc)
+	}
+}
+
+func cCompilerFlags(sanitize bool, family cCompilerFamily, arch string) []string {
 	args := []string{
 		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
 		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage", "-pthread",
 	}
-	if runtime.GOARCH == "amd64" {
+	if arch == "amd64" {
 		args = append(args, "-mno-red-zone")
 	}
 	if runtime.GOOS == "linux" {
 		args = append(args, "-fstack-clash-protection")
 	}
+	if family == gccCompiler {
+		args = append(args, "-fno-partial-inlining", "-fno-ipa-icf")
+	}
+	if family == clangCompiler && arch == "arm64" {
+		args = append(args, "-mno-outline")
+	}
 	if sanitize {
 		args = append(args, "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all")
 	}
 	return args
+}
+
+func generatedCFlags(linkFlags []string, family cCompilerFamily) []string {
+	// Force appends to allocate so compiling a link input cannot overwrite
+	// the generated C flags, even when linkFlags has spare capacity.
+	flags := linkFlags[:len(linkFlags):len(linkFlags)]
+	if family == clangCompiler {
+		flags = append(flags, "-mllvm", "-inline-threshold=25")
+	}
+	return flags
 }
 
 func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, args, links []string) ([]string, int, error) {

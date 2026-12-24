@@ -75,14 +75,14 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
             slot = (slot + 1) & mask; \
         return slot; \
     } \
-    static uint32_t M##_get(const M *m, K key, T *out) { \
+    static inline uint32_t M##_get(const M *m, K key, T *out) { \
         if (m->len == 0) return 0; \
         uint32_t row = m->table[M##_find(m, key, chd_map_places(m->cap) - 1)]; \
         if (row == 0) return 0; \
         memcpy(out, &m->values[row - 1], sizeof(T)); \
         return 1; \
     } \
-    static uint32_t M##_put(M *m, K key, T *out, const T *value, int line, int column) { \
+    static inline uint32_t M##_put(M *m, K key, T *out, const T *value, int line, int column) { \
         if (m->cap == 0) chd_stop("R0508", line, column, "map is full"); \
         uint32_t slot = M##_find(m, key, chd_map_places(m->cap) - 1); \
         uint32_t row = m->table[slot]; \
@@ -123,7 +123,7 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
         } \
         return 1; \
     } \
-    static void M##_clear(M *m) { \
+    static inline void M##_clear(M *m) { \
         if (m->len != 0) { \
             memset(m->table, 0, sizeof(*m->table) * chd_map_places(m->cap)); \
             m->len = 0; \

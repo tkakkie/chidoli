@@ -162,7 +162,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		fmt.Fprintln(stderr, loadDiagnostic.Format(options.source))
 		return 1
 	}
-	costs, diagnostic, err := translateSource(options, source, func() (io.Writer, error) {
+	frames, diagnostic, err := translateSource(options, source, func() (io.Writer, error) {
 		if err := makeDir(); err != nil {
 			return nil, err
 		}
@@ -186,10 +186,17 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 	}
 	exe := filepath.Join(dir, "program")
 	cc, lookupErr := exec.LookPath(compilerName())
-	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH}
+	var interrupted int
+	var family cCompilerFamily
+	if lookupErr == nil {
+		family, interrupted, err = signals.cCompilerFamily(cc, dir, stderr)
+	}
+	linkFlags := cCompilerFlags(options.sanitize, family, runtime.GOARCH)
+	generatedFlags := generatedCFlags(linkFlags, family)
+	tools := buildTools{cc, runningCompiler, runtime.GOOS + "/" + runtime.GOARCH, generatedFlags}
 	var key resultKey
 	var eligible bool
-	if lookupErr == nil && allowStoredResult {
+	if lookupErr == nil && interrupted == 0 && err == nil && allowStoredResult {
 		key, eligible = tools.buildKey(options, cFile, processStart)
 	}
 	hit := eligible && loadStoredResult(key, exe, signals)
@@ -204,13 +211,12 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		}
 	}
 	var image []byte
-	var interrupted int
 	var stackErr error
 	if lookupErr != nil {
 		err = fmt.Errorf("C compiler %q: %w", compilerName(), lookupErr)
-	} else if !hit {
+	} else if !hit && interrupted == 0 && err == nil {
 		diagnostics := &compilerDiagnostics{Writer: stderr}
-		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, options.sanitize, diagnostics, costs, options.links...)
+		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, generatedFlags, linkFlags, diagnostics, frames, options.links...)
 		if eligible && !diagnostics.written && interrupted == 0 && err == nil && stackErr == nil {
 			image = key.capture(exe)
 		}
@@ -283,7 +289,7 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 	return signals.pending()
 }
 
-func translateSource(options options, program programSource, openC func() (io.Writer, error)) (map[string]int64, *check.Diagnostics, error) {
+func translateSource(options options, program programSource, openC func() (io.Writer, error)) (cgen.StackFrames, *check.Diagnostics, error) {
 	var trace cgen.Recording
 	if options.record != "" || options.replay != "" {
 		trace = cgen.Recording{Hash: program.recordHash, Replay: options.replay != ""}

@@ -196,7 +196,7 @@ func (g *generator) splitRuntime(preamble, trace, mode, handles, pools, maps, co
 			mode = mode[:start] + mode[end:]
 			if g.Replay {
 				layouts += `static bool chd_more;
-static uint64_t chd_opened(void);
+static inline uint64_t chd_opened(void);
 static void chd_put_resource(uint64_t, bool);
 static void chd_save_outputs(void);
 static void chd_rewind_outputs(void);
@@ -214,9 +214,9 @@ static void chd_read_value(void *, const chd_value_layout *, bool);
 
 const cABIPool = `
 static void *chd_pool_alloc(chd_arena *, int64_t, int64_t, chd_slot **, uint32_t *, int, int);
-static uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, int, int);
-static uint32_t chd_pool_find(const chd_slot *, uint32_t, uint32_t, chd_handle);
-static void chd_pool_release(chd_slot *, uint32_t *, uint32_t, uint32_t, uint32_t);
+static inline uint32_t chd_pool_take(chd_slot *, uint32_t, uint32_t *, uint32_t *, uint32_t, int, int);
+static inline uint32_t chd_pool_find(const chd_slot *, uint32_t, uint32_t, chd_handle);
+static inline void chd_pool_release(chd_slot *, uint32_t *, uint32_t, uint32_t, uint32_t);
 `
 
 const cABIMap = `

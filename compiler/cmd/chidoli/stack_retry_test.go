@@ -3,9 +3,13 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -81,26 +85,45 @@ exec "$REAL_CC" "$@"
 	}
 }
 
-// Rule 14.7. A bounded clone and an unbounded original both require a retry.
+// Rules 11.8, 14.7, and 14.9. Different failures reach each retry stage.
 const stackRetryCC = `#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then echo "clang version fixture"; exit 0; fi
+flags=
 while [ "$1" != -o ]; do
     case "$1" in
         -fsanitize=*) sanitized=yes ;;
+        -mllvm) test "$2" = -inline-threshold=25; inline_limit=yes ;;
+        -inline-threshold=25) threshold=yes ;;
         *.c) source=$1 ;;
     esac
+    case "$1" in *.c) ;; *) flags="$flags $1" ;; esac
     shift
 done
 test "${sanitized:-no}" = "$WANT_SANITIZE"
+if [ "$source" = ./link.c ]; then
+    test "${inline_limit:-no}" = no && test "${threshold:-no}" = no || exit 1
+    printf x >> link-calls
+    : > "$2"
+    exit 0
+fi
+test "${inline_limit:-no}" = yes
 test "${source%/*}" = "$TMPDIR"
+test "$#" = 3 && test "$3" = -lm
 printf x >> calls
 report="$TMPDIR/program.su"
 printf 'p.chi:1:chdu_f\t16\tstatic\np.chi:2:chdu_h\t16\tstatic\np.chi:3:chdu_main\t16\tstatic\n' > "$report"
 printf 'p.chi:4:chdu_ext\t16384\tstatic\n' >> "$report"
-if grep -q CHD_STACK_UNOPTIMIZED "$source"; then
-    grep -q '^CHD_STACK_UNOPTIMIZED .* chdu_f(.*) {$' "$source"
-    grep -q '^CHD_STACK_UNOPTIMIZED .* chdu_h(.*) {$' "$source"
-    test "$(grep -c '^CHD_STACK_UNOPTIMIZED ' "$source")" = 2
+printf 'p.chi:5:chdu_k\t16\tstatic\n' >> "$report"
+grep -q '^static .*__attribute__((noinline)) void chdu_main(void) {$' "$source"
+grep -q '^static .*__attribute__((noinline)) void chdu_ext(void) {.*}$' "$source"
+case "$TMPDIR" in
+    */retry/retry)
+    test "$flags" = "$(cat first-flags)"
+    grep -q '^CHD_STACK_UNOPTIMIZED .*__attribute__((noinline)) void chdu_f(void) {$' "$source"
+    grep -q '^static .*__attribute__((noinline)) void chdu_h(void) {$' "$source"
+    grep -q '^static .*__attribute__((noinline)) void chdu_k(void) {$' "$source"
+    test "$(grep -c '^CHD_STACK_UNOPTIMIZED ' "$source")" = 1
     case "$RETRY" in
         unsupported-compiler)
             expanded=$(
@@ -110,21 +133,37 @@ if grep -q CHD_STACK_UNOPTIMIZED "$source"; then
             printf '%s\n' "$expanded" | grep -qx '[[:space:]]*fallback[[:space:]]*'
             printf 'p.chi:1:chdu_f\t4096\tstatic\n' >> "$report"
             ;;
-        late-frame) printf 'p.chi:3:chdu_main.cold\t4096\tstatic\n' >> "$report" ;;
+        late-frame) printf '%s:1:chdu_f.cold\t4096\tstatic\n' "$source" >> "$report" ;;
         compiler-error) echo 'retry diagnostic' >&2; exit 1 ;;
         warning) echo 'retry warning' >&2 ;;
         signal) kill -TERM "$PPID"; while :; do :; done ;;
     esac
     output=retry
-else
+    ;;
+    */retry)
+    test "$flags" = "$(cat first-flags)"
+    if grep -q CHD_STACK_UNOPTIMIZED "$source"; then exit 1; fi
+    grep -q '^static .*__attribute__((noinline)) void chdu_f(void) {$' "$source"
+    grep -q '^static .*__attribute__((noinline)) void chdu_h(void) {$' "$source"
+    grep -q '^static .*__attribute__((noinline)) void chdu_k(void) {$' "$source"
+    printf 'p.chi:1:chdu_f.cold\t4096\tstatic\n' >> "$report"
+    output=second
+    ;;
+    *)
     cp "$source" original.c
-    if [ "$RETRY" = external-only ]; then
-        printf 'p.chi:4:chdu_ext\t16385\tstatic\n' >> "$report"
-    else
-        printf 'p.chi:1:chdu_f.constprop.0\t4096\tdynamic,bounded\np.chi:2:chdu_h\t32\tdynamic\n' >> "$report"
-    fi
+    printf '%s\n' "$flags" > first-flags
+    grep -q '^static __attribute__((used)) void chdu_f(void) {$' "$source"
+    grep -q '^static __attribute__((used)) void chdu_h(void) {$' "$source"
+    grep -q '^static __attribute__((used)) void chdu_k(void) {$' "$source"
+    case "$RETRY" in
+        external-only) printf 'p.chi:4:chdu_ext\t16385\tstatic\n' >> "$report" ;;
+        unknown) printf 'p.chi:4:chd_fake\t0\tstatic\n' >> "$report" ;;
+        unknown-copy) printf 'p.chi:4:chd_fake.cold.1\t0\tstatic\n' >> "$report" ;;
+        *) printf 'p.chi:1:chdu_f.constprop.0\t4096\tdynamic,bounded\np.chi:2:chdu_h\t32\tdynamic\n' >> "$report" ;;
+    esac
     output=initial
-fi
+    ;;
+esac
 printf '#!/bin/sh\necho %s\n' "$output" > "$2"
 chmod 755 "$2"
 `
@@ -132,7 +171,7 @@ chmod 755 "$2"
 func setupStackRetry(t *testing.T) string {
 	t.Helper()
 	cache := setupResults(t)
-	testFile(t, "p.chi", "extern \"external\" fn ext()\n\nfn f() {}\n\nfn h() {}\n\nfn main() {}\n", 0600)
+	testFile(t, "p.chi", "extern \"external\" fn ext()\n\nfn f() {}\n\nfn h() {}\n\nfn k() {}\n\nfn main() {}\n", 0600)
 	testFile(t, os.Getenv("CC"), stackRetryCC, 0700)
 	t.Setenv("RETRY", "success")
 	t.Setenv("WANT_SANITIZE", "no")
@@ -145,7 +184,7 @@ func TestStackRetryStoredResult(t *testing.T) {
 	buildResult(t, "first")
 	resultEntries(t, cache, 1)
 	buildResult(t, "second")
-	requireFileContents(t, "calls", "xx")
+	requireFileContents(t, "calls", "xxx")
 	original, err := os.ReadFile("original.c")
 	if err != nil {
 		t.Fatal(err)
@@ -164,12 +203,14 @@ func TestStackRetryOutcomes(t *testing.T) {
 		name, diagnostic, calls string
 		exit                    int
 	}{
-		{"late-frame", "internal error: C stack frame for chdu_main.cold exceeds its limit", "xx", 3},
-		{"unsupported-compiler", "internal error: C stack frame for chdu_f exceeds its limit", "xx", 3},
-		{"compiler-error", "retry diagnostic", "xx", 2},
-		{"warning", "retry warning", "xx", 0},
-		{"signal", "", "xx", 143},
+		{"late-frame", "internal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
+		{"unsupported-compiler", "internal error: C stack frames for chdu_f exceed their limit", "xxx", 3},
+		{"compiler-error", "retry diagnostic", "xxx", 2},
+		{"warning", "retry warning", "xxx", 0},
+		{"signal", "", "xxx", 143},
 		{"external-only", "internal error: C stack frame for chdu_ext exceeds its limit", "x", 3},
+		{"unknown", "internal error: unknown C stack usage symbol chd_fake", "x", 3},
+		{"unknown-copy", "internal error: unknown C stack usage symbol chd_fake.cold.1", "x", 3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("REAL_CC", compilerName())
@@ -185,6 +226,11 @@ func TestStackRetryOutcomes(t *testing.T) {
 				t.Fatalf("exit = %d, stderr = %q, want %d and %q", code, &stderr, tc.exit, tc.diagnostic)
 			}
 			requireFileContents(t, "calls", tc.calls)
+			original, err := os.ReadFile("original.c")
+			if err != nil {
+				t.Fatal(err)
+			}
+			requireFileContents(t, "out.c", string(original))
 			if tc.exit != 0 {
 				checkAbsent(t, "out")
 			}
@@ -197,6 +243,188 @@ func TestStackRetryOutcomes(t *testing.T) {
 	}
 }
 
+// Rule 11.8. LTO reports cannot fail the check or supply a missing frame.
+func TestStackLinkReports(t *testing.T) {
+	for _, tc := range []struct {
+		link, suffix, linked string
+		want                 int
+	}{
+		{"x.o", "-program.su", "foreign", 0},
+		{"x.a", ".su", "foreign", 0},
+		{"x.o", "", "chdu_main", 3},
+	} {
+		t.Run(tc.link+tc.suffix, func(t *testing.T) {
+			setupResults(t)
+			testFile(t, tc.link, "", 0600)
+			t.Setenv("OWN", tc.suffix)
+			t.Setenv("LINKED", tc.linked)
+			testFile(t, os.Getenv("CC"), `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then echo 'cc (GCC) 15.2'; exit 0; fi
+while [ "$1" != -o ]; do shift; done
+printf 'x.c:1:5:%s\t8\tstatic\n' "$LINKED" > "$2.ltrans0.ltrans.su"
+if [ -n "$OWN" ]; then
+    printf 'p.chi:1:5:chdu_main\t8\tstatic\n' > "$2$OWN"
+fi
+echo program > "$2"
+chmod 755 "$2"
+`, 0700)
+			var stderr bytes.Buffer
+			code := run([]string{"build", "p.chi", "-o", "out", "--link", tc.link}, &stderr)
+			if code != tc.want || code == 3 && !strings.Contains(stderr.String(), "missing C stack usage report for chdu_main") {
+				t.Fatalf("exit %d, stderr %q", code, &stderr)
+			}
+		})
+	}
+}
+
+// Rule 11.8. The driver may write its input path verbatim in every record.
+func TestStackReportTempDir(t *testing.T) {
+	for _, name := range []string{"a\nb", "a\tb", "a:1:foreign\t8\tstatic\nb"} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			testFile(t, "p.chi", "fn main() {}\n", 0600)
+			dir := filepath.Join(t.TempDir(), name)
+			if err := os.Mkdir(dir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			flags := []string{"build", "p.chi", "-o", "out", "--no-cache"}
+			t.Run("real", func(t *testing.T) {
+				t.Setenv("TMPDIR", dir)
+				var stderr bytes.Buffer
+				if code := run(flags, &stderr); code != 0 {
+					t.Fatalf("exit %d, stderr %q", code, &stderr)
+				}
+			})
+			t.Run("oversized", func(t *testing.T) {
+				setupStackRetry(t)
+				t.Setenv("TMPDIR", dir)
+				t.Setenv("RETRY", "late-frame")
+				var stderr bytes.Buffer
+				if code := run(flags, &stderr); code != 3 || !strings.Contains(stderr.String(), "adding chdu_f.cold") {
+					t.Fatalf("exit %d, stderr %q", code, &stderr)
+				}
+				checkAbsent(t, "out")
+			})
+		})
+	}
+}
+
+// Rule 14.9. Never proceed with only the flags common to both families.
+func TestStackCompilerProbeFailure(t *testing.T) {
+	for _, tc := range []struct{ name, script, want string }{
+		{"unknown", "echo 'unrecognized driver'", "cannot identify C compiler"},
+		{"failed", "echo 'probe stdout'; echo 'probe stderr' >&2; exit 1", "probe stdout\nprobe stderr\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupResults(t)
+			testFile(t, os.Getenv("CC"), "#!/bin/sh\n"+tc.script+"\n", 0700)
+			var stderr bytes.Buffer
+			if code := run([]string{"build", "p.chi", "-o", "out"}, &stderr); code != 2 || !strings.Contains(stderr.String(), tc.want) {
+				t.Fatalf("exit %d, stderr %q", code, &stderr)
+			}
+		})
+	}
+}
+
+// Rule 14.9. Check both compiler families and supported architectures.
+func TestStackCompilerFlags(t *testing.T) {
+	for _, tc := range []struct {
+		version string
+		family  cCompilerFamily
+		flags   []string
+	}{
+		{"cc (GCC) 15.1.0", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf"}},
+		{"cc (Debian 14.2.0) 14.2.0\nCopyright (C) Free Software Foundation, Inc.", gccCompiler, []string{"-fno-partial-inlining", "-fno-ipa-icf"}},
+		{"Apple clang version 21.0.0", clangCompiler, []string{"-mno-outline"}},
+		{"wrapper banner\nApple clang version 21.0.0", clangCompiler, []string{"-mno-outline"}},
+		{"clang version 20.1.0", clangCompiler, []string{"-mno-outline"}},
+	} {
+		t.Run(tc.version, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("BANNER", tc.version)
+			cc := testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
+test "$#" = 1 && test "$1" = --version || exit 1
+printf '%s\n' "$BANNER"
+`, 0700)
+			family, code, err := interrupts(nil).cCompilerFamily(cc, dir, io.Discard)
+			if family != tc.family || code != 0 || err != nil {
+				t.Fatalf("compiler family = %v, exit = %d, err = %v", family, code, err)
+			}
+			for _, arch := range []string{"arm64", "amd64"} {
+				for _, sanitize := range []bool{false, true} {
+					linkFlags := slices.Grow(cCompilerFlags(sanitize, family, arch), 2)
+					flags := generatedCFlags(linkFlags, family)
+					linkArgs := append(linkFlags, "-c", "link.c")
+					for _, flag := range []string{"-mno-outline", "-fno-partial-inlining", "-fno-ipa-icf"} {
+						want := slices.Contains(tc.flags, flag) && (flag != "-mno-outline" || arch == "arm64")
+						if slices.Contains(flags, flag) != want {
+							t.Errorf("%s flags %v, want %s present = %t", arch, flags, flag, want)
+						}
+					}
+					if !slices.Contains(flags, "-fstack-usage") {
+						t.Error("build omitted -fstack-usage")
+					}
+					llvm := slices.Index(flags, "-mllvm")
+					threshold := slices.Index(flags, "-inline-threshold=25")
+					if family == clangCompiler && (llvm < 0 || threshold != llvm+1) ||
+						family == gccCompiler && (llvm >= 0 || threshold >= 0) {
+						t.Errorf("%s sanitize=%t: unexpected inlining flags in %v", arch, sanitize, flags)
+					}
+					if slices.Contains(linkArgs, "-mllvm") || slices.Contains(linkArgs, "-inline-threshold=25") {
+						t.Errorf("%s sanitize=%t: unexpected inlining flags in link arguments %v", arch, sanitize, linkArgs)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Rule 14.9. A linked C file gets its own flags, and each generated C
+// compilation in the retry sequence gets the inlining limit.
+func TestStackRetryLinkFlags(t *testing.T) {
+	setupStackRetry(t)
+	buildResult(t, "linked", "--link", "link.c")
+	requireFileContents(t, "link-calls", "x")
+	requireFileContents(t, "calls", "xxx")
+}
+
+// Rules 12.9 and 14.9. An image keyed by the old flags must miss the cache.
+func TestStackInlineLimitStoredResult(t *testing.T) {
+	cache := setupResults(t)
+	buildResult(t, "first", "--no-cache")
+	tools := buildTools{os.Getenv("CC"), runningCompiler, runtime.GOOS + "/" + runtime.GOARCH,
+		cCompilerFlags(false, clangCompiler, runtime.GOARCH)}
+	oldKey, ok := tools.buildKey(options{}, "first.c", processStart)
+	if !ok {
+		t.Fatal("old flag list was ineligible for a stored result")
+	}
+	oldKey.publish(oldKey.capture("first"), nil)
+	resultEntries(t, cache, 1)
+	buildResult(t, "second")
+	requireFileContents(t, "calls", "xx")
+	resultEntries(t, cache, 2)
+}
+
+func TestStackFlagsStoredResult(t *testing.T) {
+	cache := setupResults(t)
+	// Hold the driver's file and environment constant while its version
+	// answer changes. The two flag sets must have distinct result keys.
+	testFile(t, os.Getenv("CC"), strings.Replace(fixtureCC, `echo "clang version fixture"`, "cat banner", 1), 0700)
+	testFile(t, "banner", "Apple clang version 21.0.0\n", 0600)
+	buildResult(t, "clang")
+	clangResult := resultEntries(t, cache, 1)[0]
+	testFile(t, "banner", "cc (GCC) 15.1.0\n", 0600)
+	buildResult(t, "gcc")
+	resultEntries(t, cache, 2)
+	testFile(t, "banner", "Apple clang version 21.0.0\n", 0600)
+	buildResult(t, "clang-again")
+	requireFileContents(t, "calls", "xx")
+	if _, err := os.Stat(clangResult); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Rules 14.7 and 21.8. Force a retry on a user function and column helpers
 // while using the real compiler to build and link.
 func TestStackRetryReusesLinkObject(t *testing.T) {
@@ -204,13 +432,14 @@ func TestStackRetryReusesLinkObject(t *testing.T) {
 	t.Setenv("REAL_CC", compilerName())
 	t.Setenv("CC", testFile(t, "./cc", `#!/bin/sh
 set -eu
+if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
 "$REAL_CC" "$@"
 for arg do
     if [ "$arg" = -c ]; then exit 0; fi
 done
 case "$TMPDIR" in
-    */retry) ;;
-    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write > "$TMPDIR/forced.su" ;;
+    */retry) touch retried ;;
+    *) printf 'p.chi:1:%s\t8192\tstatic\n' chdu_main chd_cols_0_offset chd_cols_0_read chd_cols_0_write >> "$TMPDIR/program.su" ;;
 esac
 `, 0700))
 	testFile(t, "ext.c", "#warning external warning\nint external(void) { return 42; }\n", 0600)
@@ -235,6 +464,9 @@ fn main() {
 	if code := run([]string{"build", "p.chi", "-o", "out", "--no-cache", "--link", "ext.c"}, &stderr); code != 0 {
 		t.Fatalf("build exited %d: %s", code, &stderr)
 	}
+	if _, err := os.Stat("retried"); err != nil {
+		t.Fatal(err)
+	}
 	warnings := 0
 	for _, line := range strings.Split(stderr.String(), "\n") {
 		if strings.Contains(line, "warning:") && strings.Contains(line, "external warning") {
@@ -247,5 +479,98 @@ fn main() {
 	out, err := exec.Command("./out").CombinedOutput()
 	if err != nil || string(out) != "42\n" {
 		t.Fatalf("run = %v, output = %q, want 42", err, out)
+	}
+}
+
+// Rules 11.3 and 14.7. Compare the emitted program with and without
+// inlining, including an edge in the recursive cycle.
+func TestStackInliningAndStop(t *testing.T) {
+	const source = `fn hop(n: i64) {
+    descend(n)
+}
+
+fn descend(n: i64) {
+    if n <= 2 {
+        print(n)
+    }
+    hop(n - 1)
+}
+
+fn main() {
+    descend(114716)
+}
+`
+	dir := t.TempDir()
+	c := filepath.Join(dir, "first.c")
+	cc := compilerName()
+	t.Setenv("REAL_CC", cc)
+	t.Setenv("CC", testFile(t, filepath.Join(dir, "cc"), `#!/bin/sh
+case "$TMPDIR" in */retry) echo "unexpected retry"; exit 1 ;; esac
+exec "$REAL_CC" "$@"
+`, 0700))
+	_, path := buildProgram(t, source, "--emit-c", c, "--no-cache")
+	signals := interrupts(nil)
+	family, _, err := signals.cCompilerFamily(cc, dir, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Without the lower limit of 14.9, so that Clang inlines an edge here.
+	args := cCompilerFlags(false, family, runtime.GOARCH)
+	noinline := filepath.Join(dir, "second.c")
+	var discarded bytes.Buffer
+	costs, diagnostic, err := sourceToC(options{source: path, virtualClock: true}, []byte(source), func() (io.Writer, error) {
+		return &discarded, nil
+	})
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate: %v, %v", diagnostic, err)
+	}
+	if err := writeStackRetry(c, noinline, costs, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, file string
+		inlined    bool
+	}{{"inlined", c, true}, {"noinline", noinline, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			assembly := filepath.Join(dir, tc.name+".s")
+			if output, err := exec.Command(cc, append(args, "-S", tc.file, "-o", assembly)...).CombinedOutput(); err != nil {
+				t.Fatalf("assembly: %v: %s", err, output)
+			}
+			data, err := os.ReadFile(assembly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := func(from, to string) bool {
+				label := regexp.MustCompile(`(?m)^_?chdu_` + from + `:[^\n]*\n`).FindIndex(data)
+				if label == nil {
+					t.Fatalf("missing %s assembly definition", from)
+				}
+				body, _, ok := strings.Cut(string(data[label[1]:]), ".cfi_endproc")
+				if !ok {
+					t.Fatalf("missing end of %s assembly definition", from)
+				}
+				call := regexp.MustCompile(`(?m)^\s*(?:bl|callq?)\s+_?chdu_` + to + `(?:[.\s]|$)`)
+				return call.MatchString(body)
+			}
+			if bothCalls := calls("hop", "descend") && calls("descend", "hop"); bothCalls == tc.inlined {
+				t.Fatalf("expected both recursive edges to have calls = %t", !tc.inlined)
+			}
+			image := filepath.Join(dir, tc.name)
+			var stderr bytes.Buffer
+			if _, err := signals.linkC(cc, tc.file, image, &stderr, args, nil); err != nil {
+				t.Fatalf("compile: %v: %s", err, &stderr)
+			}
+			stderr.Reset()
+			cmd := exec.Command(image)
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			checkExit(t, err, 101)
+			if string(out) != "2\n1\n" {
+				t.Errorf("stdout = %q", out)
+			}
+			if want := "stop[R0401] " + path + ":9:5: stack budget exceeded\n"; stderr.String() != want {
+				t.Errorf("stderr = %q, want %q", &stderr, want)
+			}
+		})
 	}
 }
