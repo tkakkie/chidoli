@@ -1163,46 +1163,33 @@ func parseCCKind(versionText string) ccKind {
 }
 
 type ccKindEntry struct {
-	once sync.Once
+	mu   sync.Mutex
 	kind ccKind
-	err  error
 }
 
-var (
-	ccKindCacheMu sync.Mutex
-	ccKindCache   = make(map[string]*ccKindEntry)
-)
+// ccKindCache maps the C compiler as the runner names it to its kind. All
+// runners of a process find the same program under one name.
+var ccKindCache sync.Map
 
+// detectCCKind asks the C compiler for its version until it is recognized
+// once. A failure is not kept, so it stays with the test that met it.
 func (r testRunner) detectCCKind(workDir, cc string) (ccKind, error) {
-	ccKindCacheMu.Lock()
-	entry, ok := ccKindCache[cc]
-	if !ok {
-		entry = &ccKindEntry{}
-		ccKindCache[cc] = entry
+	v, _ := ccKindCache.LoadOrStore(cc, &ccKindEntry{})
+	entry := v.(*ccKindEntry)
+	entry.mu.Lock()
+	defer entry.mu.Unlock()
+	if entry.kind != ccUnknown {
+		return entry.kind, nil
 	}
-	ccKindCacheMu.Unlock()
-
-	entry.once.Do(func() {
-		res := r.execCmd(workDir, cc, "--version")
-		if err := r.checkExecOK(res, 0, "cc-version", nil); err != nil {
-			entry.err = fmt.Errorf("detecting C compiler %q: %w", cc, err)
-			return
-		}
-		kind := parseCCKind(res.stdout)
-		if kind == ccUnknown {
-			kind = parseCCKind(res.stderr)
-		}
-		if kind == ccUnknown {
-			out := strings.TrimSpace(res.stdout)
-			if out == "" {
-				out = strings.TrimSpace(res.stderr)
-			}
-			entry.err = fmt.Errorf("unknown C compiler %q: unrecognized --version output: %q", cc, firstLines(out, 4))
-			return
-		}
-		entry.kind = kind
-	})
-	return entry.kind, entry.err
+	res := r.execCmd(workDir, cc, "--version")
+	if err := r.checkExecOK(res, 0, "cc-version", nil); err != nil {
+		return ccUnknown, fmt.Errorf("detecting C compiler %q: %w", cc, err)
+	}
+	entry.kind = parseCCKind(res.stdout)
+	if entry.kind == ccUnknown {
+		return ccUnknown, fmt.Errorf("unknown C compiler %q: unrecognized --version output: %q", cc, firstLines(res.stdout, 4))
+	}
+	return entry.kind, nil
 }
 
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {

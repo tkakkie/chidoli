@@ -1273,6 +1273,13 @@ func TestASanCCFlags(t *testing.T) {
 			want:   join("-fno-partial-inlining", "-fno-ipa-icf"),
 		},
 		{
+			name:   "darwin_amd64_clang",
+			kind:   ccClang,
+			goos:   "darwin",
+			goarch: "amd64",
+			want:   join("-mno-red-zone", "-mllvm", "-inline-threshold=25"),
+		},
+		{
 			name:   "linux_amd64_clang",
 			kind:   ccClang,
 			goos:   "linux",
@@ -1471,6 +1478,16 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
 	})
 
+	t.Run("failure_is_not_kept", func(t *testing.T) {
+		t.Parallel()
+		cc := makeFakeCC(t)
+		for _, step := range []struct{ kind, want string }{{"fail", "cc-version exited with 1"}, {"gcc", ""}} {
+			env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND="+step.kind)
+			r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
+			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), step.want)
+		}
+	})
+
 	t.Run("fake_cc_refuses_missing_or_wrong_flags", func(t *testing.T) {
 		t.Parallel()
 		cc := makeFakeCC(t)
@@ -1490,6 +1507,13 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		// The full list of 14.9, but for the flags of one kind of compiler.
+		var commonFlags []string
+		for _, flag := range gccFlags {
+			if flag != "-fno-partial-inlining" && flag != "-fno-ipa-icf" {
+				commonFlags = append(commonFlags, flag)
+			}
+		}
 		badInvocations := []struct {
 			name string
 			kind string
@@ -1498,7 +1522,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			{
 				name: "clang_missing_compiler_flags",
 				kind: "clang",
-				args: []string{"-std=c11", "-O2", "-fstack-usage", "-fsanitize=address", cFile, "-o", outFile, "-pthread", "-lm"},
+				args: append(append([]string{}, commonFlags...), cFile, "-o", outFile, "-pthread", "-lm"),
 			},
 			{
 				name: "clang_given_gcc_flags",
@@ -1508,7 +1532,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			{
 				name: "gcc_missing_compiler_flags",
 				kind: "gcc",
-				args: []string{"-std=c11", "-O2", "-fstack-usage", "-fsanitize=address", cFile, "-o", outFile, "-pthread", "-lm"},
+				args: append(append([]string{}, commonFlags...), cFile, "-o", outFile, "-pthread", "-lm"),
 			},
 			{
 				name: "gcc_given_clang_flags",
@@ -1520,8 +1544,9 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		for _, tc := range badInvocations {
 			cmd := exec.Command(cc, tc.args...)
 			cmd.Env = append(os.Environ(), "CHIDOLI_FAKE_HELPER=1", "CHIDOLI_FAKE_CC_KIND="+tc.kind)
-			if out, err := cmd.CombinedOutput(); err == nil {
-				t.Fatalf("%s: fake-cc unexpectedly accepted args %v (output: %s)", tc.name, tc.args, out)
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "unexpected cc args for "+tc.kind) {
+				t.Fatalf("%s: fake-cc did not refuse args %v: %v (output: %s)", tc.name, tc.args, err, out)
 			}
 		}
 	})
