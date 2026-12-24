@@ -202,7 +202,11 @@ func TestBuildDefaultOutputAndFlagValue(t *testing.T) {
 	}
 }
 
+// Rule 11.8. The reports of one function add up, with 16 bytes added to each.
+// The sum is at most four times the cost of a Chidoli function, and at most
+// 4 KiB for a function for columns.
 func TestStackReportLimits(t *testing.T) {
+	const main = "x:1:chdu_main\t0\tstatic\n"
 	for _, tc := range []struct {
 		name, records, wantError string
 	}{
@@ -222,6 +226,11 @@ func TestStackReportLimits(t *testing.T) {
 		{"runtime-copy", "x:1:chdu_main\t0\tstatic\nx:2:chd_start.cold.1\t16\tstatic\n", ""},
 		{"unknown-symbol", "x:1:chdu_main\t0\tstatic\nx:2:chd_unknown\t0\tstatic\n", "unknown C stack usage symbol chd_unknown"},
 		{"unknown-copy", "x:1:chdu_main\t0\tstatic\nx:2:chd_unknown.cold.1\t0\tstatic\n", "unknown C stack usage symbol chd_unknown.cold.1"},
+		{"column-at-limit", main + "x:2:chd_column\t4080\tstatic\n", ""},
+		{"column-one-byte-over", main + "x:2:chd_column\t4081\tstatic\n", "frames for chd_column exceed their limit"},
+		{"column-pieces-at-limit", main + "x:2:chd_column\t2000\tstatic\nx:2:chd_column.cold.1\t2064\tstatic\n", ""},
+		{"column-pieces-one-byte-over", main + "x:2:chd_column\t2000\tstatic\nx:2:chd_column.cold.1\t2065\tstatic\n", "frames for chd_column exceed their limit"},
+		{"column-copy-only", main + "x:2:chd_column.constprop.0\t16\tstatic\n", ""},
 		{"empty-suffix", "x:1:1:chdu_main.\t16\tstatic\n", "unknown C stack usage symbol chdu_main."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -229,9 +238,13 @@ func TestStackReportLimits(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "program.su"), []byte(tc.records), 0600); err != nil {
 				t.Fatal(err)
 			}
-			failures, err := checkStackReports(cgen.StackFrames{
+			frames := cgen.StackFrames{
 				Costs: map[string]int64{"chdu_main": 256}, Runtime: map[string]bool{"chd_start": true},
-			}, filepath.Join(dir, "program.c"), filepath.Join(dir, "program.su"))
+			}
+			if strings.HasPrefix(tc.name, "column") {
+				frames.Columns = map[string]bool{"chd_column": true}
+			}
+			failures, err := checkStackReports(frames, filepath.Join(dir, "program.c"), filepath.Join(dir, "program.su"))
 			if err == nil && len(failures) != 0 {
 				err = failures[0].err
 			}
