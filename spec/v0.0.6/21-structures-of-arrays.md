@@ -256,3 +256,38 @@ The C asserts the sizes and alignments as 14.3 says (16 and 8 for a column slice
   `start` plus this size, and write every column: all bytes zero, or the fields of `v` from its temporary.
 
 The accepted and stopping examples of 21.3 to 21.6 apply to this translation.
+
+**21.9** Loops over column slices in C. This continues 14.5. A range loop `for i in s..e` may be in the C twice if
+
+- its body contains no other loop, and
+- its body has a place `ps[i]` or `ps[i].f`, where `ps` is the name of a column slice declared outside the
+  loop, and assigns nothing to `ps` itself. Each such `ps` is a **slice of the loop**.
+
+After `s` and `e` are evaluated, the C tests once whether `s >= 0` and, for every slice of the loop, `e <= ps.len`.
+If all of this holds, the **first copy** runs, which leaves out the check of `i` in `ps[i]` for the slices of the loop: there
+it cannot fail. Otherwise the **second copy** runs, which has every check, as 14.5 says. The two differ in nothing
+else, so every stop comes at the same point with the same position. The checks are still in the C, so 12.10 lists them.
+
+Iterations are **independent** if all of these hold:
+
+1. The loop has one slice `ps` and the type of its elements consists only of numbers, `bool` and vectors, also inside structs.
+2. The body has no call but conversions, no `break`, `continue`, `return` or `?`, and in the first copy nothing in it can stop.
+3. The body assigns only to `ps[i]`, to places that begin with it, and to variables that it declares or places in them.
+4. The body reads only the same, `i`, `ps.len`, global constants of a number type or `bool`, and names of a number type, `bool` or a
+   vector type that are not parameters with a mode.
+
+Only then may the C for Clang have `#pragma clang loop vectorize(assume_safety)` before the first copy, and then every
+temporary that an iteration writes is declared inside the body in C. The C has no other such claim. The pragma also lets Clang regroup a
+floating-point sum that goes on from one iteration to the next, which 22.1 forbids; 3 rules such a sum out.
+
+Accepted, may have the pragma, for `ps: mut soa []P` and `dt: f32`, where `P` has the fields `pos: Vec2` and `vel: Vec2`:
+
+```text
+for i in 0..n {
+    ps[i].pos += ps[i].vel * dt
+}
+```
+
+With `n` greater than `ps.len` it stops with R0201 at the `[` of the first `ps[i]` evaluated for `i = ps.len`, after changing every element before it.
+Accepted, but never with the pragma: the body `sum += ps[i].pos.x` for a `var sum: f32` declared before the loop (3), and the body
+`ps[i].pos = ps[i - 1].pos` (2 and 4).
