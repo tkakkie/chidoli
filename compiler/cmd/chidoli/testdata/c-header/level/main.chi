@@ -1,0 +1,72 @@
+import level
+import pools
+
+struct Enemy {
+    x: i64
+    hp: i64
+}
+
+struct Coin {
+    x: i64
+}
+
+fn count_byte(seen: mut Map[u8, i64], b: u8) {
+    match get(seen, b) {
+        Some(n) {
+            let old = put(mut seen, b, n + 1)
+        }
+        None {
+            let old = put(mut seen, b, 1)
+        }
+    }
+}
+
+fn play(text: ref []u8, count: i64) {
+    arena world(65536) {
+        var enemies: Pool[Enemy] = alloc_pool(mut world, 16)
+        var coins: Pool[Coin] = alloc_pool(mut world, 16)
+        var seen: Map[u8, i64] = alloc_map(mut world, 16)
+        for i in 0..count {
+            let b = text[i]
+            count_byte(mut seen, b)
+            if b == 69 {
+                let h = insert(mut enemies, Enemy{x: i, hp: i % 3})
+            } else if b == 67 {
+                let h = insert(mut coins, Coin{x: i})
+            }
+        }
+        var alive: []bool = alloc_zeroed(mut world, enemies.rows.len)
+        for i in 0..enemies.rows.len {
+            alive[i] = enemies.rows[i].hp > 0
+        }
+        var left: []bool = alloc_zeroed(mut world, coins.rows.len)
+        for i in 0..coins.rows.len {
+            left[i] = coins.rows[i].x > 2
+        }
+        pools.retain(mut enemies, alive)
+        pools.retain(mut coins, left)
+        print(enemies.rows.len)
+        print(coins.rows.len)
+        print(seen.keys.len)
+        print(seen.values[1])
+    }
+}
+
+fn main() {
+    var text: [64]u8 = zeroed()
+    match level.load("level.txt", mut text) {
+        Ok(count) {
+            play(text, count)
+        }
+        Err(error) {
+            match error {
+                level.LoadError.NotFound {
+                    print("no level")
+                }
+                level.LoadError.TooLong {
+                    print("the level is too long")
+                }
+            }
+        }
+    }
+}

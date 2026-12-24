@@ -1,0 +1,23 @@
+pub union LoadError {
+    NotFound
+    TooLong
+}
+
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_read" fn read_file(file: mut File, out: mut []u8) -> i64
+
+extern "level_close" fn close_file(file: move File)
+
+// Reads the file into `out` and returns how many bytes it has.
+pub fn load(path: ref str, out: mut []u8) -> Result[i64, LoadError] {
+    var file = ok_or(open_file(path), LoadError.NotFound)?
+    defer close_file(move file)
+    let count = read_file(mut file, mut out)
+    if count >= out.len {
+        return Err(LoadError.TooLong)
+    }
+    return Ok(count)
+}
