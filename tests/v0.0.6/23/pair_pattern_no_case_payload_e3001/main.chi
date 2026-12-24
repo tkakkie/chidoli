@@ -4,7 +4,7 @@ import level
 
 fn main() {
     match level.Shape.Empty {
-        level.Nothing(x) {
+        level.Full(x) {
             let y = x + 1
         }
     }
