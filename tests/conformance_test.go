@@ -1095,6 +1095,116 @@ func (r testRunner) runTest(workDir, relPath string, raw []byte, hdr testHeader)
 	return r.runExternReplays(workDir, relPath, modules, hdr)
 }
 
+type ccKind int
+
+const (
+	ccUnknown ccKind = iota
+	ccClang
+	ccGCC
+)
+
+func (k ccKind) String() string {
+	switch k {
+	case ccClang:
+		return "clang"
+	case ccGCC:
+		return "gcc"
+	default:
+		return "unknown"
+	}
+}
+
+// asanCCFlags returns the C compiler flags of rules 14.7 and 14.9 for the
+// AddressSanitizer build of the conformance runner.
+func asanCCFlags(kind ccKind, goos, goarch string) ([]string, error) {
+	flags := []string{
+		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
+		"-fsanitize=address",
+	}
+	if goarch == "amd64" {
+		flags = append(flags, "-mno-red-zone")
+	}
+	if goos == "linux" {
+		flags = append(flags, "-fstack-clash-protection")
+	}
+	switch kind {
+	case ccClang:
+		if goarch == "arm64" {
+			flags = append(flags, "-mno-outline")
+		}
+		flags = append(flags, "-mllvm", "-inline-threshold=25")
+	case ccGCC:
+		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf")
+	default:
+		return nil, fmt.Errorf("unknown C compiler kind %q for AddressSanitizer flags (14.9)", kind)
+	}
+	return flags, nil
+}
+
+// parseCCKind recognizes Clang or GCC from the first lines of `<cc> --version`.
+func parseCCKind(versionText string) ccKind {
+	lines := strings.Split(versionText, "\n")
+	if len(lines) > 8 {
+		lines = lines[:8]
+	}
+	for _, line := range lines {
+		if strings.Contains(strings.ToLower(line), "clang") {
+			return ccClang
+		}
+	}
+	for _, line := range lines {
+		lower := strings.ToLower(line)
+		if strings.Contains(lower, "free software foundation") || strings.Contains(lower, "gcc") {
+			return ccGCC
+		}
+	}
+	return ccUnknown
+}
+
+type ccKindEntry struct {
+	once sync.Once
+	kind ccKind
+	err  error
+}
+
+var (
+	ccKindCacheMu sync.Mutex
+	ccKindCache   = make(map[string]*ccKindEntry)
+)
+
+func (r testRunner) detectCCKind(workDir, cc string) (ccKind, error) {
+	ccKindCacheMu.Lock()
+	entry, ok := ccKindCache[cc]
+	if !ok {
+		entry = &ccKindEntry{}
+		ccKindCache[cc] = entry
+	}
+	ccKindCacheMu.Unlock()
+
+	entry.once.Do(func() {
+		res := r.execCmd(workDir, cc, "--version")
+		if err := r.checkExecOK(res, 0, "cc-version", nil); err != nil {
+			entry.err = fmt.Errorf("detecting C compiler %q: %w", cc, err)
+			return
+		}
+		kind := parseCCKind(res.stdout)
+		if kind == ccUnknown {
+			kind = parseCCKind(res.stderr)
+		}
+		if kind == ccUnknown {
+			out := strings.TrimSpace(res.stdout)
+			if out == "" {
+				out = strings.TrimSpace(res.stderr)
+			}
+			entry.err = fmt.Errorf("unknown C compiler %q: unrecognized --version output: %q", cc, firstLines(out, 4))
+			return
+		}
+		entry.kind = kind
+	})
+	return entry.kind, entry.err
+}
+
 func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 	stem := strings.TrimSuffix(baseName, ".chi")
 	exeName := stem
@@ -1114,22 +1224,19 @@ func (r testRunner) buildCompiledExe(workDir, baseName string) (string, error) {
 		if cc == "" {
 			cc = "clang"
 		}
+		kind, err := r.detectCCKind(workDir, cc)
+		if err != nil {
+			return "", err
+		}
+		ccFlags, err := asanCCFlags(kind, runtime.GOOS, runtime.GOARCH)
+		if err != nil {
+			return "", err
+		}
 		asanExe := stem + ".asan"
 		if runtime.GOOS == "windows" {
 			asanExe += ".exe"
 		}
-		ccArgs := []string{
-			"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
-			"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage",
-			"-fsanitize=address",
-		}
-		if runtime.GOARCH == "amd64" {
-			ccArgs = append(ccArgs, "-mno-red-zone")
-		}
-		if runtime.GOOS == "linux" {
-			ccArgs = append(ccArgs, "-fstack-clash-protection")
-		}
-		ccArgs = append(ccArgs, cFile, "-o", asanExe, "-pthread", "-lm")
+		ccArgs := append(ccFlags, cFile, "-o", asanExe, "-pthread", "-lm")
 		ccRes := r.execCmd(workDir, cc, ccArgs...)
 		if err := r.checkBuildOK(ccRes, "asan-compile", baseName); err != nil {
 			return "", err
