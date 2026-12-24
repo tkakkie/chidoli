@@ -59,11 +59,13 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		}
 		marked := make(map[string]bool)
 		for _, failure := range failures {
-			if frames.Costs[failure.name] > 0 {
-				marked[failure.name] = true
+			// Only Chidoli functions can be retried (11.8).
+			if frames.Costs[failure.name] <= 0 {
+				return 0, nil, failure.err
 			}
+			marked[failure.name] = true
 		}
-		if attempt == 2 || len(marked) == 0 {
+		if attempt == 2 {
 			return 0, nil, failures[0].err
 		}
 		if attempt == 0 {

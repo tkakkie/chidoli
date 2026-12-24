@@ -172,7 +172,17 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 			if ds := c.collectUses(); ds != nil {
 				return c, ds
 			}
-			return c, c.columnLimit()
+			if ds := c.columnLimit(); ds != nil {
+				return c, ds
+			}
+			for _, decl := range p.Decls {
+				if d, ok := decl.(*ast.Binding); ok {
+					if t := c.globals[d].typ; t == nil || t == unknown {
+						panic("unknown type for global constant " + d.Name.Text)
+					}
+				}
+			}
+			return c, nil
 		}
 		return c, c.diagnostics(p)
 	}

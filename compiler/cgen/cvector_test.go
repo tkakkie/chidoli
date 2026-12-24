@@ -81,8 +81,8 @@ fn main() {
 		`\.x = ` + tmp + `\.y \* ` + tmp + `\.z - ` + tmp + `\.z \* ` + tmp + `\.y;`,
 		`\.y = ` + tmp + `\.z \* ` + tmp + `\.x - ` + tmp + `\.x \* ` + tmp + `\.z;`,
 		`\.z = ` + tmp + `\.x \* ` + tmp + `\.y - ` + tmp + `\.y \* ` + tmp + `\.x;`,
-		`float ` + tmp + ` = sqrtf\(` + tmp + `\);`,
-		`double ` + tmp + ` = sqrt\(` + tmp + `\);`,
+		`float ` + tmp + ` = __builtin_sqrtf\(` + tmp + `\);`,
+		`double ` + tmp + ` = __builtin_sqrt\(` + tmp + `\);`,
 	} {
 		if !regexp.MustCompile(pattern).MatchString(code) {
 			t.Errorf("generated C does not match %s", pattern)
