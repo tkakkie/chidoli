@@ -18,7 +18,7 @@ When the suite of a new version is added beside an older one:
   that is also run, the corpus suites run it once unless the checks depend on
   the version (external-function records, or version-specific help or copy-size
   rules); otherwise the implementations take no version flag and behave the
-  same.
+  same. `-run` for such a program needs its path in the current version.
 - Each implementation accepts only records of its own version (18.2), and the
   runner has the interpreter replay what the compiler wrote. So when a new
   version is added, the compiler and the interpreter move to its records in the
@@ -33,9 +33,6 @@ of its own: a temporary directory made for the test run and removed after it. So
 stored build results (rule 12.9) never come from or go into the user's own
 directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
-
-Programs identical to a run twin in the current version are run once, so `-run`
-for one of them needs its path in the current version (for example `v0.0.6/...`).
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
   `tests/v0.0.6/16/`), runner unit

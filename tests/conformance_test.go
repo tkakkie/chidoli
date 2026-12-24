@@ -315,7 +315,7 @@ func (r testRunner) runnerVersionMatters(relPath string, raw []byte, hdr testHea
 		return false, nil
 	}
 	if r.kind == implCompiler {
-		// runExternReplays checks the record version header and uses an interpreter binary built for that version.
+		// runExternReplays checks the version in the head of the record.
 		return r.sanitize != sanitizeAddress, nil
 	}
 	c1, ok1 := r.firstCall(relPath)

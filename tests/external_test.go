@@ -174,8 +174,8 @@ func checkRecordFormFor(version, record string, source []byte) error {
 }
 
 // checkRecordFormForModules checks that the compiler wrote the record of a
-// program (in 23.3 module order) for the given record version as 18.2, 23.14,
-// and (from v0.0.6 on) 27.4 say.
+// program (in 23.3 module order) for the given record version as 18.2, 23.14
+// and 27.4 say.
 func checkRecordFormForModules(version, record string, modules []programModule) error {
 	head := recordHeadForModules(version, modules)
 	body, ok := strings.CutPrefix(record, head)

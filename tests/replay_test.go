@@ -637,19 +637,13 @@ func TestInterpReplay(t *testing.T) {
 		name: "interpreter", kind: implInterp,
 		cmdDir: "../interp/cmd/interp", binName: "interp",
 	})
-	for _, v := range suiteVersions {
-		v := v
-		t.Run(v, func(t *testing.T) {
-			t.Parallel()
-			impl := testRunner{interp: runner.bin}.replayers()[1]
-			runReplaySuite(t, replaySuite{
-				runner:        runner,
-				impl:          impl,
-				listed:        true,
-				recordVersion: v,
-			})
-		})
-	}
+	// The interpreter accepts only records of its own version (18.2).
+	runReplaySuite(t, replaySuite{
+		runner:        runner,
+		impl:          testRunner{interp: runner.bin}.replayers()[1],
+		listed:        true,
+		recordVersion: currentVersion(),
+	})
 }
 
 func TestCompilerReplay(t *testing.T) {
