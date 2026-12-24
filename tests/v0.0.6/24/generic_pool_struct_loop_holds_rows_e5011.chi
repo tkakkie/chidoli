@@ -1,0 +1,17 @@
+// rule: 24.2, 8.8
+// expect: compile-error E5011 line 13 column 15
+struct World[T] {
+    items: Pool[T]
+}
+
+fn touch[T](w: mut World[T], v: T) {
+    let h = insert(mut w.items, copy(v))
+}
+
+fn bad[T](w: mut World[T], v: T) {
+    for i in 0..w.items.rows.len {
+        touch(mut w, copy(v))
+    }
+}
+
+fn main() {}

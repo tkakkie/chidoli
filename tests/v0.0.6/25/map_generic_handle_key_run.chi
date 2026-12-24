@@ -1,0 +1,36 @@
+// rule: 25.1, 24.2
+// expect: run
+// stdout:
+// 88
+// 99
+// end
+fn store[T](p: mut Pool[T], m: mut Map[Handle[T], i64], v: T, score: i64) -> Handle[T] {
+    let h = insert(mut p, copy(v))
+    let r = put(mut m, h, score)
+    return h
+}
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[u8] = alloc_pool(mut a, 4)
+        var m: Map[Handle[u8], i64] = alloc_map(mut a, 4)
+        let h1 = store(mut p, mut m, 7, 88)
+        let h2 = store(mut p, mut m, 8, 99)
+        match get(m, h1) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(0)
+            }
+        }
+        match get(m, h2) {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(0)
+            }
+        }
+    }
+}

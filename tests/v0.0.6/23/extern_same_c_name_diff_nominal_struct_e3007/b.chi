@@ -1,0 +1,5 @@
+pub struct Point {
+    x: i32
+}
+
+extern "c_take" fn take_b(p: ref Point)
