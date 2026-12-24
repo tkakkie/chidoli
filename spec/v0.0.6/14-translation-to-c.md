@@ -214,7 +214,7 @@ No fast-math flags are ever used.
 runtime defines `__ubsan_default_options` to return
 `halt_on_error=1:exitcode=102:abort_on_error=0`, so a detected problem exits with code
 **102**, distinct from a stop. The development CI additionally builds the
-conformance suite with AddressSanitizer (14.7). Passing them is evidence,
+conformance suite with AddressSanitizer (14.7). Passing both is evidence,
 not proof, that the C has no undefined behavior.
 
 **14.11** The conformance suite runs with Clang, with GCC, and with
