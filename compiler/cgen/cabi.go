@@ -255,7 +255,8 @@ func (g *generator) elementType(t check.Type) string {
 	return g.typeNames[t]
 }
 
-// arrayStorageType names the C array form of 14.16 when it exists.
+// arrayStorageType names the C array form of 14.16. emitType writes it only
+// if nativeArray or mapArrayStorage holds for the array.
 func (g *generator) arrayStorageType(t check.Type) string {
 	name := g.typeNames[t]
 	if arrayStorage(t) {
