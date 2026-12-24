@@ -64,7 +64,7 @@ func (g *generator) columnMember(p cPlace, index int) cPlace {
 
 type columnLayout struct {
 	prefix  int64
-	padding [8]int64
+	padding [check.MaxAlignment]int64
 }
 
 func (g *generator) columnLayout(t check.Type, index int) columnLayout {
@@ -75,12 +75,11 @@ func (g *generator) columnLayout(t check.Type, index int) columnLayout {
 		}
 		layouts = make([]columnLayout, g.program.FieldCount(t))
 		var prefix int64
-		var padding [8]int64
+		var padding [check.MaxAlignment]int64
 		for i := range layouts {
 			_, ft := g.program.Field(t, i)
 			mask := ft.Align() - 1
-			// Adding eight rows adds eight times the prefix size, a
-			// multiple of every alignment. Only len % 8 affects padding.
+			// Adding check.MaxAlignment rows leaves every column padding unchanged.
 			for n := range padding {
 				padding[n] += -(int64(n)*prefix + padding[n]) & mask
 			}
@@ -95,12 +94,12 @@ func (g *generator) columnLayout(t check.Type, index int) columnLayout {
 func (g *generator) columnAccessOffset(t check.Type, length string, index int, align int64) string {
 	layout := g.columnLayout(t.Elem(), index)
 	// The prefix is bounded by the row size (2^24) and the length by
-	// 2^30 (21.8). Padding adds at most seven bytes per field.
+	// 2^30 (21.8). Padding adds at most check.MaxAlignment-1 bytes per field.
 	bytes := fmt.Sprintf("%s * %d", length, layout.prefix)
-	if layout.padding == ([8]int64{}) {
+	if layout.padding == ([check.MaxAlignment]int64{}) {
 		return bytes
 	}
-	var finalPadding [8]int64
+	var finalPadding [check.MaxAlignment]int64
 	for n := range finalPadding {
 		finalPadding[n] = -(int64(n) * layout.prefix) & (align - 1)
 	}
@@ -109,7 +108,7 @@ func (g *generator) columnAccessOffset(t check.Type, length string, index int, a
 	}
 	helper := columnHelper{sequence: t, op: columnPadding, field: index}
 	g.queueColumnHelper(helper)
-	return fmt.Sprintf("(%s + %s[%s & 7])", bytes, helper.symbol(g.cType(t)), length)
+	return fmt.Sprintf("(%s + %s[%s & %d])", bytes, helper.symbol(g.cType(t)), length, check.MaxAlignment-1)
 }
 
 func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
@@ -227,7 +226,7 @@ func (g *generator) emitColumnHelpers(symbols map[string]bool) {
 		name := g.cType(t)
 		symbol := helper.symbol(name)
 		if helper.op == columnPadding {
-			fmt.Fprintf(g.code, "static const int32_t %s[8] = {", symbol)
+			fmt.Fprintf(g.code, "static const int32_t %s[%d] = {", symbol, check.MaxAlignment)
 			for _, padding := range g.columnLayout(t.Elem(), helper.field).padding {
 				fmt.Fprintf(g.code, " %d,", padding)
 			}

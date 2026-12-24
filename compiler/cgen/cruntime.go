@@ -6,11 +6,14 @@ import (
 	"io"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 //go:embed runtime/preamble.c
-var cPreamble string
+var cPreambleTemplate string
+
+var cPreamble = strings.ReplaceAll(cPreambleTemplate, "CHD_ALIGNMENT_MASK", fmt.Sprint(check.MaxAlignment-1))
 
 // The feature macros occupy the lines before the preamble's first include.
 var cFeatureMacros = cPreamble[:strings.Index(cPreamble, "#include ")]
@@ -70,7 +73,9 @@ var cStack string
 var cHandle string
 
 //go:embed runtime/pool.c
-var cPool string
+var cPoolTemplate string
+
+var cPool = strings.ReplaceAll(cPoolTemplate, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment))
 
 //go:embed runtime/map.c
 var cMap string

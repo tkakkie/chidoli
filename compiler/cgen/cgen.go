@@ -398,7 +398,10 @@ func (g *generator) cType(t check.Type) string {
 			}
 			continue
 		}
-		g.typeNames[f.typ] = g.nameType(f.typ)
+		name := g.nameType(f.typ)
+		// Builtins and ABI types can bypass the generated layout assertions.
+		checkAlignment(name, f.typ.Align())
+		g.typeNames[f.typ] = name
 		if g.code == nil {
 			g.typeOrder = append(g.typeOrder, f.typ)
 		}
@@ -407,11 +410,14 @@ func (g *generator) cType(t check.Type) string {
 	return g.typeNames[t]
 }
 
-func (g *generator) assertLayout(name string, size, align int64) {
-	// The runtime's arenas and pools provide at most 8-byte alignment.
-	if align > 8 {
+func checkAlignment(name string, align int64) {
+	if align > check.MaxAlignment {
 		panic(fmt.Sprintf("unsupported C alignment %d for %s", align, name))
 	}
+}
+
+func (g *generator) assertLayout(name string, size, align int64) {
+	checkAlignment(name, align)
 	fmt.Fprintf(&g.types, "_Static_assert(sizeof(%s) == %d && _Alignof(%s) == %d, \"layout of %s\");\n",
 		name, size, name, align, name)
 }
