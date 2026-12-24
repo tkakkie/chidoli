@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1156,7 +1157,7 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 			if tc.checkPickDefsC {
 				// Verify emitted C has the expected number of specialized pick
 				// definitions (rules 12.10, 15.7, 24.8, 24.9, 23.15) and that
-				// each contains the bounds check for util.chi:7:19.
+				// each has the listed check at util.chi:7:19 and no other.
 				cPath := filepath.Join(dir, "out.c")
 				exePath := filepath.Join(dir, "out_bin")
 				buildRes := runner.execCmd(dir, runner.bin, "build", "main.chi", "--emit-c", cPath, "-o", exePath)
@@ -1166,15 +1167,14 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 					t.Fatalf("reading emitted C: %v", err)
 				}
 				cSrc := string(cBytes)
-				wantLine := 7 + cFileLineBase(cSrc, "util.chi")
-				const wantCol = 19
 				bodies := cFuncDefBodies(cSrc, "_chdu_util__pick")
 				if len(bodies) != tc.wantPickDefsC {
 					t.Fatalf("emitted C has %d definitions of _chdu_util__pick, want %d", len(bodies), tc.wantPickDefsC)
 				}
+				want := []string{fmt.Sprintf("R0201:%d:19", 7+cFileLineBase(cSrc, "util.chi"))}
 				for i, body := range bodies {
-					if !cBodyHasBoundsStop(body, wantLine, wantCol) {
-						t.Errorf("definition %d of _chdu_util__pick lacks the bounds check of util.chi:7:%d (line %d in C):\n%s", i, wantCol, wantLine, body)
+					if got := cListedStops(body); !slices.Equal(got, want) {
+						t.Errorf("definition %d of _chdu_util__pick has the stops %v, want %v (util.chi:7:19):\n%s", i, got, want, body)
 					}
 				}
 			}
@@ -1281,13 +1281,23 @@ func cFileLineBase(src, fileName string) int {
 	return base
 }
 
-// cBodyHasBoundsStop reports whether a C function body contains a bounds check
-// (R0201 or CHD_INDEX) with the given encoded line and column arguments.
-func cBodyHasBoundsStop(body string, line, col int) bool {
-	indexRe := regexp.MustCompile(fmt.Sprintf(`\bCHD_INDEX\s*\([^;{}]*,\s*%d\s*,\s*%d\s*\)`, line, col))
-	if indexRe.MatchString(body) {
-		return true
+// cListedStops returns the kinds of stop that --checks lists (12.10), with the
+// lines and columns they have in the C. The forms are those of the present C,
+// not of a rule: if they change, adapt this.
+func cListedStops(body string) []string {
+	var stops []string
+	for _, form := range []string{
+		`()\bCHD_INDEX\s*\([^;{}]*,\s*(\d+)\s*,\s*(\d+)\s*\)`,
+		`"(R010[1-4]|R0201)"\s*,\s*(\d+)\s*,\s*(\d+)`,
+	} {
+		for _, m := range regexp.MustCompile(form).FindAllStringSubmatch(body, -1) {
+			code := m[1]
+			if code == "" {
+				code = "R0201"
+			}
+			stops = append(stops, fmt.Sprintf("%s:%s:%s", code, m[2], m[3]))
+		}
 	}
-	stopRe := regexp.MustCompile(fmt.Sprintf(`"R0201"\s*,\s*%d\s*,\s*%d\b`, line, col))
-	return stopRe.MatchString(body)
+	slices.Sort(stops)
+	return slices.Compact(stops)
 }
