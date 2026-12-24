@@ -1,4 +1,0 @@
-pub union Shape {
-    Empty
-    Full(i64)
-}

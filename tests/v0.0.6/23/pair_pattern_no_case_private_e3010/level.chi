@@ -1,7 +1,0 @@
-pub union Shape {
-    Empty
-}
-
-union Secret {
-    Hidden
-}

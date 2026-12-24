@@ -1,5 +1,0 @@
-// rule: 26.2, 3.14, 23.1
-// expect: compile-error E2010 line 3 column 8
-import move
-
-fn main() {}

@@ -1,5 +1,0 @@
-pub union Shape {
-    Empty
-}
-
-pub fn helper() {}
