@@ -13,7 +13,7 @@ Chidoli v0.0.6. Targets:
   `ModulesLink`, `AppendixA`–`AppendixF`, `AppendixCLink`, `AppendixFLink`,
   `Measure`, `MeasureFiles`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
-  suite, and prints a Markdown report (no `smoke_test.go` with `-short`).
+  suite, and prints a Markdown report (`-short` skips `smoke_test.go`).
 - `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
   unchecked C) at four code shifts, checks shifts and checksums, and prints a
   Markdown report; `-accept` runs five processes for D19 medians. Tests:
