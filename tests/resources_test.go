@@ -1443,6 +1443,72 @@ fn main() {
 			},
 			stdout: "14\n99\n5\n0\n45\n",
 		},
+		// 23.10, 23.9, 27.1: two modules declare the same C name with the same resource type.
+		{
+			name: "extern_same_c_name_resource",
+			rule: "23.10, 23.9, 27.1",
+			files: map[string]string{
+				"res.chi": `pub resource Token
+
+extern "res_mod_open" fn open_raw(id: i64) -> Option[Token]
+
+extern "res_mod_add" fn add_raw(h: mut Token, delta: i64)
+
+extern "res_mod_read" fn read_raw(h: ref Token) -> i64
+
+extern "res_mod_close" fn close_raw(h: move Token)
+
+pub fn open(id: i64) -> Option[Token] {
+    return open_raw(id)
+}
+
+pub fn add(h: mut Token, delta: i64) {
+    add_raw(mut h, delta)
+}
+
+pub fn read(h: ref Token) -> i64 {
+    return read_raw(h)
+}
+
+pub fn close(h: move Token) {
+    close_raw(move h)
+}
+`,
+				"other.chi": `import res
+
+extern "res_mod_add" fn bump(h: mut res.Token, delta: i64)
+
+pub fn add_via_other(h: mut res.Token, delta: i64) {
+    bump(mut h, delta)
+}
+`,
+				"main.chi": `import other
+import res
+
+extern "res_open_count" fn open_count() -> i64
+
+extern "res_close_log" fn close_log() -> i64
+
+fn main() {
+    match res.open(2) {
+        Some(h) {
+            var own = move h
+            res.add(mut own, 10)
+            other.add_via_other(mut own, 5)
+            print(res.read(own))
+            res.close(move own)
+        }
+        None {
+            print(-1)
+        }
+    }
+    print(open_count())
+    print(close_log())
+}
+`,
+			},
+			stdout: "17\n0\n2\n",
+		},
 	}
 }
 
@@ -1468,10 +1534,7 @@ func TestResources(t *testing.T) {
 		t.Skipf("no test of %s/26/ listed in %s; set CHIDOLI_ALL=1 to run", resourceVersion, listFile)
 	}
 
-	link, err := filepath.Abs(filepath.Join("testdata", "resources.c"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	link := testdataLinkPath(t, "resources.c")
 	r := testRunner{
 		kind:    implCompiler,
 		bin:     buildImpl(t, cmdDir, "chidoli"),

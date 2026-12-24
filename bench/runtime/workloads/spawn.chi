@@ -46,16 +46,19 @@ fn main() {
         let batch = count / 4
         let dt: f32 = 0.016
         var total_removed: i64 = 0
+        var total_removed_pos: f64 = 0.0
         for frame in 0..(warmup_frames + measured_frames) {
             let offset = (frame * batch) % count
             let t0 = clock_ns()
             var removed_hp: i64 = 0
+            var removed_pos: f64 = 0.0
             for k in 0..batch {
                 let pos = (offset + k) % count
                 let idx = perm[pos]
                 match remove(mut pool, handles[idx]) {
                     Some(e) {
                         removed_hp += e.hp
+                        removed_pos += f64(e.x + e.y)
                     }
                     None {}
                 }
@@ -81,13 +84,14 @@ fn main() {
                 pool.rows[i].hp += 1
             }
             total_removed += removed_hp
+            total_removed_pos += removed_pos
             let t1 = clock_ns()
             if frame >= warmup_frames {
                 times[frame - warmup_frames] = t1 - t0
             }
         }
 
-        sum = f64(total_removed)
+        sum = f64(total_removed) + total_removed_pos
         for i in 0..pool.rows.len {
             sum += f64(pool.rows[i].x) + f64(pool.rows[i].y) +
                 f64(pool.rows[i].vx) + f64(pool.rows[i].vy) +

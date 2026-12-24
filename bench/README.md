@@ -179,14 +179,13 @@ The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
 stack so arrays live on the thread stack as in Chidoli. Differences from
 sections 14.7 and 14.9 not replicated in C:
 
-- Frame-size flags (`-fstack-usage`, `-mno-red-zone`,
-  `-fno-optimize-sibling-calls`, `-fstack-clash-protection`) are omitted.
+- The flags of 14.9 for frame sizes, calls, inlining and placement are omitted.
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
-  alt-stack handler. Checked C marks the timed helpers of `slices`, `handles`,
-  and `particles_columns` `__attribute__((noinline))` with the same `chd_used`
-  stack-budget check (11.3, 14.7); other workloads call no user function when
-  timed, and built-in helpers like `pool_get` check no budget. `step_one` of
-  `particles_columns` got the mark only after a final run of v0.0.5 missed the
-  target (1.063x, #658), to match the other timed helpers; that made the
-  checked C slower and the compiler no faster. Unchecked C may inline it.
+  alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
+  14.7) around the timed helpers of `slices`, `handles`, and
+  `particles_columns`; other workloads call no user function when timed, and
+  built-in helpers like `pool_get` check no budget. No C helper is marked
+  `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
+  too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
+  inline a helper in the baselines only; that makes the targets harder to meet.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

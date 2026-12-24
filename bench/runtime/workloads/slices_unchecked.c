@@ -9,13 +9,13 @@ typedef struct {
     int64_t len;
 } f32_slice;
 
-static __attribute__((noinline)) void axpy(f32_slice xs, f32_slice ys, float k) {
+static void axpy(f32_slice xs, f32_slice ys, float k) {
     for (int64_t i = 0; i < ys.len; i++) {
         ys.ptr[i] += k * xs.ptr[i];
     }
 }
 
-static __attribute__((noinline)) void smooth3(f32_slice src, f32_slice dst) {
+static void smooth3(f32_slice src, f32_slice dst) {
     int64_t n = dst.len;
     if (n <= 2) {
         return;

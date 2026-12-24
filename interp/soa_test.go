@@ -1586,4 +1586,39 @@ fn main() {
 			t.Fatalf("arena(4): got %q, want %q", out, wantZero)
 		}
 	})
+
+	// Rule 21.6, 10.5, 11.2: with used=1 in arena(1), rounding to Tile alignment (4)
+	// exceeds capacity, but negative n must still stop with R0501 before R0503.
+	t.Run("negative_count_r0501_before_r0503", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			stmt string
+		}{
+			{"alloc_zeroed", "let tiles: soa []Tile = alloc_zeroed(mut a, -1)"},
+			{"alloc_filled", "let tiles: soa []Tile = alloc_filled(mut a, -1, Tile{kind: 1, height: 2.0, links: [3, 4]})"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				src := `struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    arena a(1) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        ` + tc.stmt + `
+        print(pad.len + tiles.len)
+    }
+}
+`
+				_, stop, _ := runCollect(t, src)
+				if stop == nil || stop.IsInternal || stop.Code != "R0501" || stop.Pos.Line != 10 || stop.Pos.Col != 33 {
+					t.Fatalf("got stop=%+v, want R0501 at 10:33", stop)
+				}
+			})
+		}
+	})
 }
