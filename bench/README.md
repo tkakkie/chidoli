@@ -13,7 +13,7 @@ Chidoli v0.0.6. Targets:
   `ModulesLink`, `AppendixA`–`AppendixF`, `AppendixCLink`, `AppendixFLink`,
   `Measure`, `MeasureFiles`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
-  suite, and prints a Markdown report; `smoke_test.go` is skipped with `-short`.
+  suite, and prints a Markdown report (no `smoke_test.go` with `-short`).
 - `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
   unchecked C) at four code shifts, checks shifts and checksums, and prints a
   Markdown report; `-accept` runs five processes for D19 medians. Tests:
@@ -25,8 +25,8 @@ Chidoli v0.0.6. Targets:
 Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
 
-Every measured `chidoli build` passes `--no-cache` (15.7) so no stored result
-(12.9) replaces a build.
+Every measured `chidoli build` passes `--no-cache` (15.7) so no build
+is reused (12.9).
 
 ## Running
 
@@ -66,14 +66,14 @@ go test ./bench/...
   times per sub-benchmark (allocated bytes are `recorded` only); if one counts,
   the whole item is re-measured. Sub-benchmarks compare only when `bench/gen`
   hashes match (via `go run -overlay`, leaving the other checkout untouched);
-  otherwise `no baseline (workload changed)`. Sub-benchmarks absent from the
-  older baseline report `no baseline` while the rest are still compared; a
-  sub-benchmark missing from the current run is an error. A slowdown counts when
+  otherwise `no baseline (workload changed)`. One that the baseline lacks is
+  `no baseline` too; one that the current run lacks is an error. A slowdown
+  counts when
   `current median - baseline median` exceeds 5% of the baseline median and twice
   the larger IQR; it is re-measured once and is a regression only if it counts
   again and both slowdowns are at least 10% of the baseline median
   ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
-  Unbuildable or failing baseline items report `no baseline`.
+  Baseline items that fail report `no baseline`.
 - `-scale`: multiply time targets (never item 4 ratios) by
   `calibration time / referenceCalibration`, and divide the throughput target
   of item 1 by it. Without it, absolute targets are used and the calibration
@@ -81,17 +81,14 @@ go test ./bench/...
 - `-json <file>`: write calibration time (ns), runner factor, per-item results
   with stable item names, `missed_three_in_a_row`, and `confirm_on_reference` as
   JSON.
-- `-previous <file1>,<file2>`: two prior JSON reports (in any order). Each
-  report must have valid item statuses (`pass`, `miss`, `recorded`), non-empty
-  names, and no repeated items; items absent from an earlier report are allowed.
+- `-previous <file1>,<file2>`: two prior JSON reports (in any order). Unknown
+  statuses and repeated or empty names are errors, missing items are not.
   Items missed in the current run and both files go to "Missed three runs in a
-  row"
-  and `missed_three_in_a_row` without changing exit status, except
+  row" and `missed_three_in_a_row` without changing exit status, except
   `1: Front-end time linearity (max growth/r)`, which goes to "Missed three runs
   in a row on a shared runner; to be checked on the reference machine" and
-  `confirm_on_reference` (a shared runner is not the D26 reference machine, so
-  such a miss is checked there at the same commit with the same command and
-  medians of five before it counts; the target does not change).
+  `confirm_on_reference` (it counts only if the D26 reference machine misses
+  it too, at the same commit with the same command and medians of five).
 
 Exit codes (the built binary; `go run` itself exits `1`):
 - `bench/compiletime`: `0` all targets met (no regression), `1` target missed
@@ -99,8 +96,8 @@ Exit codes (the built binary; `go run` itself exits `1`):
   usage, bad `-previous`, `-scale` with zero reference, or measurement failure.
   Precedence: `2` > `3` > `1`.
 - `bench/runtime` (single run): `0` all workloads measured and checksums matched
-  (informational only, even if a ratio exceeds its figure), `2` measurement
-  failure, checksum mismatch, or invalid usage.
+  (whatever the ratios), `2` measurement failure, checksum mismatch, or invalid
+  usage.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
   `-runs`): compares unrounded 5-run medians against each figure and records
   each run's per-place medians (ns) and 5-run per-place ratios (record only);
@@ -114,9 +111,9 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | 1 | Front end: `BenchmarkFrontEnd` of `./compiler` (Program 1,000, 5,000, 10,000 and 50,000 lines; LongFunction 300 and 3,000 lines), median and IQR of the lines per second of each run, with lines counted by `gen.Measure` (LongFunction 300 has 319), and of the allocated bytes per run (recorded, no target) | 200,000 lines/s |
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
-| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, checking the `E4001` diagnostic on the injected error line | 100 ms |
+| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its error on the right line | 100 ms |
 | 3 | Full `chidoli build` (including C compilation) of Appendices A to E (C with `--link`), F (v0.0.6, three modules with `--link`), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, and Modules 10,000 (three modules with `--link`) | F 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
-| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (combined across all modules for multi-file workloads), across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, and Modules 10,000 | 25x |
+| 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (of all modules), across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, and Modules 10,000 | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |
 | 5 clean | Same `go build` with an empty Go build cache | recorded only |
@@ -135,8 +132,7 @@ The first four workloads (`particles_aos`, `particles_soa`, `integers`,
 `collision`) are kept from v0.0.1 and use the stack only. `slices` measures
 v0.0.2 slice parameters over arena-allocated memory; `handles`, `spawn`,
 `large_structs`, and `frame_arena` measure v0.0.4 pools, handles, lists, and
-per-frame arena reuse; `particles_columns` measures v0.0.5 columns
-(strings are not yet measured).
+per-frame arena reuse; `particles_columns` measures v0.0.5 columns.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -167,19 +163,15 @@ symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
 four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
 fails (exit `2`). On ELF, the first function after the pad is checked instead
 (GCC aligns loops itself so they keep the same place). `-runs N` sets
-repetitions per place (default `1`, for a quick report; each of the five
-processes of `-accept` runs `3`, so that one disturbed run does not move a
-place's median); each repetition visits all four places
-and rotates which version starts. A version's figure is the arithmetic mean of
+repetitions per place (default `1`; `-accept` uses `3`, so that one disturbed
+run does not move a median); each visits all four places and rotates which
+version starts. A version's figure is the arithmetic mean of
 its four per-place frame medians, and ratios divide those figures. This covers
 code placement only, not data or stack placement.
 
-On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions, so
-every frame time is a whole number of microseconds. A frame time near 200 µs is
-therefore exact only to about 0.5% (this still holds for `integers`, `slices`,
-and `particles_soa`, though averaging four medians makes it somewhat finer).
-With `collision` at 2,000 bodies (~800 µs per frame), the 1 µs step is about
-0.12%.
+On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
+frame time near 200 µs (`integers`, `slices`, `particles_soa`) is therefore
+exact only to about 0.5%, one of `collision` (~800 µs) to about 0.12%.
 
 ### Differences between Chidoli and C baselines
 
