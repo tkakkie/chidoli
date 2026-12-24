@@ -81,6 +81,19 @@ fn main() {
         for r in 0..pool.rows.len {
             total += f64(pool.rows[r].val) + f64(pool.rows[r].weight) + f64(pool.rows[r].tag)
         }
+
+        var order_digest: i64 = 0
+        for k in 0..order.len {
+            var v: i64 = 0
+            match get(pool, order[k]) {
+                Some(item) {
+                    v = item.tag
+                }
+                None {}
+            }
+            order_digest = (order_digest * 131 + v) % 2147483647
+        }
+        total += f64(order_digest)
     }
 
     for frame in 0..measured_frames {

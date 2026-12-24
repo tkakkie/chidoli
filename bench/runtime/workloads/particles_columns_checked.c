@@ -5,9 +5,12 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-#define COST_MAIN ((int64_t)(1024 + 16 * MEASURED_FRAMES))
-#define COST_STEP_COLUMNS ((int64_t)512)
-#define COST_STEP_ONE ((int64_t)128)
+/* Rule 11.3: main = 256 base + (116 + 8*MEASURED_FRAMES) locals/arena + (812 + 8*MEASURED_FRAMES) exprs/mode-args = 1184 + 16*MEASURED_FRAMES */
+#define COST_MAIN ((int64_t)(1184 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: step_columns = 256 base + 20 params + 80 locals + 324 exprs/mode-args = 680 */
+#define COST_STEP_COLUMNS ((int64_t)680)
+/* Rule 11.3: step_one = 256 base + 36 params + 20 exprs = 312 */
+#define COST_STEP_ONE ((int64_t)312)
 
 static int64_t chd_used = 0;
 
@@ -87,12 +90,12 @@ static inline Vec2 vec2_add(Vec2 a, Vec2 b) {
     return r;
 }
 
-static __attribute__((noinline)) void step_one(Vec2 *pos, const Vec2 *vel, float dt) {
+static void step_one(Vec2 *pos, const Vec2 *vel, float dt) {
     Vec2 prod = vec2_mul_f32(*vel, dt);
     *pos = vec2_add(*pos, prod);
 }
 
-static __attribute__((noinline)) void step_columns(ParticleCols ps, float dt) {
+static void step_columns(ParticleCols ps, float dt) {
     if (ps.len == 0) {
         return;
     }
@@ -194,6 +197,11 @@ static void *bench_main(void *arg) {
 
     double sum = 0.0;
     for (int64_t i = 0; i < ps.len; i++) {
+        if (mass_c[chk_idx(i, ps.len)] != 1.0f ||
+            kind_c[chk_idx(i, ps.len)] != (uint8_t)chk_rem_i64(i, 4) ||
+            tag_c[chk_idx(i, ps.len)] != i) {
+            stop_now();
+        }
         double px = (double)pos_c[chk_idx(i, ps.len)].x;
         double py = (double)pos_c[chk_idx(i, ps.len)].y;
         double vx = (double)vel_c[chk_idx(i, ps.len)].x;

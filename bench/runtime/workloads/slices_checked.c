@@ -5,8 +5,11 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
+/* Rule 11.3: main = 256 base + (132 + 8*MEASURED_FRAMES) locals/arena + (610 + 8*MEASURED_FRAMES) exprs/mode-args = 998 + 16*MEASURED_FRAMES */
 #define COST_MAIN ((int64_t)(998 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: axpy = 256 base + 36 params + 8 locals + 44 exprs = 344 */
 #define COST_AXPY ((int64_t)344)
+/* Rule 11.3: smooth3 = 256 base + 32 params + 16 locals + 149 exprs = 453 */
 #define COST_SMOOTH3 ((int64_t)453)
 
 static int64_t chd_used = 0;
@@ -16,13 +19,13 @@ typedef struct {
     int64_t len;
 } f32_slice;
 
-static __attribute__((noinline)) void axpy(f32_slice xs, f32_slice ys, float k) {
+static void axpy(f32_slice xs, f32_slice ys, float k) {
     for (int64_t i = 0; i < ys.len; i++) {
         ys.ptr[chk_idx(i, ys.len)] += k * xs.ptr[chk_idx(i, xs.len)];
     }
 }
 
-static __attribute__((noinline)) void smooth3(f32_slice src, f32_slice dst) {
+static void smooth3(f32_slice src, f32_slice dst) {
     int64_t n = dst.len;
     if (n <= 2) {
         return;
