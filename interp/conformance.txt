@@ -2035,6 +2035,7 @@ v0.0.6/24/generic_zero_length_array_containers_run.chi
 v0.0.6/24/global_const_array_generic_run.chi
 v0.0.6/24/global_const_array_some_generic_run.chi
 v0.0.6/24/global_const_forward_generic_run.chi
+v0.0.6/24/global_const_generic_other_types_run.chi
 v0.0.6/24/global_const_generic_union_run.chi
 v0.0.6/24/global_const_some_array_generic_run.chi
 v0.0.6/24/global_const_some_generic_run.chi
