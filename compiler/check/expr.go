@@ -216,15 +216,21 @@ func (c *checker) require(node ast.Expr, e expression, want *checkedType) expres
 	return c.requireMatch(node, e, c.matchTypes(e.typ, want), want)
 }
 
+const sequenceLayoutHelp = "The two layouts are different types. Declare both with the same one, or copy the elements in a loop."
+
+func differentSequenceLayouts(actual, want *checkedType) bool {
+	return actual.columns != want.columns &&
+		(actual.array() || actual.kind == sliceKind || actual.kind == listKind) &&
+		(want.array() || want.kind == sliceKind) &&
+		actual.elem != nil && want.elem != nil
+}
+
 func (c *checker) requireMatch(node ast.Expr, e expression, match int, want *checkedType) expression {
 	switch match {
 	case mismatch:
 		help := ""
-		if e.typ.columns != want.columns &&
-			(e.typ.array() || e.typ.kind == sliceKind || e.typ.kind == listKind) &&
-			(want.array() || want.kind == sliceKind) &&
-			e.typ.elem != nil && want.elem != nil && c.matchTypes(e.typ.elem, want.elem) == matching {
-			help = "The two layouts are different types. Declare both with the same one, or copy the elements in a loop."
+		if differentSequenceLayouts(e.typ, want) && c.matchTypes(e.typ.elem, want.elem) == matching {
+			help = sequenceLayoutHelp
 		}
 		c.error(anchor(node), "E4001", "type mismatch", help)
 		if c.literalKind(node) != nonLiteral {

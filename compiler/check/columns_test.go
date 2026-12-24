@@ -81,6 +81,71 @@ fn main() {
 	}
 }
 
+// The layout help in 21.7 applies to typed sequences, including with inference.
+func TestGenericColumnLayoutHelp(t *testing.T) {
+	const help = "The two layouts are different types. Declare both with the same one, or copy the elements in a loop."
+	const types = `struct Cell {
+    x: f32
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+struct Holder[T] {
+    xs: [2]T
+}
+
+`
+	for _, tc := range []struct {
+		name, params, call, help string
+	}{
+		{"slice", "[T](xs: ref []T)", "use(@cols)", help},
+		{"array", "[T](xs: ref [2]T)", "use(@cols)", help},
+		{"different length", "[T](xs: ref [2]T)", "use(@long_cols)", help},
+		{"column slice", "[T](xs: ref []T)", "use(@col_slice)", help},
+		{"row array", "[A, B](xs: ref soa []Pair[A, B])", "use(@rows)", help},
+		{"row list", "[A, B](xs: ref soa []Pair[A, B])", "use(@row_list)", help},
+		{"mut parameter", "[T](xs: mut [2]T)", "use(mut @mutable_cols)", help},
+		{"value parameter", "[T](xs: [2]T)", "use(@cols)", help},
+		{"struct field", "[T](xs: ref T)", "let holder = Holder{xs: @cols}", help},
+		{"ref array literal", "[A, B](xs: ref soa [2]Pair[A, B])", "use((@[Pair{first: 1, second: 2}, Pair{first: 3, second: 4}]))", ""},
+		{"value array literal", "[A, B](xs: soa [2]Pair[A, B])", "use(@[Pair{first: 1, second: 2}, Pair{first: 3, second: 4}])", ""},
+		{"settled same", "[T](first: T, xs: ref []T)", "use(cell, @cols)", help},
+		{"settled different", "[T](first: T, xs: ref []T)", "use(other, @cols)", ""},
+		{"different shape", "[T](xs: ref []Option[T])", "use(@cols)", ""},
+		{"partially settled", "[A, B](first: A, xs: ref []Pair[A, B])", "use(cell, @pairs)", help},
+		{"partially settled different", "[A, B](first: A, xs: ref []Pair[A, B])", "use(other, @pairs)", ""},
+		{"conflicting bindings", "[T](xs: ref []Pair[T, T])", "use(@pairs)", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source, at := marked(t, fmt.Sprintf(`%sfn use%s {}
+
+fn probe(
+    cols: ref soa [2]Cell,
+    long_cols: ref soa [3]Cell,
+    col_slice: ref soa []Cell,
+    mutable_cols: mut soa [2]Cell,
+    cell: Cell,
+    other: i64,
+    pairs: ref soa [2]Pair[Cell, i64],
+    rows: ref [2]Pair[Cell, i64],
+    row_list: ref List[Pair[Cell, i64]],
+) {
+    %s
+}
+
+fn main() {}
+`, types, tc.params, tc.call))
+			if _, d := analyzeAll(parse(t, source)); d == nil || d.Code != "E4001" ||
+				d.Position != at || d.Message != "type mismatch" || d.Help != tc.help || len(d.Rest) != 0 {
+				t.Fatalf("diagnostic = %+v, want only E4001 at %+v with help %q", d, at, tc.help)
+			}
+		})
+	}
+}
+
 func TestColumnArrayDepthLimit(t *testing.T) {
 	source, at := marked(t, fmt.Sprintf(`struct Row {
     field: %su8
