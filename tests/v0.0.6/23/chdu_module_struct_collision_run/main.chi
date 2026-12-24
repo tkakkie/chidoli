@@ -1,0 +1,22 @@
+// rule: 23.15, 27.5
+// expect: run
+// stdout:
+// 1
+// 3
+// end
+import chdu
+
+struct Item {
+    x: i64
+}
+
+fn foo() -> i64 {
+    return 1
+}
+
+fn main() {
+    let s1 = Item{x: foo()}
+    let s2 = chdu.Item{x: chdu.foo()}
+    print(s1.x)
+    print(s2.x)
+}

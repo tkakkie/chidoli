@@ -1,0 +1,37 @@
+// rule: 24.3, 7.11, 7.12
+// expect: run
+// stdout:
+// cleanup
+// none
+// cleanup
+// 9
+// end
+fn log_cleanup() {
+    print("cleanup")
+}
+
+fn forward[T](o: Option[T]) -> Option[T] {
+    defer log_cleanup()
+    let v = copy(o)?
+    return Some(copy(v))
+}
+
+fn main() {
+    let n: Option[i64] = None
+    match forward(n) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+    match forward(Some(9)) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}

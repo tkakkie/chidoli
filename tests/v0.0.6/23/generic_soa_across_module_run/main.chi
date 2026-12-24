@@ -1,0 +1,15 @@
+// rule: 23.14, 24.8, 21.1
+// expect: run
+// stdout:
+// 10
+// 20
+// end
+import geom
+
+fn main() {
+    var pts: soa [2]geom.Pair[i32, u8] = zeroed()
+    pts[0].first = 10
+    pts[1].second = 20
+    print(pts[0].first)
+    print(pts[1].second)
+}

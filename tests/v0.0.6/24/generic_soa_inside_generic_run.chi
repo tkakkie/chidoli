@@ -1,0 +1,31 @@
+// rule: 24.6, 21.1, 21.6
+// expect: run
+// stdout:
+// 99
+// 55
+// 88
+// 77
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn run_soa[T](v: T) -> T {
+    var ps: soa [3]Pair[T, i64] = filled(Pair{first: copy(v), second: 99})
+    print(ps[1].second)
+    return copy(ps[2].first)
+}
+
+fn run_alloc[T](a: mut Arena, v: T) -> T {
+    let cols: soa []Pair[T, i64] = alloc_filled(mut a, 4, Pair{first: copy(v), second: 88})
+    print(cols[3].second)
+    return copy(cols[2].first)
+}
+
+fn main() {
+    print(run_soa(55))
+    arena a(256) {
+        print(run_alloc(mut a, u8(77)))
+    }
+}

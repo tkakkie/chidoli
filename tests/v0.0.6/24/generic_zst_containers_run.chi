@@ -1,0 +1,39 @@
+// rule: 24.2, 24.9, 25.1, 21.1
+// expect: run
+// stdout:
+// 2
+// 2
+// 2
+// 4
+// 0
+// end
+struct Box[T] {
+    v: T
+}
+
+fn run_all[T](a: mut Arena, v: T) {
+    var xs: List[T] = alloc_list(mut a, 4)
+    append(mut xs, copy(v))
+    append(mut xs, copy(v))
+    print(xs.len)
+    var p: Pool[T] = alloc_pool(mut a, 4)
+    let h1 = insert(mut p, copy(v))
+    let h2 = insert(mut p, copy(v))
+    print(p.rows.len)
+    var m: Map[u8, T] = alloc_map(mut a, 4)
+    let r1 = put(mut m, 1, copy(v))
+    let r2 = put(mut m, 2, copy(v))
+    print(m.keys.len)
+}
+
+fn main() {
+    let z: [0]i32 = []
+    arena a(1024) {
+        run_all(mut a, copy(z))
+    }
+    var cols: soa [4]Box[[0]i32] = zeroed()
+    cols[0].v = copy(z)
+    cols[1] = copy(cols[0])
+    print(cols.len)
+    print(cols[1].v.len)
+}

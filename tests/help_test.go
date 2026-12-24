@@ -227,8 +227,11 @@ var helpDueEntries = map[string]bool{
 	// E4005: .len on a map (25.7)
 	"v0.0.6/25/map_len_e4005.chi": true,
 	// E5011: the map of a loop changed in its body (25.7)
-	"v0.0.6/25/map_loop_clear_e5011.chi":  true,
-	"v0.0.6/25/map_loop_fn_mut_e5011.chi": true,
+	"v0.0.6/23/map_loop_holds_rows_across_module_e5011/main.chi": true,
+	"v0.0.6/25/map_loop_clear_e5011.chi":                         true,
+	"v0.0.6/25/map_loop_defer_clear_e5011.chi":                   true,
+	"v0.0.6/25/map_loop_fn_mut_e5011.chi":                        true,
+	"v0.0.6/25/map_loop_select_keys_len_e5011.chi":               true,
 	// E4020: resource alone as result of an external function (27.7)
 	"v0.0.6/27/extern_result_resource_e4020.chi": true,
 	// E4020: bool, union, Option, Result or handle, at any depth, in a mut parameter of an external function (27.7)

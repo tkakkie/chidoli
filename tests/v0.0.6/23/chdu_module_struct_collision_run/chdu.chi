@@ -1,0 +1,7 @@
+pub struct Item {
+    x: i64
+}
+
+pub fn foo() -> i64 {
+    return 3
+}
