@@ -364,8 +364,9 @@ func (c *checker) finishColumnRange(r *columnRange) {
 	}
 	calls := 0
 	for _, call := range c.body.calls[r.calls:] {
-		switch call.Decl.(type) {
-		case *ast.Function, *ast.Extern:
+		_, function := call.Decl.(*ast.Function)
+		_, external := call.Decl.(*ast.Extern)
+		if function || external {
 			calls++
 		}
 	}
