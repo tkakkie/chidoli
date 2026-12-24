@@ -1,3 +1,8 @@
+typedef struct { const uint8_t *p; int64_t len; } chd_str;
+_Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");
+
+typedef struct { uint8_t *base; int64_t cap, used; } chd_arena;
+typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
 
 #define CHD_ARENA_BUDGET (INT64_C(1) << 30)
 

@@ -191,7 +191,7 @@ func TestArenaRegion(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Instrument mmap after its system declaration and before its runtime uses.
-	const marker = "static uint64_t chd_used;"
+	const marker = "static uint8_t *chd_region;"
 	before, after, ok := strings.Cut(string(emitted), marker)
 	if !ok {
 		t.Fatal("cannot locate the start of the emitted runtime")

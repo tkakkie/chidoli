@@ -27,7 +27,7 @@ func TestPoolRuntime(t *testing.T) {
 	}
 	const harness = `
 #undef main
-CHD_DEFINE_POOL(test_pool, uint8_t)
+CHD_DEFINE_POOL(test_pool, uint8_t, uint8_t)
 
 static void test_lazy(void) {
     enum { cap = 100000 };

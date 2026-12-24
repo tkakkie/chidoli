@@ -779,8 +779,11 @@ fn main() {
 			t.Errorf("C missing %q", want)
 		}
 	}
-	if count := strings.Count(string(emitted), "typedef struct { int32_t e[2]; }"); count != 1 {
-		t.Errorf("generated %d definitions of [2]i32, want one", count)
+	storage := regexp.MustCompile(`typedef int32_t (chd_arr_\d+)_data\[2\];`).FindAllStringSubmatch(string(emitted), -1)
+	if len(storage) != 1 {
+		t.Errorf("generated %d definitions of [2]i32, want one", len(storage))
+	} else if name := storage[0][1]; strings.Count(string(emitted), "typedef struct { "+name+"_data e; } "+name+";") != 1 {
+		t.Errorf("%s has no single definition as a value", name)
 	}
 	rebuilt := filepath.Join(dir, "rebuilt")
 	if _, err := interrupts(nil).compileC(compilerName(), cFile, rebuilt, false, &stderr); err != nil {
