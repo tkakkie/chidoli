@@ -482,14 +482,39 @@ fn mk[A, B](a: A, b: B) -> Pair[A, B] {
     return Pair{first: copy(a), second: copy(b)}
 }
 
+fn failed[A, B](a: A, b: B, r: Result[A, B]) -> B {
+    match copy(r) {
+        Ok(v) {
+            return copy(b)
+        }
+        Err(e) {
+            return copy(e)
+        }
+    }
+}
+
+fn count[A, B](a: A, b: B, m: ref Map[A, B]) -> B {
+    return copy(b)
+}
+
 fn main() {
     let x: i32 = 1
+    let r1: Result[i32, bool] = Err(true)
+    let r2: Result[i32, u8] = Err(8)
+    print(failed(x, false, r1))
+    print(failed(x, u8(0), r2))
+    arena a(256) {
+        let m1: Map[i32, bool] = alloc_map(mut a, 2)
+        let m2: Map[i32, u8] = alloc_map(mut a, 2)
+        print(count(x, true, m1))
+        print(count(x, u8(9), m2))
+    }
     print(mk(x, true).second)
     print(mk(x, u8(7)).second)
     print(mk(x, 1.5).second)
 }
 `)
-	if got, want := runCheckedOutput(t, cp), "true\n7\n1.5\n"; got != want {
+	if got, want := runCheckedOutput(t, cp), "true\n8\ntrue\n9\ntrue\n7\n1.5\n"; got != want {
 		t.Fatalf("output = %q, want %q", got, want)
 	}
 }
