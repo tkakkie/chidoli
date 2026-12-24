@@ -1,5 +1,0 @@
-// rule: 3.17, 3.1, 15.5
-// expect: compile-error E2001 line 3 column 13
-type Meters distinct f32
-
-fn main() {}

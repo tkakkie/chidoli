@@ -1,8 +1,0 @@
-// rule: 5.13, 5.4, 15.5
-// expect: compile-error E3002 line 5 column 5
-union Tree {
-    Leaf(i32)
-    Leaf(Tree)
-}
-
-fn main() {}

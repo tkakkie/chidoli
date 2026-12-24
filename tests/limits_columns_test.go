@@ -93,7 +93,7 @@ func wideCompDecls() string {
 
 const oneStructDecl = "struct One {\n    x: u8\n}\n\n"
 
-// generateColumnsLimitCases returns the rule 12.6 column-limit cases for v0.0.5.
+// generateColumnsLimitCases returns the rule 12.6 column-limit cases.
 func generateColumnsLimitCases() []limitCase {
 	const (
 		overMark = "soa [5]Wide"
@@ -551,11 +551,11 @@ func TestLimitGeneratorsV5(t *testing.T) {
 }
 
 // TestCompilerColumnsLimitV5 checks the rule 12.6 limit on columns of all column
-// array types together (262,144) in v0.0.5, including command behavior for
+// array types together (262,144), including command behavior for
 // check, check --layout, build, run, fmt --check and fmt.
 func TestCompilerColumnsLimitV5(t *testing.T) {
 	if testing.Short() {
-		t.Skip("skipping generated v0.0.5 12.6 column limit tests in -short mode")
+		t.Skip("skipping generated 12.6 column limit tests in -short mode")
 	}
 
 	const (

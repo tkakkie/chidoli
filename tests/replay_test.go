@@ -329,7 +329,7 @@ fn main() {
 // 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
 // The compiler makes the record (TestCompilerRecord), and both implementations
 // replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
-// and returned by copysign and copysignf in the tests of tests/v0.0.5/18/.
+// and returned by copysign and copysignf in the tests of tests/v0.0.6/18/.
 func flipProgram() *replayProgram {
 	rows := []struct {
 		typ   string
@@ -637,19 +637,13 @@ func TestInterpReplay(t *testing.T) {
 		name: "interpreter", kind: implInterp,
 		cmdDir: "../interp/cmd/interp", binName: "interp",
 	})
-	for _, v := range suiteVersions {
-		v := v
-		t.Run(v, func(t *testing.T) {
-			t.Parallel()
-			impl := testRunner{interp: runner.bin}.replayersFor(v)[1]
-			runReplaySuite(t, replaySuite{
-				runner:        runner,
-				impl:          impl,
-				listed:        true,
-				recordVersion: v,
-			})
-		})
-	}
+	// The interpreter accepts only records of its own version (18.2).
+	runReplaySuite(t, replaySuite{
+		runner:        runner,
+		impl:          testRunner{interp: runner.bin}.replayers()[1],
+		listed:        true,
+		recordVersion: currentVersion(),
+	})
 }
 
 func TestCompilerReplay(t *testing.T) {
@@ -765,37 +759,21 @@ func refusedRecords(version string, p *replayProgram) map[string]string {
 		"clock 0x7fc00000", "clock 0x7f800001", "clock 0xffffffff", "clock 0x7ff8000000000000", "clock 0x7ff0000000000001", "clock 0xffffffffffffffff",
 		"other", "# text", "stop R0601",
 	}
-	if version == "v0.0.5" {
-		// 18.4, 27.4: v0.0.6 accepts multiple values after `=` and none / #n / x...; v0.0.5 refuses them.
-		lines = append(lines,
-			"call abs -3 = 3 3", "clock none", "clock #1", "clock x", "clock x00",
-			"call abs -3 = none", "call abs -3 = #1", "call abs -3 = x", "call abs -3 = x01ab",
-			"call abs #1 = 3 x00",
-		)
-	}
 	for _, line := range lines {
 		refused[fmt.Sprintf("line/%q", line)] = head + body + line + "\n"
 	}
 	return refused
 }
 
-// acceptedLinesFor gives lines that have a form of 18.4 (and 27.4 for v0.0.6)
-// for version, but fit no call of fitProgram: the program runs, and they are
-// left when main returns.
-func acceptedLinesFor(version string) []string {
-	lines := []string{
-		"clock 18446744073709551615", "clock -9223372036854775808", "clock true", "clock nan",
-		"clock 0x7f800000", "clock 0xff800000", "clock 0x7ff0000000000000", "clock 0xfff0000000000000", "clock 0x7f7fffff",
-		"call main -3 = 3", "call __x =", "call chd_x =", "call X9 0 = 0", "call f" + strings.Repeat(" 0", 200) + " =",
-	}
-	if version != "v0.0.5" {
-		lines = append(lines,
-			"clock none", "clock #1", "clock #9223372036854775807", "clock x", "clock x00", "clock x0123456789abcdef",
-			"call abs -3 = 3 3", "call f none #1 x x00 = none #1 x x0123456789abcdef 3",
-			"call f = x"+strings.Repeat("00", 200),
-		)
-	}
-	return lines
+// acceptedLines gives lines that have a form of 18.4 and 27.4, but fit no call
+// of fitProgram: the program runs, and they are left when main returns.
+var acceptedLines = []string{
+	"clock 18446744073709551615", "clock -9223372036854775808", "clock true", "clock nan",
+	"clock 0x7f800000", "clock 0xff800000", "clock 0x7ff0000000000000", "clock 0xfff0000000000000", "clock 0x7f7fffff",
+	"call main -3 = 3", "call __x =", "call chd_x =", "call X9 0 = 0", "call f" + strings.Repeat(" 0", 200) + " =",
+	"clock none", "clock #1", "clock #9223372036854775807", "clock x", "clock x00", "clock x0123456789abcdef",
+	"call abs -3 = 3 3", "call f none #1 x x00 = none #1 x x0123456789abcdef 3",
+	"call f = x" + strings.Repeat("00", 200),
 }
 
 func checkRefusal(r testRunner, res execResult) error {
@@ -820,39 +798,37 @@ func checkRefusedRecords(t *testing.T, s replaySuite) {
 	}
 	t.Run("accepted_forms", func(t *testing.T) {
 		t.Parallel()
-		body := p.whole() + strings.Join(acceptedLinesFor(s.recordVersion), "\n") + "\n"
+		body := p.whole() + strings.Join(acceptedLines, "\n") + "\n"
 		s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, recordHeadFor(s.recordVersion, []byte(p.source))+body, p.stdout, "R0602 "+p.mainPlace))
 	})
-	if s.recordVersion != "v0.0.5" {
-		// Lines accepted by the v0.0.6 check (18.4, 27.4) that do not fit the call stop with R0601.
-		misfits := []struct {
-			call int
-			line string
-		}{
-			{0, "call abs -3 = 3 3"},
-			{0, "call abs -3 = none"},
-			{0, "call abs -3 = #1"},
-			{0, "call abs -3 = x"},
-			{0, "call abs -3 = x00"},
-			{1, "clock none"},
-			{1, "clock #1"},
-			{1, "clock x"},
-			{1, "clock x00"},
-			{2, "call srand 7 = none"},
-			{2, "call srand 7 = #1"},
-			{2, "call srand 7 = x"},
-			{2, "call srand 7 = 1 2"},
-		}
-		head := recordHeadFor(s.recordVersion, []byte(p.source))
-		for _, tc := range misfits {
-			tc := tc
-			c := p.calls[tc.call]
-			body := p.body(0, tc.call) + tc.line + "\n" + p.body(tc.call+1, len(p.calls))
-			t.Run(fmt.Sprintf("accepted_misfit_%d_%s", tc.call, strings.ReplaceAll(tc.line, " ", "_")), func(t *testing.T) {
-				t.Parallel()
-				s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, head+body, c.before, "R0601 "+c.place))
-			})
-		}
+	// Lines accepted by the check (18.4, 27.4) that do not fit the call stop with R0601.
+	misfits := []struct {
+		call int
+		line string
+	}{
+		{0, "call abs -3 = 3 3"},
+		{0, "call abs -3 = none"},
+		{0, "call abs -3 = #1"},
+		{0, "call abs -3 = x"},
+		{0, "call abs -3 = x00"},
+		{1, "clock none"},
+		{1, "clock #1"},
+		{1, "clock x"},
+		{1, "clock x00"},
+		{2, "call srand 7 = none"},
+		{2, "call srand 7 = #1"},
+		{2, "call srand 7 = x"},
+		{2, "call srand 7 = 1 2"},
+	}
+	head := recordHeadFor(s.recordVersion, []byte(p.source))
+	for _, tc := range misfits {
+		tc := tc
+		c := p.calls[tc.call]
+		body := p.body(0, tc.call) + tc.line + "\n" + p.body(tc.call+1, len(p.calls))
+		t.Run(fmt.Sprintf("accepted_misfit_%d_%s", tc.call, strings.ReplaceAll(tc.line, " ", "_")), func(t *testing.T) {
+			t.Parallel()
+			s.check(t, s.runner.checkReplay(s.impl, t.TempDir(), p.source, head+body, c.before, "R0601 "+c.place))
+		})
 	}
 
 	// 18.1: what the path of --replay must be, found without opening the file.
@@ -935,7 +911,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayersFor(s.recordVersion) {
+			for _, rp := range r.replayers() {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -971,7 +947,7 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
-		for _, p := range r.replayersFor(s.recordVersion) {
+		for _, p := range r.replayers() {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}
@@ -1101,7 +1077,7 @@ func TestReplayPrograms(t *testing.T) {
 		}
 	}
 	p := fitProgram()
-	if err := checkRecordForm(recordHead([]byte(p.source))+p.whole()+strings.Join(acceptedLinesFor(currentVersion()), "\n")+"\n", []byte(p.source)); err == nil {
+	if err := checkRecordForm(recordHead([]byte(p.source))+p.whole()+strings.Join(acceptedLines, "\n")+"\n", []byte(p.source)); err == nil {
 		t.Error("checkRecordForm accepts clock lines that no call writes")
 	}
 }
@@ -1252,7 +1228,7 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 			line:   4,
 			column: 12,
 		}
-		for _, rp := range r.replayersFor(s.recordVersion) {
+		for _, rp := range r.replayers() {
 			writeCLIFile(t, recPath, sameHashBadRec)
 			sameRes := r.replay(rp, workDir, "main.chi", "replay.rec")
 			s.check(t, r.checkRuntime(sameRes, "main.chi", stopHdr))

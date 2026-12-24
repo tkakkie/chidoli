@@ -1,6 +1,0 @@
-// rule: 7.10, 13.3
-// expect: compile-error E4023 line 5 column 12
-fn main() {
-    let n: i32 = 1
-    match (n) {}
-}

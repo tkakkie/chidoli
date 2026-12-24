@@ -1,6 +1,0 @@
-// rule: 7.11
-// expect: compile-error E4027 line 5 column 17
-fn main() {
-    let flag = true
-    let n = flag?
-}

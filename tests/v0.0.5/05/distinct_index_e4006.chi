@@ -1,9 +1,0 @@
-// rule: 5.15, 6.12, 15.5
-// expect: compile-error E4006 line 8 column 12
-type Idx = distinct i64
-
-fn main() {
-    let a: [3]i32 = [1, 2, 3]
-    let i: Idx = 1
-    print(a[i])
-}

@@ -19,7 +19,6 @@ import (
 
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []string{
-	"v0.0.5",
 	"v0.0.6",
 }
 
@@ -316,7 +315,7 @@ func (r testRunner) runnerVersionMatters(relPath string, raw []byte, hdr testHea
 		return false, nil
 	}
 	if r.kind == implCompiler {
-		// runExternReplays checks the record version header and uses an interpreter binary built for that version.
+		// runExternReplays checks the version in the head of the record.
 		return r.sanitize != sanitizeAddress, nil
 	}
 	c1, ok1 := r.firstCall(relPath)
@@ -324,13 +323,12 @@ func (r testRunner) runnerVersionMatters(relPath string, raw []byte, hdr testHea
 	return ok1 != ok2 || c1 != c2, nil
 }
 
+// It changes suiteVersions, so it is not parallel.
 func TestCoveredByCurrentVersion(t *testing.T) {
-	t.Parallel()
-	prev := suiteVersions[0]
-	cur := currentVersion()
-	if prev == cur {
-		t.Skip("need at least two versions in suiteVersions")
-	}
+	saved := suiteVersions
+	prev, cur := "v0.8.0", "v0.9.0"
+	suiteVersions = []string{prev, cur}
+	defer func() { suiteVersions = saved }()
 
 	write := func(t *testing.T, root string, files map[string]string) {
 		t.Helper()
@@ -442,7 +440,6 @@ func TestCoveredByCurrentVersion(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			root := t.TempDir()
 			write(t, root, tc.files)
 			got, err := coveredByCurrentVersion(root, tc.relPath, func(string) bool { return tc.twinRuns })
@@ -458,8 +455,8 @@ func TestCoveredByCurrentVersion(t *testing.T) {
 
 func TestTwinRuns(t *testing.T) {
 	t.Parallel()
-	const entry = "v0.0.5/02/a.chi"
-	const twin = "v0.0.6/02/a.chi"
+	const entry = "v0.8.0/02/a.chi"
+	const twin = "v0.9.0/02/a.chi"
 	cases := []struct {
 		name     string
 		required map[string]bool
@@ -485,11 +482,12 @@ func TestTwinRuns(t *testing.T) {
 	}
 }
 
+// It changes suiteVersions and helpDueEntries, so it is not parallel.
 func TestRunnerVersionMatters(t *testing.T) {
-	t.Parallel()
-	if currentVersion() == "v0.0.5" {
-		t.Skip("need a version newer than v0.0.5")
-	}
+	saved := suiteVersions
+	prev, cur := "v0.8.0", "v0.9.0"
+	suiteVersions = []string{prev, cur}
+	defer func() { suiteVersions = saved }()
 
 	parse := func(t *testing.T, src string) ([]byte, testHeader) {
 		t.Helper()
@@ -503,11 +501,13 @@ func TestRunnerVersionMatters(t *testing.T) {
 
 	extRaw, extHdr := parse(t, "// rule: 18.1\n// expect: run\nextern fn abs(x: i32) -> i32\nfn main() {}\n")
 	plainRaw, plainHdr := parse(t, "// rule: 2.1\n// expect: run\nfn main() {}\n")
-	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
 	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
 
-	const extRel = "v0.0.5/18/fake_ext.chi"
+	extRel := prev + "/18/fake_ext.chi"
 	extTwin := currentVersionTwin(extRel)
+	diffHelpRel := prev + "/04/fake_diff_help.chi"
+	helpDueEntries[diffHelpRel] = true
+	defer delete(helpDueEntries, diffHelpRel)
 
 	cases := []struct {
 		name    string
@@ -536,7 +536,7 @@ func TestRunnerVersionMatters(t *testing.T) {
 		{
 			name:    "compiler_plain_run_left_out",
 			runner:  testRunner{kind: implCompiler, sanitize: sanitizeNone},
-			relPath: "v0.0.5/02/fake_plain.chi",
+			relPath: prev + "/02/fake_plain.chi",
 			raw:     plainRaw,
 			hdr:     plainHdr,
 			want:    false,
@@ -567,17 +567,17 @@ func TestRunnerVersionMatters(t *testing.T) {
 			want:    true,
 		},
 		{
-			name:    "compile_error_e4020_extern_v005_help_kept",
+			name:    "compile_error_different_help_kept",
 			runner:  testRunner{kind: implCompiler},
-			relPath: "v0.0.5/18/fake_e4020.chi",
-			raw:     e4020ExternRaw,
-			hdr:     e4020ExternHdr,
+			relPath: diffHelpRel,
+			raw:     e4020SameRaw,
+			hdr:     e4020SameHdr,
 			want:    true,
 		},
 		{
 			name:    "compile_error_same_help_left_out",
 			runner:  testRunner{kind: implCompiler},
-			relPath: "v0.0.5/04/fake_e4020.chi",
+			relPath: prev + "/04/fake_e4020.chi",
 			raw:     e4020SameRaw,
 			hdr:     e4020SameHdr,
 			want:    false,
@@ -587,7 +587,6 @@ func TestRunnerVersionMatters(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			got, err := tc.runner.runnerVersionMatters(tc.relPath, tc.raw, tc.hdr)
 			if err != nil {
 				t.Fatalf("runnerVersionMatters: %v", err)
@@ -823,47 +822,9 @@ func buildInterp(t *testing.T) string {
 	return buildImpl(t, cmdDir, "interp")
 }
 
-var (
-	interpVersionBinsMu sync.Mutex
-	interpVersionBins   = make(map[string]string)
-)
-
-// interpBinForVersion builds an interpreter binary whose main.recordVersion is
-// set to recordVersion via -ldflags, once per test process and only when needed.
-func interpBinForVersion(recordVersion string) (string, error) {
-	interpVersionBinsMu.Lock()
-	defer interpVersionBinsMu.Unlock()
-	if bin, ok := interpVersionBins[recordVersion]; ok {
-		return bin, nil
-	}
-	const cmdDir = "../interp/cmd/interp"
-	if err := readImplDeps(cmdDir); err != nil {
-		return "", err
-	}
-
-	binName := "interp-" + recordVersion
-	if runtime.GOOS == "windows" {
-		binName += ".exe"
-	}
-	binDir := filepath.Join(cacheHome, "interp-bins")
-	if err := os.MkdirAll(binDir, 0o755); err != nil {
-		return "", err
-	}
-	binPath := filepath.Join(binDir, binName)
-	cmd := exec.Command("go", "build", "-ldflags", "-X main.recordVersion="+recordVersion, "-o", binPath, "./interp/cmd/interp")
-	cmd.Dir = ".."
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("go build %s for %s failed: %w\n%s", cmdDir, recordVersion, err, out)
-	}
-	interpVersionBins[recordVersion] = binPath
-	return binPath, nil
-}
-
 func discoverTests(roots ...string) ([]string, error) {
 	var paths []string
 	for _, root := range roots {
-		ver := filepath.Base(filepath.Clean(root))
-		allowMulti := versionSupportsMultiModule(ver)
 		sections, err := os.ReadDir(root)
 		if err != nil {
 			return nil, err
@@ -893,9 +854,6 @@ func discoverTests(roots ...string) ([]string, error) {
 						paths = append(paths, filepath.ToSlash(entryPath))
 					}
 					continue
-				}
-				if !allowMulti {
-					return nil, fmt.Errorf("%s: multi-module test directories are not allowed in %s", filepath.ToSlash(entryPath), ver)
 				}
 				if err := validateMultiModuleDir(entryPath); err != nil {
 					return nil, err
@@ -1053,14 +1011,13 @@ func reportMissingConformance(listFile string, kind implKind, missing []string, 
 }
 
 type testRunner struct {
-	kind             implKind
-	bin              string
-	interp           string              // the interpreter that replays the records of the compiler; may be empty
-	interpForVersion func(string) string // optional override for older-version interpreter binary in unit tests
-	cc               string
-	timeout          time.Duration
-	sanitize         sanitizeMode
-	env              []string
+	kind     implKind
+	bin      string
+	interp   string // the interpreter that replays the records of the compiler; may be empty
+	cc       string
+	timeout  time.Duration
+	sanitize sanitizeMode
+	env      []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
 }

@@ -181,7 +181,7 @@ var helpDueEntries = map[string]bool{
 	// E4005: field for a value whose type is a type parameter (24.10)
 	"v0.0.6/24/body_field_e4005.chi": true,
 
-	// E4020: view or managed parameter without a mode (v0.0.5 extern is handled by rule)
+	// E4020: view or managed parameter without a mode
 	"05/type_pos_param_pool_no_mode.chi":        true,
 	"05/type_pos_param_pool_struct_no_mode.chi": true,
 	"05/type_pos_param_slice_no_mode.chi":       true,
@@ -364,7 +364,6 @@ var helpNotDueEntries = map[string]bool{
 	"03/for_range_nl_before_dots.chi":                true,
 	"03/if_cond_nl_before_and.chi":                   true,
 	"03/incomplete_expr_before_brace.chi":            true,
-	"v0.0.5/03/index_call_rejected.chi":              true,
 	"03/match_arm_empty_payload.chi":                 true,
 	"03/match_arm_literal_pattern.chi":               true,
 	"03/match_arm_literal_payload.chi":               true,
@@ -384,7 +383,6 @@ var helpNotDueEntries = map[string]bool{
 	"03/type_brackets_result_one_type.chi":           true,
 	"03/type_brackets_result_three_types.chi":        true,
 	"03/type_brackets_result_trailing_comma.chi":     true,
-	"v0.0.5/03/type_non_list_brackets.chi":           true,
 	"03/union_case_empty_parens.chi":                 true,
 	"03/union_case_two_payload_types.chi":            true,
 	"03/union_inside_function.chi":                   true,
@@ -799,7 +797,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	}
 	// With modules, the error or a declaration that decides can be in another
 	// file, so the text of this one shows nothing: such programs need an entry.
-	if versionOf(relPath) != "v0.0.5" && containsWord(src, "import") {
+	if containsWord(src, "import") {
 		return helpUnclassified
 	}
 	lineText, rest, ok := lineTextAt(src, want.line, want.column)
@@ -852,9 +850,6 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	case "E4020":
 		trimmed := strings.TrimSpace(lineText)
-		if versionOf(relPath) == "v0.0.5" && strings.HasPrefix(trimmed, "extern ") {
-			return helpDue
-		}
 		if (strings.HasPrefix(trimmed, "type ") || strings.HasPrefix(trimmed, "let ") || strings.HasPrefix(trimmed, "var ")) &&
 			!containsWord(src, "soa") && !containsWord(src, "Map") &&
 			!(hasGenericFn(src) && (containsWord(src, "zeroed") || containsWord(src, "alloc_zeroed"))) {
@@ -993,15 +988,11 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"13-diagnostics.md", "**13.5**"},
 		{"21-structures-of-arrays.md", "**21.7**"},
 		{"22-math.md", "**22.7**"},
-	}
-	if cur != "v0.0.5" {
-		tables = append(tables,
-			struct{ file, heading string }{"23-modules.md", "**23.13**"},
-			struct{ file, heading string }{"24-generic-functions-and-types.md", "**24.10**"},
-			struct{ file, heading string }{"25-maps.md", "**25.7**"},
-			struct{ file, heading string }{"26-resources-and-moves.md", "**26.8**"},
-			struct{ file, heading string }{"27-c-functions.md", "**27.7**"},
-		)
+		{"23-modules.md", "**23.13**"},
+		{"24-generic-functions-and-types.md", "**24.10**"},
+		{"25-maps.md", "**25.7**"},
+		{"26-resources-and-moves.md", "**26.8**"},
+		{"27-c-functions.md", "**27.7**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1194,7 +1185,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.5/17/fake_multi.chi"
+		const p = "v0.0.6/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}

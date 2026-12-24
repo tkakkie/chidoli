@@ -1,6 +1,0 @@
-// rule: 22.6, 21.3
-// expect: compile-error E5008 line 5 column 5
-fn main() {
-    var ps: soa [2]Vec2 = zeroed()
-    ps[0].yx = Vec2{x: 1.0, y: 2.0}
-}

@@ -1,6 +1,0 @@
-// rule: 22.3, 6.4
-// expect: compile-error E4002 line 5 column 15
-fn main() {
-    let a = Vec2{x: 1.0, y: 2.0}
-    let r = a or false
-}

@@ -1,9 +1,0 @@
-// rule: 3.22, 3.14
-// expect: compile-error E2010 line 7 column 20
-struct Tile {
-    x: f32
-}
-
-fn step(tiles: soa mut []Tile) {}
-
-fn main() {}

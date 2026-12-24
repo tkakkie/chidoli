@@ -1,5 +1,0 @@
-// rule: 5.10, 5.15, 15.5
-// expect: compile-error E4020 line 3 column 25
-type Wrapped = distinct Arena
-
-fn main() {}

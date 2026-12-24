@@ -1,7 +1,0 @@
-// rule: 5.3, 13.3
-// expect: compile-error E4010 line 3 column 10
-fn f(a: [-1]i32) {
-    print(unknown)
-}
-
-fn main() {}

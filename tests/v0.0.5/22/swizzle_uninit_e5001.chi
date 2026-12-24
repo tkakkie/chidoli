@@ -1,6 +1,0 @@
-// rule: 22.6, 8.1
-// expect: compile-error E5001 line 5 column 13
-fn main() {
-    var v: Vec3
-    let w = v.xy
-}

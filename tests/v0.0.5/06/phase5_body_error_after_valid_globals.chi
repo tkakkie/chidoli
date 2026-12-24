@@ -1,8 +1,0 @@
-// rule: 6.10, 13.3
-// expect: compile-error E3001 line 4 column 11
-fn main() {
-    print(unknown)
-}
-
-let a: [2]i32 = [1, 2]
-let b: [2]i32 = copy(a)

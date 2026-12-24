@@ -1,9 +1,0 @@
-// rule: 2.1, 2.2
-// expect: run
-// stdout:
-// 1
-// end
-fn main() {
-    let x = 1  // ﻿bom in comment
-    print(x)
-}

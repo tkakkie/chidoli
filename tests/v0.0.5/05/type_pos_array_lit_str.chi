@@ -1,5 +1,0 @@
-// rule: 5.10, 6.16, 13.3
-// expect: compile-error E4020 line 4 column 13
-fn main() {
-    let a = ["a"]
-}

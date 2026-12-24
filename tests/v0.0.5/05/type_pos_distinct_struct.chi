@@ -1,9 +1,0 @@
-// rule: 5.10, 5.15, 15.5
-// expect: compile-error E4020 line 7 column 25
-struct Point {
-    x: i32
-}
-
-type Wrapped = distinct Point
-
-fn main() {}

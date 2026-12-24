@@ -1,7 +1,0 @@
-// rule: 6.20, 10.1
-// expect: compile-error E4021 line 5 column 38
-fn main() {
-    arena frame(64) {
-        let xs: []i32 = alloc_zeroed(frame, 4)
-    }
-}

@@ -1,8 +1,0 @@
-// rule: 6.10, 13.3, 17.1
-// expect: compile-error E3001 line 5 column 11
-// expect: compile-error E4001 line 8 column 14
-fn main() {
-    print(unknown)
-}
-
-let x: i32 = true

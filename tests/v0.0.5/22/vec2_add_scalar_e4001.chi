@@ -1,6 +1,0 @@
-// rule: 22.3, 6.2
-// expect: compile-error E4001 line 5 column 17
-fn main() {
-    let a = Vec2{x: 1.0, y: 2.0}
-    let r = a + 1.0
-}

@@ -1,5 +1,0 @@
-// rule: 6.2, 7.2
-// expect: compile-error E4009 line 4 column 26
-fn main() {
-    let x = select(true, zeroed(), 1)
-}

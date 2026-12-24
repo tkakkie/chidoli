@@ -1,5 +1,0 @@
-// rule: 2.1, 13.3
-// expect: compile-error E1001 line 4 column 15
-fn main() {
-    let s = "a﻿b"
-}

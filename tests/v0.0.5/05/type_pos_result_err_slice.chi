@@ -1,7 +1,0 @@
-// rule: 5.10, 5.14, 15.5
-// expect: compile-error E4020 line 4 column 24
-struct Holder {
-    value: Result[i64, []i32]
-}
-
-fn main() {}

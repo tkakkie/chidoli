@@ -1,7 +1,0 @@
-// rule: 6.9, 10.1
-// expect: compile-error E7001 line 3 column 26
-let g: [0]i32 = filled(1 / 0)
-
-fn main() {
-    print(g.len)
-}

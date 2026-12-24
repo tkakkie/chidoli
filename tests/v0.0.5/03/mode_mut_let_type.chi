@@ -1,5 +1,0 @@
-// rule: 3.14
-// expect: compile-error E2010 line 4 column 12
-fn main() {
-    let a: mut i32 = 1
-}

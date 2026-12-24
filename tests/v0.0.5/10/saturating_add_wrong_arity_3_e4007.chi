@@ -1,6 +1,0 @@
-// rule: 10.8, 10.2
-// expect: compile-error E4007 line 5 column 13
-fn main() {
-    let a: i64 = 1
-    let n = saturating_add(a, a, a)
-}

@@ -1,5 +1,0 @@
-// rule: 7.12
-// expect: compile-error E3001 line 4 column 11
-fn main() {
-    defer missing(1)
-}

@@ -1,5 +1,0 @@
-// rule: 21.1
-// expect: compile-error E4020 line 4 column 19
-fn main() {
-    var a: soa [4]i32 = zeroed()
-}

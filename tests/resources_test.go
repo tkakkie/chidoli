@@ -1594,7 +1594,7 @@ func TestResources(t *testing.T) {
 			}
 
 			// 6. Both compiler and interpreter replay the record with the same output.
-			for _, rp := range r.replayersFor(resourceVersion) {
+			for _, rp := range r.replayers() {
 				repRes := r.replay(rp, dir, "main.chi", recordName)
 				if err := r.checkRuntime(repRes, "main.chi", hdr); err != nil {
 					t.Fatalf("%s --replay (%s): %v", rp.name, tc.rule, err)

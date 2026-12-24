@@ -1,5 +1,0 @@
-// rule: 3.4
-// expect: compile-error E2004 line 4 column 19
-fn main() {
-    for i in 0..3 print(i)
-}

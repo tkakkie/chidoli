@@ -1,6 +1,0 @@
-// rule: 22.2, 6.4
-// expect: compile-error E4002 line 5 column 17
-fn main() {
-    let up = Vec2{x: 0.0, y: 1.0}
-    let eq = up == up
-}

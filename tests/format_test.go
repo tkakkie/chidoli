@@ -386,7 +386,6 @@ func displayPath(path string) string {
 func checkSuiteFormat(root string, specRules map[string]bool) []string {
 	var errs []string
 	ver := filepath.Base(filepath.Clean(root))
-	allowMulti := versionSupportsMultiModule(ver)
 	sections, err := os.ReadDir(root)
 	if err != nil {
 		return []string{fmt.Sprintf("reading %s: %v", displayPath(root), err)}
@@ -422,10 +421,6 @@ func checkSuiteFormat(root string, specRules map[string]bool) []string {
 					count++
 					errs = append(errs, checkSingleTestFile(ver, secName, entryPath, specRules)...)
 				}
-				continue
-			}
-			if !allowMulti {
-				errs = append(errs, fmt.Sprintf("%s:1: multi-module test directories are not allowed in %s", displayPath(entryPath), ver))
 				continue
 			}
 			if err := validateMultiModuleDir(entryPath); err != nil {
@@ -543,7 +538,6 @@ func TestSpecRulesLookup(t *testing.T) {
 		wants []string
 		bad   string
 	}{
-		{"v0.0.5", []string{"2.1", "15.1", "21.6", "22.1"}, "22.999"},
 		{"v0.0.6", []string{"2.1", "15.1", "23.14", "27.1"}, "27.999"},
 	} {
 		rules, err := loadSpecRules(tc.ver)

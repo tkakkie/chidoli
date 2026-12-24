@@ -1,5 +1,0 @@
-// rule: 4.6
-// expect: compile-error E3005 line 4 column 11
-fn main() {
-    print(Option)
-}

@@ -1,5 +1,0 @@
-// rule: 4.6, 15.5
-// expect: compile-error E3005 line 4 column 13
-fn main() {
-    let a = Option(1)
-}
