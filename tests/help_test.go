@@ -254,6 +254,26 @@ var helpDueEntries = map[string]bool{
 	"v0.0.6/27/extern_result_list_e4020.chi":  true,
 	"v0.0.6/27/extern_result_map_e4020.chi":   true,
 	"v0.0.6/27/extern_result_pool_e4020.chi":  true,
+	"v0.0.6/27/extern_mut_list_e4020.chi":     true,
+	"v0.0.6/27/extern_param_list_e4020.chi":   true,
+	"v0.0.6/27/extern_param_pool_e4020.chi":   true,
+	// E4020: mut parameter of an external function holding bool/union/Option/Result/handle (27.7)
+	"v0.0.6/27/extern_mut_struct_bool_e4020.chi": true,
+	// E4020: struct without a mode in an external function (27.7; Vec2 is a predeclared struct, 22.2)
+	"v0.0.6/27/extern_param_vec2_e4020.chi": true,
+	// E4001: print for a value whose type is a type parameter (24.10)
+	"v0.0.6/24/body_print_e4001.chi": true,
+	// E4020: zeroed() for a value type with a type parameter (24.10)
+	"v0.0.6/24/body_zeroed_type_param_e4020.chi": true,
+	// E4020: key type that cannot be one (25.7)
+	"v0.0.6/25/key_distinct_f32_e4020.chi": true,
+	"v0.0.6/25/key_struct_e4020.chi":       true,
+	// E4020: view or managed type as the result of a function (13.5)
+	"v0.0.6/25/map_as_return_type_e4020.chi": true,
+	// E5011: map of a loop changed in its body (25.7)
+	"v0.0.6/25/map_loop_put_e5011.chi":        true,
+	"v0.0.6/25/map_loop_remove_e5011.chi":     true,
+	"v0.0.6/25/map_loop_values_len_e5011.chi": true,
 
 	// E5008: target or mut argument whose chain contains a swizzle (22.7)
 	"22/swizzle_assign_target_e5008.chi":   true,
@@ -518,6 +538,35 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/27/extern_result_soa_array_e4020.chi":            true,
 	"v0.0.6/27/extern_result_struct_e4020.chi":               true,
 	"v0.0.6/27/extern_result_vec2_e4020.chi":                 true,
+	"v0.0.6/27/extern_move_option_resource_e4020.chi":        true,
+	"v0.0.6/27/extern_param_resource_e4020.chi":              true,
+	"v0.0.6/27/extern_param_result_e4020.chi":                true,
+	"v0.0.6/27/extern_ref_result_e4020.chi":                  true,
+	"v0.0.6/27/extern_ref_slice_union_e4020.chi":             true,
+	"v0.0.6/27/extern_ref_slice_zero_array_e4020.chi":        true,
+	"v0.0.6/27/extern_result_array_e4020.chi":                true,
+	"v0.0.6/27/extern_result_union_e4020.chi":                true,
+	// E3005: a pair in the wrong role: no row (23.13)
+	"v0.0.6/23/pair_pattern_struct_e3005/main.chi":      true,
+	"v0.0.6/23/pair_struct_as_case_e3005/main.chi":      true,
+	"v0.0.6/23/pair_union_as_struct_lit_e3005/main.chi": true,
+	// E4001: no row in 13.5, 23.13 or 24.10
+	"v0.0.6/23/same_struct_name_mismatch_e4001/main.chi":                      true,
+	"v0.0.6/24/call_soa_array_for_slice_e4001.chi":                            true,
+	"v0.0.6/24/generic_struct_lit_other_module_wrong_expected_e4001/main.chi": true,
+	"v0.0.6/24/limit_call_tokens_phase5_e9001_e4001.chi:290:18":               true,
+	// E2001: no row in 13.5, 24.10 or 25.7
+	"v0.0.6/24/struct_empty_type_params_e2001.chi": true,
+	"v0.0.6/24/struct_lit_type_args_e2001.chi":     true,
+	"v0.0.6/25/map_type_one_arg_e2001.chi":         true,
+	// E4020: no row in 13.5, 25.7 or 26.8
+	"v0.0.6/25/val_map_e4020.chi":                        true,
+	"v0.0.6/26/move_param_non_resource_e4020.chi":        true,
+	"v0.0.6/26/resource_array_e4020.chi":                 true,
+	"v0.0.6/26/resource_generic_fn_move_param_e4020.chi": true,
+	"v0.0.6/26/resource_map_value_e4020.chi":             true,
+	"v0.0.6/26/resource_result_err_e4020.chi":            true,
+	"v0.0.6/26/resource_result_option_e4020.chi":         true,
 	// E4022: resource type without an initializer (no row in 13.5, 25.7 or 26.8)
 	"v0.0.6/26/resource_uninit_let_option_e4022.chi": true,
 	"v0.0.6/26/resource_uninit_var_e4022.chi":        true,

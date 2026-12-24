@@ -1,0 +1,8 @@
+// rule: 24.4, 6.20
+// expect: compile-error E4021 line 7 column 10
+fn read[T](x: ref T) {}
+
+fn main() {
+    var n: i32 = 1
+    read(mut n)
+}

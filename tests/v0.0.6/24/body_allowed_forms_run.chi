@@ -1,0 +1,55 @@
+// rule: 24.3, 24.2
+// expect: run
+// stdout:
+// 10
+// 20
+// 3
+// 4
+// end
+fn id_ref[T](x: ref T) -> T {
+    return copy(x)
+}
+
+fn swap_mut[T](x: mut T, y: mut T) {
+    let tmp = copy(x)
+    x = copy(y)
+    y = copy(tmp)
+}
+
+fn exercise[T](a: mut Arena, v: T, w: T, pick: bool) -> T {
+    var stored = copy(v)
+    var mutable = copy(w)
+    swap_mut(mut mutable, mut stored)
+    let ref_v = id_ref(stored)
+    let arr: [2]T = filled(copy(v))
+    let sl: []T = alloc_filled(mut a, 2, copy(ref_v))
+    var lst: List[T] = alloc_list(mut a, 2)
+    append(mut lst, copy(arr[0]))
+    append(mut lst, copy(sl[1]))
+    var pool: Pool[T] = alloc_pool(mut a, 2)
+    let h1: Handle[T] = insert(mut pool, copy(lst[0]))
+    let h2 = h1
+    let old_p = set(mut pool, h2, copy(lst[1]))
+    var mp: Map[u8, T] = alloc_map(mut a, 2)
+    let old_m = put(mut mp, 1, copy(mutable))
+    let chosen = select(pick, copy(mp.values[0]), copy(pool.rows[0]))
+    let res: Result[T, i64] = Ok(copy(chosen))
+    match copy(res) {
+        Ok(out) {
+            return copy(out)
+        }
+        Err(e) {
+            return copy(v)
+        }
+    }
+}
+
+fn main() {
+    arena a(2048) {
+        print(exercise(mut a, 10, 20, true))
+        print(exercise(mut a, 10, 20, false))
+        let out = exercise(mut a, [1, 2], [3, 4], false)
+        print(out[0])
+        print(out[1])
+    }
+}

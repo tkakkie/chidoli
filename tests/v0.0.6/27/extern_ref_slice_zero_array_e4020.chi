@@ -1,0 +1,5 @@
+// rule: 27.1
+// expect: compile-error E4020 line 3 column 24
+extern "f" fn f(a: ref [][0]i32)
+
+fn main() {}

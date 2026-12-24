@@ -1,0 +1,9 @@
+// rule: 27.1
+// expect: compile-error E4020 line 7 column 24
+struct Flags {
+    ok: bool
+}
+
+extern "f" fn f(s: mut Flags)
+
+fn main() {}

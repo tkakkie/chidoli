@@ -1,0 +1,9 @@
+// rule: 24.5, 3.1
+// expect: compile-error E2001 line 8 column 21
+struct Box[T] {
+    value: T
+}
+
+fn main() {
+    let b = Box[i32]{value: 1}
+}

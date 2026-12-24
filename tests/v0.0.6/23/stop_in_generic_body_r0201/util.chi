@@ -1,0 +1,3 @@
+pub fn at[T](s: ref []T, i: i64) -> T {
+    return copy(s[i])
+}

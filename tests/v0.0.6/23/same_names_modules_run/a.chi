@@ -1,0 +1,10 @@
+let secret = 2
+pub let val = secret
+
+pub struct Item {
+    n: i64
+}
+
+pub fn make() -> Item {
+    return Item{n: 20}
+}

@@ -1,0 +1,6 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 4 column 9
+let x: i64 = 1
+let y = move x
+
+fn main() {}
