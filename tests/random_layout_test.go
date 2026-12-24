@@ -363,8 +363,9 @@ func compareLayoutOutput(fileName, stdout string, wantLines []string) error {
 // TestRandomLayout checks rule 12.11 (and 5.5, 5.11, 21.2) by running
 // `chidoli check --layout` on structured random programs and comparing the
 // output against the layout computed from the generator's own declarations.
-// The generator makes no union without any payload and no field or payload of
-// type Option or Result; TestRandomLayoutModel has the former.
+// The generator makes no union without any payload, no struct field of a union
+// type, and no field or payload of type Option or Result; TestRandomLayoutModel
+// has the first two.
 func TestRandomLayout(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping random layout tests in -short mode")
@@ -523,6 +524,11 @@ union Side {
     Right
 }
 
+struct Mark {
+    side: Side
+    shape: Shape
+}
+
 fn main() {
     let tiles: soa [3]Tile = zeroed()
     let more: soa [g_len]Tile = zeroed()
@@ -532,7 +538,13 @@ fn main() {
 	f32 := genType{kind: gkPrim, prim: floatPrims[0]}
 	f64 := genType{kind: gkPrim, prim: floatPrims[1]}
 	m, err := newLayoutModel(src,
-		[]genStruct{{name: "Tile", fields: []genField{{"kind", u8}, {"height", f32}}}},
+		[]genStruct{
+			{name: "Tile", fields: []genField{{"kind", u8}, {"height", f32}}},
+			{name: "Mark", fields: []genField{
+				{"side", genType{kind: gkUnion, unionIdx: 1}},
+				{"shape", genType{kind: gkUnion, unionIdx: 0}},
+			}},
+		},
 		[]genUnion{
 			{name: "Shape", cases: []genCase{{name: "Circle", hasPayload: true, payload: f64}, {name: "Nothing"}}},
 			{name: "Side", cases: []genCase{{name: "Left"}, {name: "Right"}}},
@@ -551,9 +563,12 @@ fn main() {
 		"a.chi:11:7: union Side: size 4, alignment 4, padding 0",
 		"a.chi:12:5:   case Left: no payload",
 		"a.chi:13:5:   case Right: no payload",
-		"a.chi:17:16: soa [3]Tile: size 16, alignment 4, padding 1",
-		"a.chi:17:16:   column kind: offset 0, size 3",
-		"a.chi:17:16:   column height: offset 4, size 12",
+		"a.chi:16:8: struct Mark: size 24, alignment 8, padding 4",
+		"a.chi:17:5:   field side: offset 0, size 4",
+		"a.chi:18:5:   field shape: offset 8, size 16",
+		"a.chi:22:16: soa [3]Tile: size 16, alignment 4, padding 1",
+		"a.chi:22:16:   column kind: offset 0, size 3",
+		"a.chi:22:16:   column height: offset 4, size 12",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
