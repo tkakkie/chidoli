@@ -271,9 +271,10 @@ var helpDueEntries = map[string]bool{
 	// E4020: view or managed type as the result of a function (13.5)
 	"v0.0.6/25/map_as_return_type_e4020.chi": true,
 	// E5011: map of a loop changed in its body (25.7)
-	"v0.0.6/25/map_loop_put_e5011.chi":        true,
-	"v0.0.6/25/map_loop_remove_e5011.chi":     true,
-	"v0.0.6/25/map_loop_values_len_e5011.chi": true,
+	"v0.0.6/25/map_loop_put_e5011.chi":    true,
+	"v0.0.6/25/map_loop_remove_e5011.chi": true,
+	// E4001: column array for a slice, also of a type parameter (21.7, 24.4)
+	"v0.0.6/24/call_soa_array_for_slice_e4001.chi": true,
 
 	// E5008: target or mut argument whose chain contains a swizzle (22.7)
 	"22/swizzle_assign_target_e5008.chi":   true,
@@ -550,9 +551,8 @@ var helpNotDueEntries = map[string]bool{
 	"v0.0.6/23/pair_pattern_struct_e3005/main.chi":      true,
 	"v0.0.6/23/pair_struct_as_case_e3005/main.chi":      true,
 	"v0.0.6/23/pair_union_as_struct_lit_e3005/main.chi": true,
-	// E4001: no row in 13.5, 23.13 or 24.10
+	// E4001: no row in 13.5, 21.7, 23.13 or 24.10
 	"v0.0.6/23/same_struct_name_mismatch_e4001/main.chi":                      true,
-	"v0.0.6/24/call_soa_array_for_slice_e4001.chi":                            true,
 	"v0.0.6/24/generic_struct_lit_other_module_wrong_expected_e4001/main.chi": true,
 	"v0.0.6/24/limit_call_tokens_phase5_e9001_e4001.chi:290:18":               true,
 	// E2001: no row in 13.5, 24.10 or 25.7
