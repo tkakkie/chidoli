@@ -117,7 +117,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	}
 	if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && want.kind == sliceKind && !want.columns {
 		array := c.array(literal.Position(), int64(len(literal.Elems)), want.elem)
-		if array.size == 0 && !array.open && !array.layoutLimited {
+		if array.layoutFailed() {
 			return c.expr(node, unknown)
 		}
 		return c.expr(node, array)

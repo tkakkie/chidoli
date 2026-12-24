@@ -13,7 +13,6 @@ type cPlace struct {
 	sequence   check.Type
 	index      string
 	rowMember  string // Empty for pool rows.
-	rowCast    string // Array wrapper type, when rows are C arrays.
 	wrapper    string // The by-value wrapper type of a native C array.
 }
 
@@ -51,6 +50,18 @@ func (p cPlace) array() cPlace {
 		return p
 	}
 	return p.member("e")
+}
+
+// elementAddress passes a value or a stored element to a typed pointer (14.16).
+func (g *generator) elementAddress(t check.Type, p cPlace, readOnly bool) string {
+	if !arrayStorage(t) {
+		return p.address()
+	}
+	addr := p.array().address()
+	if readOnly {
+		return "(const " + g.elementType(t) + " *)" + addr
+	}
+	return addr
 }
 
 func (p cPlace) copyFrom(src cPlace) string {

@@ -591,32 +591,13 @@ func unpackHandle(v Value) (poolID, slot, gen uint32) {
 }
 
 func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *poolObj {
-	checkArenaObj(ar)
-	if n < 0 {
-		stopf("R0501", pos, "negative pool capacity")
-	}
-	slotStart := roundUp(ar.used, 8)
-	if slotStart > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	hi, lo := bits.Mul64(uint64(n), 12)
-	if hi != 0 || lo > uint64(ar.capacity-slotStart) {
-		stopf("R0503", pos, "arena out of space")
-	}
-	slotEnd := slotStart + int64(lo)
-	rowsStart := roundUp(slotEnd, 8)
-	if rowsStart > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	hi, lo = bits.Mul64(uint64(n), uint64(elem.Size))
-	if hi != 0 || lo > uint64(ar.capacity-rowsStart) {
-		stopf("R0503", pos, "arena out of space")
-	}
-	end := rowsStart + int64(lo)
+	starts := ev.reserveArena(ar, n, "negative pool capacity", pos,
+		arenaRange{align: 8, elem: 12},
+		arenaRange{align: 8, elem: elem.Size},
+	)
 	if ev.poolsMade == math.MaxUint32 {
 		stopf("R0507", pos, "no pool id left")
 	}
-	ar.used = end
 	ev.poolsMade++
 	initGen := ev.initialSlotGen
 	if initGen == 0 {
@@ -625,7 +606,7 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 	p := &poolObj{
 		id:       ev.poolsMade,
 		mem:      ar.mem,
-		rowsOff:  rowsStart,
+		rowsOff:  starts[1],
 		elemSize: elem.Size,
 		elemType: elem,
 		capacity: n,
@@ -729,50 +710,24 @@ func (p *poolObj) remove(hv Value, optTyp *Type) Value {
 }
 
 func (ev *evaluator) allocMap(ar *arenaObj, n int64, keyTyp, valTyp *Type, pos Pos) *mapObj {
-	checkArenaObj(ar)
-	if n < 0 {
-		stopf("R0501", pos, "negative map capacity")
-	}
-	tableStart := roundUp(ar.used, 4)
-	if tableStart > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	tableEnd := tableStart
+	var tableBytes uint64
 	if n > 0 {
-		avail := ar.capacity - tableStart
-		if n > avail/8 {
-			stopf("R0503", pos, "arena out of space")
+		if n > math.MaxInt64/8 {
+			tableBytes = math.MaxUint64
+		} else {
+			b := uint64(1) << bits.Len64(uint64(2*n-1))
+			tableBytes = 4 * b
 		}
-		b := int64(1) << bits.Len64(uint64(2*n-1))
-		tableBytes := 4 * b
-		if tableBytes > avail {
-			stopf("R0503", pos, "arena out of space")
-		}
-		tableEnd = tableStart + tableBytes
 	}
-	keysStart := roundUp(tableEnd, keyTyp.Align)
-	if keysStart > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	hi, lo := bits.Mul64(uint64(n), uint64(keyTyp.Size))
-	if hi != 0 || lo > uint64(ar.capacity-keysStart) {
-		stopf("R0503", pos, "arena out of space")
-	}
-	keysEnd := keysStart + int64(lo)
-	valsStart := roundUp(keysEnd, valTyp.Align)
-	if valsStart > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	hi, lo = bits.Mul64(uint64(n), uint64(valTyp.Size))
-	if hi != 0 || lo > uint64(ar.capacity-valsStart) {
-		stopf("R0503", pos, "arena out of space")
-	}
-	valsEnd := valsStart + int64(lo)
-	ar.used = valsEnd
+	starts := ev.reserveArena(ar, n, "negative map capacity", pos,
+		arenaRange{align: 4, extra: tableBytes},
+		arenaRange{align: keyTyp.Align, elem: keyTyp.Size},
+		arenaRange{align: valTyp.Align, elem: valTyp.Size},
+	)
 	m := &mapObj{
 		mem:      ar.mem,
-		keysOff:  keysStart,
-		valsOff:  valsStart,
+		keysOff:  starts[1],
+		valsOff:  starts[2],
 		keyType:  keyTyp,
 		valType:  valTyp,
 		capacity: n,
@@ -910,55 +865,65 @@ func (m *mapObj) clear() {
 	clear(m.indexHandle)
 }
 
-func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos Pos) (*memObj, int64) {
+type arenaRange struct {
+	align int64
+	elem  int64
+	extra uint64
+}
+
+// reserveArena reserves one or more aligned ranges in ar for n elements,
+// checking the arena state, n >= 0 (R0501), and arena capacity (R0503), then
+// advancing ar.used. It returns the starting offset of each range.
+func (ev *evaluator) reserveArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) [3]int64 {
 	checkArenaObj(ar)
 	if n < 0 {
-		stopf("R0501", pos, "negative allocation count")
+		stopf("R0501", pos, negMsg)
 	}
-	start := ar.used
-	if rem := start % elemAlign; rem != 0 {
-		start += elemAlign - rem
+	var starts [3]int64
+	cur := ar.used
+	for i, r := range ranges {
+		start := roundUp(cur, r.align)
+		if start > ar.capacity {
+			stopf("R0503", pos, "arena out of space")
+		}
+		avail := uint64(ar.capacity - start)
+		hi, lo := bits.Mul64(uint64(n), uint64(r.elem))
+		if hi != 0 || lo > avail || r.extra > avail-lo {
+			stopf("R0503", pos, "arena out of space")
+		}
+		starts[i] = start
+		cur = start + int64(lo+r.extra)
 	}
-	if start > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	hi, lo := bits.Mul64(uint64(n), uint64(elemSize))
-	if hi != 0 || lo > uint64(ar.capacity-start) {
-		stopf("R0503", pos, "arena out of space")
-	}
-	totalBytes := int64(lo)
-	ar.used = start + totalBytes
-	return ar.mem, start
+	ar.used = cur
+	return starts
+}
+
+func (ev *evaluator) allocArena(ar *arenaObj, n, elemSize, elemAlign int64, pos Pos) (*memObj, int64) {
+	starts := ev.reserveArena(ar, n, "negative allocation count", pos,
+		arenaRange{align: elemAlign, elem: elemSize},
+	)
+	return ar.mem, starts[0]
 }
 
 // allocSoaArena allocates a column slice of n elements of struct type elem
 // per 21.6 and 10.5.
 func (ev *evaluator) allocSoaArena(ar *arenaObj, n int64, elem *Type, pos Pos) (*memObj, int64, int64) {
-	checkArenaObj(ar)
-	if n < 0 {
-		stopf("R0501", pos, "negative allocation count")
+	r := arenaRange{align: 1}
+	if n > 0 {
+		l := elem.getSoaLayout()
+		pad := elem.soaPadFor(l, n&7)
+		var totalPad uint64
+		if pad != nil {
+			totalPad = uint64(pad[len(elem.Fields)])
+		}
+		r = arenaRange{
+			align: elem.Align,
+			elem:  l.sizePrefix[len(elem.Fields)],
+			extra: totalPad,
+		}
 	}
-	if n == 0 {
-		return ar.mem, ar.used, 0
-	}
-	start := roundUp(ar.used, elem.Align)
-	if start > ar.capacity {
-		stopf("R0503", pos, "arena out of space")
-	}
-	avail := uint64(ar.capacity - start)
-	l := elem.getSoaLayout()
-	pad := elem.soaPadFor(l, n&7)
-	hi, lo := bits.Mul64(uint64(n), uint64(l.sizePrefix[len(elem.Fields)]))
-	var totalPad uint64
-	if pad != nil {
-		totalPad = uint64(pad[len(elem.Fields)])
-	}
-	if hi != 0 || lo > avail || totalPad > avail-lo {
-		stopf("R0503", pos, "arena out of space")
-	}
-	totalSize := int64(lo + totalPad)
-	ar.used = start + totalSize
-	return ar.mem, start, totalSize
+	starts := ev.reserveArena(ar, n, "negative allocation count", pos, r)
+	return ar.mem, starts[0], ar.used - starts[0]
 }
 
 func (idx *borrowIndex) addObj(obj any) {

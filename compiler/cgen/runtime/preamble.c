@@ -30,27 +30,9 @@
 #define CHD_ASAN 0
 #endif
 
-#define chd_stringify_raw(x) #x
-#define chd_stringify(x) chd_stringify_raw(x)
-
-static uint64_t chd_used;
-
 _Static_assert(FLT_EVAL_METHOD == 0, "floating-point expressions use their own precision");
 
-typedef struct chd_vec2 { float x, y; } chd_vec2;
-typedef struct chd_vec3 { float x, y, z; } chd_vec3;
-typedef struct chd_vec4 { float x, y, z, w; } chd_vec4;
-_Static_assert(sizeof(chd_vec2) == 8 && _Alignof(chd_vec2) == 4, "layout of chd_vec2");
-_Static_assert(sizeof(chd_vec3) == 12 && _Alignof(chd_vec3) == 4, "layout of chd_vec3");
-_Static_assert(sizeof(chd_vec4) == 16 && _Alignof(chd_vec4) == 4, "layout of chd_vec4");
-
-typedef struct { const uint8_t *p; int64_t len; } chd_str;
-_Static_assert(sizeof(chd_str) == 16 && _Alignof(chd_str) == 8, "layout of chd_str");
-
-typedef struct { uint8_t *base; int64_t cap, used; } chd_arena;
-typedef struct { int64_t chd_open, chd_top; } chd_arena_mark;
 static uint8_t *chd_region;
-static int64_t chd_open, chd_top;
 #if !CHD_ASAN
 static _Atomic uintptr_t chd_region_low, chd_region_high;
 #endif
@@ -86,7 +68,6 @@ static _Noreturn void chd_fail(const char *chd_message) {
     _Exit(3);
 }
 
-#define CHD_ARENA_BUDGET (INT64_C(1) << 30)
 #define CHD_REGION_SIZE (CHD_ARENA_BUDGET + (INT64_C(24) << 20))
 _Static_assert(CHD_ARENA_BUDGET <= INT32_MAX, "arena counts fit in int32_t");
 
@@ -108,7 +89,7 @@ static __attribute__((noinline)) chd_arena chd_begin_arena(int64_t chd_cap, int 
         atomic_store_explicit(&chd_region_high, (uintptr_t)(chd_region + CHD_REGION_SIZE), memory_order_relaxed);
 #endif
     }
-    int64_t chd_start = (chd_top + 7) & ~INT64_C(7);
+    int64_t chd_start = (chd_top + CHD_ALIGNMENT_MASK) & ~INT64_C(CHD_ALIGNMENT_MASK);
     chd_open += chd_cap;
     chd_top = chd_start + chd_cap;
     return (chd_arena){chd_region + chd_start, chd_cap, 0};

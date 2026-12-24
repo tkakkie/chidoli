@@ -3,35 +3,19 @@ package main
 import (
 	"bytes"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
+	"github.com/tkakkie/chidoli/compiler/internal/fuzzseed"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 // FuzzSourceToC checks the in-process part of build against rules 12.3 and 15.6.
 func FuzzSourceToC(f *testing.F) {
-	root := filepath.Join("..", "..", "..", "tests", "v0.0.5")
-	if err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() || filepath.Ext(path) != ".chi" {
-			return nil
-		}
-		source, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		f.Add(source)
-		return nil
-	}); err != nil {
-		f.Fatal(err)
-	}
+	fuzzseed.Add(f, "../../../tests", ".chi")
 	for _, source := range []string{
 		"",
 		"\xff",
@@ -112,7 +96,52 @@ func FuzzSourceToC(f *testing.F) {
 			t.Fatal("nondeterministic generated C")
 		}
 		if diagnostics[0] == "" {
-			compareChecksWithC(t, listedChecks(t, string(source)), output[0].Bytes())
+			compareChecksWithC(t, emittedChecks(t, source), output[0].Bytes())
 		}
 	})
+}
+
+// --checks includes generic bodies even when no use emits them in C.
+// Keep the comparison for every ordinary and instantiated function.
+func emittedChecks(t *testing.T, source []byte) string {
+	t.Helper()
+	report := listedChecks(t, string(source))
+	if report == "" {
+		return report
+	}
+	program, d, err := loadProgram("a.chi", source, nil)
+	if err != nil || d != nil {
+		t.Fatalf("loading accepted source: %v, %v", err, d)
+	}
+	unused := make(map[*ast.Function]bool)
+	for _, decl := range program.tree.Decls {
+		if fn, ok := decl.(*ast.Function); ok && len(fn.TypeParams) != 0 {
+			unused[fn] = true
+		}
+	}
+	if len(unused) == 0 {
+		return report
+	}
+	checked, d := check.AnalyzeForTranslation(program.tree)
+	if d != nil {
+		t.Fatal(d)
+	}
+	for fn := range checked.FunctionUses() {
+		delete(unused, fn)
+	}
+	omit := make(map[int]bool)
+	for fn := range unused {
+		for line := fn.Body.Position().Line; line <= fn.Body.Close.Line; line++ {
+			omit[int(line)] = true
+		}
+	}
+	var out strings.Builder
+	for row := range strings.Lines(report) {
+		line, _, _ := strings.Cut(strings.TrimPrefix(row, "a.chi:"), ":")
+		n, err := strconv.Atoi(line)
+		if err != nil || !omit[n] {
+			out.WriteString(row)
+		}
+	}
+	return out.String()
 }

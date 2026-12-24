@@ -55,6 +55,86 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 		t.Fatalf("particles_columns checksum %q != particles_soa checksum %q",
 			checksums["particles_columns"], checksums["particles_soa"])
 	}
+
+	// E3-8 (rule 7.6): also check sizes that are not multiples of 4 or 8
+	// (85, for which each loop of particles_columns runs five times or more,
+	// and 5) across all workloads, building one binary per version to exercise
+	// incomplete SIMD tails without repeating the 4x alignment-shift builds.
+	for _, count := range []int{85, 5} {
+		sizeDir := filepath.Join(tmpDir, fmt.Sprintf("n%d", count))
+		if err := os.MkdirAll(sizeDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeCommonHeader(sizeDir); err != nil {
+			t.Fatal(err)
+		}
+		sizeSums := map[string]string{}
+		for _, w := range defaultWorkloads {
+			small := w
+			small.count = count
+			small.warmup = 2
+			small.measured = 5
+			sum := checkWorkloadChecksumOnce(t, compilerBin, cc, sizeDir, small)
+			sizeSums[w.name] = sum
+			t.Logf("%s (count=%d): checksum=%s", w.name, count, sum)
+		}
+		if sizeSums["particles_columns"] != sizeSums["particles_soa"] {
+			t.Fatalf("count=%d: particles_columns checksum %q != particles_soa checksum %q",
+				count, sizeSums["particles_columns"], sizeSums["particles_soa"])
+		}
+	}
+}
+
+func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w workloadSpec) string {
+	t.Helper()
+	files := [3]struct {
+		srcName string
+		outName string
+		isC     bool
+	}{
+		{w.name + ".chi", w.name + "_chi", false},
+		{w.name + "_checked.c", w.name + "_checked", true},
+		{w.name + "_unchecked.c", w.name + "_unchecked", true},
+	}
+	var want string
+	for i, f := range files {
+		raw, err := workloadFS.ReadFile("workloads/" + f.srcName)
+		if err != nil {
+			t.Fatalf("%s: %v", f.srcName, err)
+		}
+		patched, err := patchSource(raw, f.isC, w.count, w.warmup, w.measured)
+		if err != nil {
+			t.Fatalf("%s: %v", f.srcName, err)
+		}
+		srcPath := filepath.Join(dir, f.srcName)
+		outPath := filepath.Join(dir, f.outName)
+		if err := os.WriteFile(srcPath, patched, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		var cmd *exec.Cmd
+		if f.isC {
+			args := append([]string{"-I", dir}, cFlags...)
+			args = append(args, "-o", outPath, srcPath)
+			cmd = exec.Command(cc, args...)
+		} else {
+			cmd = exec.Command(compilerBin, chidoliBuildArgs(srcPath, outPath)...)
+		}
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s (count=%d): build %s: %v\n%s", w.name, w.count, f.srcName, err, out)
+		}
+		_, sum, _, err := runBinary(outPath, w.measured)
+		if err != nil {
+			t.Fatalf("%s (count=%d): run %s: %v", w.name, w.count, versionNames[i], err)
+		}
+		if i == 0 {
+			want = sum
+		} else if sum != want {
+			t.Fatalf("%s (count=%d): checksum mismatch for %s: got %q, want %q",
+				w.name, w.count, versionNames[i], sum, want)
+		}
+	}
+	return want
 }
 
 func TestBuildWorkloadVerifiesShifts(t *testing.T) {

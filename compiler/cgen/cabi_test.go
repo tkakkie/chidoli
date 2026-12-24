@@ -62,6 +62,54 @@ func TestFeatureMacrosBeforeHeaders(t *testing.T) {
 	}
 }
 
+// 14.3, 14.16, 22.8 and 27.5. An unrelated external declaration must
+// leave internal fields, array storage and vector tags unchanged.
+func TestInternalLayouts(t *testing.T) {
+	const source = `struct Grid {
+    cells: [2][2]i32
+}
+
+let small = Grid{cells: [[1, 2], [3, 4]]}
+let big: [17]Grid = filled(copy(small))
+
+fn main() {
+    arena a(1024) {
+        var p: Pool[[2][2]i32] = alloc_pool(mut a, 2)
+        var m: Map[i32, [2][2]i32] = alloc_map(mut a, 2)
+        let h = insert(mut p, copy(big[16].cells))
+        let old = put(mut m, 1, copy(p.rows[0]))
+        print(m.values[0][1][0])
+    }
+}
+`
+	for _, prefix := range []string{"", "extern \"send\" fn send(x: i32)\n\n"} {
+		code := translateConstantData(t, prefix+source)
+		for _, want := range []string{
+			"struct Vec2 {", "struct Vec3 {", "struct Vec4 {",
+			"typedef struct chdu__Grid {",
+			"typedef int32_t chd_arr_0_data[2];",
+			"typedef chd_arr_0_data chd_arr_1_data[2];",
+			"chd_arr_1_data chdu_cells;",
+			"CHD_DEFINE_POOL(chd_pool_0, chd_arr_1_data, chd_arr_1)",
+			"CHD_DEFINE_MAP(chd_map_0, int32_t, chd_arr_1_data,",
+			".chdu_cells[1][0] = (int32_t)INT64_C(3)",
+			"chd_init_0(&chdu_big.e);",
+		} {
+			if strings.Count(code, want) != 1 {
+				t.Errorf("prefix %q: expected one occurrence of %q", prefix, want)
+			}
+		}
+		// 27.5. Macros of the system headers must not reach the program.
+		program, headers := strings.Index(code, "chdu_main(void) {"), strings.Index(code, "#include <errno.h>")
+		if program < 0 || headers < program {
+			t.Errorf("prefix %q: main at %d, system headers at %d", prefix, program, headers)
+		}
+		if strings.Contains(code, "#define chd_stringify_raw") != (prefix != "") {
+			t.Errorf("prefix %q: unexpected external symbol macro selection", prefix)
+		}
+	}
+}
+
 // 27.6. Check both reserved tags and nearby names that keep their spelling.
 func TestExternalStructTags(t *testing.T) {
 	for _, tc := range []struct{ reserved, neighbor string }{
@@ -179,7 +227,7 @@ fn main() {}
 		}
 	}
 	for _, line := range []string{
-		// 27.5: Every program with an external function emits the vector layouts.
+		// 27.5: A program with an external function emits all vector layouts.
 		`_Static_assert(sizeof(struct Vec2) == 8 && _Alignof(struct Vec2) == 4, "layout of Vec2");`,
 		`_Static_assert(__builtin_offsetof(struct Vec2, x) == 0, "field offset");`,
 		`_Static_assert(__builtin_offsetof(struct Vec2, y) == 4, "field offset");`,

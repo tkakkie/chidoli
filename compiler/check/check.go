@@ -229,7 +229,7 @@ type checker struct {
 	inDefer       bool
 	missingHelp   func() string
 	composites    map[typeKey]*checkedType
-	columnSizes   map[*checkedType]*[viewAlignment]columnSize
+	columnSizes   map[*checkedType]*[MaxAlignment]columnSize
 	literals      []literalClass
 	report        func(lexer.Diagnostic)
 	errorCount    int
@@ -968,7 +968,7 @@ func (c *checker) internComposite(t checkedType) *checkedType {
 	t.open = t.elem.open || t.errType != nil && t.errType.open || t.keyType != nil && t.keyType.open
 	// A named record has an identity even before layout. In particular,
 	// Handle[Body] may occur in Body itself (5.17).
-	if t.size == 0 && !t.open && !t.layoutLimited {
+	if t.layoutFailed() {
 		return &t
 	}
 	return c.internShape(t)

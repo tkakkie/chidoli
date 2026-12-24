@@ -15,8 +15,8 @@ static void *chd_pool_alloc(chd_arena *arena, int64_t n, int64_t size,
                             chd_slot **slots, uint32_t *id, int line, int column) {
     // Commit the arena offset only after both ranges fit and an ID is available.
     chd_arena next = *arena;
-    chd_slot *slot_start = chd_reserve(&next, n, sizeof(chd_slot), 8, line, column).p;
-    void *rows = chd_reserve(&next, n, size, 8, line, column).p;
+    chd_slot *slot_start = chd_reserve(&next, n, sizeof(chd_slot), CHD_MAX_ALIGNMENT, line, column).p;
+    void *rows = chd_reserve(&next, n, size, CHD_MAX_ALIGNMENT, line, column).p;
     if (chd_pools_made == UINT32_MAX)
         chd_stop("R0507", line, column, "no pool id left");
     arena->used = next.used;
@@ -68,7 +68,7 @@ static inline void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
 
 // Instantiate the typed header and operations. Element arguments and
 // results use pointers to caller temporaries, even for large value types.
-#define CHD_DEFINE_POOL(P, T) \
+#define CHD_DEFINE_POOL(P, T, W) \
     typedef struct { \
         T *rows; chd_slot *slots; uint32_t len, cap, id, free, fresh; \
     } P; \
@@ -82,7 +82,7 @@ static inline void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
     } \
     static inline chd_handle P##_insert(P *p, const T *value, int line, int column) { \
         uint32_t slot = chd_pool_take(p->slots, p->cap, &p->free, &p->fresh, p->len, line, column); \
-        p->rows[p->len++] = *value; \
+        *(W *)&p->rows[p->len++] = *(const W *)value; \
         return (chd_handle){p->id, slot, p->slots[slot].gen}; \
     } \
     static inline chd_handle P##_handle_at(const P *p, uint64_t row, int line, int column) { \
@@ -93,22 +93,22 @@ static inline void chd_pool_release(chd_slot *slots, uint32_t *free_slot,
     static inline uint32_t P##_get(const P *p, chd_handle h, T *out) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
-        *out = p->rows[row]; \
+        *(W *)out = *(const W *)&p->rows[row]; \
         return 1; \
     } \
     static inline uint32_t P##_set(P *p, chd_handle h, T *out, const T *value) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
-        *out = p->rows[row]; \
-        p->rows[row] = *value; \
+        *(W *)out = *(const W *)&p->rows[row]; \
+        *(W *)&p->rows[row] = *(const W *)value; \
         return 1; \
     } \
     static inline uint32_t P##_remove(P *p, chd_handle h, T *out) { \
         uint32_t row = chd_pool_find(p->slots, p->fresh, p->id, h); \
         if (row == CHD_POOL_END) return 0; \
-        *out = p->rows[row]; \
+        *(W *)out = *(const W *)&p->rows[row]; \
         uint32_t last = --p->len; \
-        if (row != last) p->rows[row] = p->rows[last]; \
+        if (row != last) *(W *)&p->rows[row] = *(const W *)&p->rows[last]; \
         chd_pool_release(p->slots, &p->free, h.slot, row, last); \
         return 1; \
     }

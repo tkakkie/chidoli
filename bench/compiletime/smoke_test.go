@@ -56,7 +56,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 
 	// 2b: 10,000-line late error.
 	checkTimed("2b late-error 10k", target2b, func() (stats, error) {
-		return measureBuildFile(bin, tmpDir, "late10k.chi", late10k, 1, 1, "error[E4001] late10k.chi:")
+		return measureBuildFile(bin, tmpDir, "late10k.chi", late10k, 1, 1, lateErrorPrefix("late10k.chi", late10k))
 	})
 
 	// 3: full builds of 1,000 and 10,000 lines.
@@ -68,7 +68,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 	})
 
 	// 4: C expansion ratio on 1,000 and 10,000 lines.
-	baseC, err := emitCSize(bin, tmpDir, "empty.chi", []byte(emptyMainSrc), nil)
+	baseC, err := emitCSize(bin, tmpDir, []gen.File{{Name: "empty.chi", Src: []byte(emptyMainSrc)}}, nil, "")
 	if err != nil {
 		t.Fatalf("4 baseline: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestCompileTimeSmoke(t *testing.T) {
 		{"4 C ratio 1k", "c1k.chi", p1k},
 		{"4 C ratio 10k", "c10k.chi", p10k},
 	} {
-		cBytes, err := emitCSize(bin, tmpDir, tc.file, tc.src, nil)
+		cBytes, err := emitCSize(bin, tmpDir, []gen.File{{Name: tc.file, Src: tc.src}}, nil, "")
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}

@@ -14,13 +14,8 @@ func (g *generator) emitMapType(t check.Type, name string) {
 	if key.Kind() == check.HandleKind {
 		hash, equal = "CHD_MAP_HANDLE_HASH", "chd_handle_equal"
 	}
-	value := g.typeNames[elem]
-	storage := g.arrayStorageType(elem)
-	if g.nativeArray(elem) {
-		value = storage
-	}
 	g.emitRuntimeMacro("CHD_DEFINE_MAP",
-		name, g.typeNames[key], storage, value, hash, equal)
+		name, g.typeNames[key], g.elementType(elem), hash, equal)
 }
 
 func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {
@@ -37,20 +32,14 @@ func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, arg
 		return ""
 	}
 	result := g.storage(at, t, "")
-	payload := cLvalue(result + ".u.e1")
-	native := g.nativeArray(mapType.Elem())
-	if native {
-		payload = payload.array()
-	}
+	elem := mapType.Elem()
+	payload := g.elementAddress(elem, cLvalue(result+".u.e1"), false)
 	var extra string
 	if op == builtin.MapPut {
-		src := cLvalue(args[2]).address()
-		if native {
-			src = "(const " + g.elementType(mapType.Elem()) + " *)" + cLvalue(args[2]).array().address()
-		}
+		src := g.elementAddress(elem, cLvalue(args[2]), true)
 		extra = fmt.Sprintf(", %s, %d, %d", src, g.stopLine(at), at.Column)
 	}
 	g.emit(at, "%s.tag = %s_%s(%s, %s, %s%s);",
-		result, m, n.Callee.Text, args[0], args[1], payload.address(), extra)
+		result, m, n.Callee.Text, args[0], args[1], payload, extra)
 	return result
 }

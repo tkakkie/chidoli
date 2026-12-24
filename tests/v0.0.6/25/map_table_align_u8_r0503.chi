@@ -1,0 +1,17 @@
+// rule: 25.4, 11.2
+// expect: stop R0503 line 15 column 30
+// stdout:
+// 42
+// end
+fn main() {
+    arena ok(14) {
+        let pad: []u8 = alloc_zeroed(mut ok, 1)
+        var m: Map[u8, u8] = alloc_map(mut ok, 1)
+        let r = put(mut m, 7, 42)
+        print(m.values[0])
+    }
+    arena tight(13) {
+        let pad: []u8 = alloc_zeroed(mut tight, 1)
+        var m: Map[u8, u8] = alloc_map(mut tight, 1)
+    }
+}

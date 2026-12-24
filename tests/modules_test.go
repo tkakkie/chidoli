@@ -1178,7 +1178,7 @@ func TestRunnerMultiModuleCheck(t *testing.T) {
 		"CHIDOLI_FAKE_HELPER=multimod",
 		"CHIDOLI_FAKE_CMD_STDOUT=" + wrongOrder,
 	}}
-	checkErrSubstr(t, runCheckConformanceTest(rWrong, t.TempDir(), mainPath, []byte(mainSrc), hdr, nil), "b.chi:5:12: copy of ")
+	checkErrSubstr(t, runCheckConformanceTest(rWrong, t.TempDir(), mainPath, []byte(mainSrc), hdr, []int{8, 8, 8, 8}), "b.chi:5:12: copy of ")
 }
 
 func TestRunnerMultiModuleFmt(t *testing.T) {

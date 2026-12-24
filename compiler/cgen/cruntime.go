@@ -6,11 +6,14 @@ import (
 	"io"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 //go:embed runtime/preamble.c
-var cPreamble string
+var cPreambleTemplate string
+
+var cPreamble = fillRuntimePlaceholder(cPreambleTemplate, "CHD_ALIGNMENT_MASK", fmt.Sprint(check.MaxAlignment-1), 2)
 
 // The feature macros occupy the lines before the preamble's first include.
 var cFeatureMacros = cPreamble[:strings.Index(cPreamble, "#include ")]
@@ -70,7 +73,9 @@ var cStack string
 var cHandle string
 
 //go:embed runtime/pool.c
-var cPool string
+var cPoolTemplate string
+
+var cPool = fillRuntimePlaceholder(cPoolTemplate, "CHD_MAX_ALIGNMENT", fmt.Sprint(check.MaxAlignment), 2)
 
 //go:embed runtime/map.c
 var cMap string
@@ -78,19 +83,19 @@ var cMap string
 //go:embed runtime/columns.c
 var cColumns string
 
-// The ordinary run emits the preamble before the program and start, return,
-// main, signals and stack setup after it. Recording and replay add the trace
-// header, shared helpers and mode-specific helpers after the preamble. Both use
-// the argument-taking main and initialize tracing after signals. Replay also
-// checks for unused lines before the thread returns. The preamble exits on a
-// failed write to any descriptor except stderr with --record. Ordinary runs
-// and --replay exit only on a failed write to stdout.
+// The program uses the runtime declarations before the system headers (27.5).
+// Recording and replay add the trace header, shared helpers and mode-specific
+// helpers after the preamble. Both use the argument-taking main and initialize
+// tracing after signals. Replay also checks for unused lines before the thread
+// returns. The preamble exits on a failed write to any descriptor except stderr
+// with --record. Ordinary runs and --replay exit only on a failed write to
+// stdout.
 func (g *generator) runtime() (string, string) {
 	writeFails, main := "chd_fd == STDOUT_FILENO", cMain
 	var trace, mode, finish, begin string
 	if g.Hash != "" {
 		header := RecordHeader + "program " + g.Hash + "\n"
-		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header))
+		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header), 1)
 		main = cTraceMain
 		if g.Replay {
 			more := ""
@@ -102,10 +107,10 @@ func (g *generator) runtime() (string, string) {
         }
         `
 			}
-			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more), cReplayBegin
+			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more, 1), cReplayBegin
 			at := g.program.Main().Name.Position
 			position := fmt.Sprintf("%d, %d", g.stopLine(at), at.Column)
-			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position)
+			finish = fillRuntimePlaceholder(cReplayFinish, "CHD_MAIN_POSITION", position, 1)
 		} else {
 			mode, begin = cRecord, cRecordBegin
 			writeFails = "chd_fd != STDERR_FILENO"
@@ -119,7 +124,7 @@ func (g *generator) runtime() (string, string) {
 			mode += cResourceRecord
 		}
 	}
-	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails)
+	preamble := fillRuntimePlaceholder(cPreamble, "CHD_WRITE_FAILS", writeFails, 1)
 	path := "chd_write(STDERR_FILENO, chd_path, sizeof chd_path - 1);"
 	if len(g.stopBase) != 0 {
 		path = `unsigned int chd_file = sizeof chd_files / sizeof chd_files[0] - 1;
@@ -128,67 +133,39 @@ func (g *generator) runtime() (string, string) {
     chd_line -= chd_files[chd_file].base;
     chd_write(STDERR_FILENO, chd_source, strlen(chd_source));`
 	}
-	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path)
+	preamble = fillRuntimePlaceholder(preamble, "CHD_STOP_PATH", path, 1)
 	var handles, pools, maps, columns string
 	if g.hasHandle || g.poolCount != 0 {
 		handles = cHandle
-	}
-	if g.poolCount != 0 {
-		pools = cPool
-		if g.nativePool {
-			_, macro, _ := strings.Cut(cPool, "#define CHD_DEFINE_POOL")
-			pools += "#define CHD_DEFINE_ARRAY_POOL" + strings.NewReplacer(
-				"(P, T)", "(P, T, W)",
-				"p->rows[p->len++] = *value;", "*(W *)&p->rows[p->len++] = *(const W *)value;",
-				"*out = p->rows[row];", "*(W *)out = *(const W *)&p->rows[row];",
-				"p->rows[row] = *value;", "*(W *)&p->rows[row] = *(const W *)value;",
-				"p->rows[row] = p->rows[last];", "*(W *)&p->rows[row] = *(const W *)&p->rows[last];",
-			).Replace(macro)
-		}
-	}
-	if g.mapCount != 0 {
-		maps = cMap
 	}
 	if g.columnSliceCount != 0 {
 		columns = cColumns
 	}
 	entry := cStart + finish + cReturn + main + cSignals + begin + cStack
-	if g.abi.seen != nil {
-		return g.splitRuntime(preamble, trace, mode, handles, pools, maps, columns, entry)
-	}
-	return preamble + trace + mode + handles + pools + maps + columns, entry
-}
-
-// The generated program, including member accesses, precedes system headers
-// other than the two allowed by 27.5. Only runtime interfaces and the macros
-// that instantiate typed containers have to precede the program.
-func (g *generator) splitRuntime(preamble, trace, mode, handles, pools, maps, columns, entry string) (string, string) {
-	vectorStart := strings.Index(preamble, "typedef struct chd_vec2")
-	typeStart := strings.Index(preamble, "typedef struct { const uint8_t *p;")
-	typeEnd := strings.Index(preamble, "static uint8_t *chd_region;")
-	types := preamble[typeStart:typeEnd]
 	// The ABI has already emitted the feature macros. Keep their line slots
 	// so cABIEnd still maps the runtime to the same lines.
 	preamble = strings.Repeat("\n", strings.Count(cFeatureMacros, "\n")) +
-		preamble[len(cFeatureMacros):vectorStart] + preamble[typeEnd:]
+		preamble[len(cFeatureMacros):]
 	var poolRuntime, mapRuntime string
-	if pools != "" {
-		start := strings.Index(pools, "static uint32_t chd_pools_made;")
-		end := strings.Index(pools, "// Instantiate the typed header")
-		poolRuntime = pools[start:end]
-		pools = pools[:start] + cABIPool + pools[end:]
+	if g.poolCount != 0 {
+		start := strings.Index(cPool, "static uint32_t chd_pools_made;")
+		end := strings.Index(cPool, "// Instantiate the typed header")
+		poolRuntime = cPool[start:end]
+		pools = cPool[:start] + cABIPool + cPool[end:]
 	}
-	if maps != "" {
-		start := strings.Index(maps, "static void chd_map_alloc(")
-		end := strings.Index(maps, "static inline uint32_t chd_map_mix")
-		mapRuntime = maps[start:end]
-		mapTypes := strings.NewReplacer("memcpy(", "__builtin_memcpy(", "memset(", "__builtin_memset(").Replace(maps[end:])
-		maps = maps[:start] + cABIMap + mapTypes
+	if g.mapCount != 0 {
+		start := strings.Index(cMap, "static void chd_map_alloc(")
+		end := strings.Index(cMap, "static inline uint32_t chd_map_mix")
+		mapRuntime = cMap[start:end]
+		maps = cMap[:start] + cABIMap + cMap[end:]
 	}
 	var earlyTrace, layouts string
 	if g.Hash != "" {
-		earlyTrace = fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay))
-		trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
+		earlyTrace = "static int64_t chd_trace_clock(int, int);\n"
+		if len(g.program.Externals()) != 0 {
+			earlyTrace += fillRuntimePlaceholder(cABITrace, "CHD_ABI_REPLAY", fmt.Sprint(g.Replay), 1)
+			trace += "\nstatic void chd_literal(const char *s) { chd_add(\"%s\", s); }\n"
+		}
 		if g.traceResources {
 			start := strings.Index(mode, "typedef struct chd__value_layout")
 			end := strings.Index(mode, "static bool chd_float_leaf")
@@ -208,7 +185,7 @@ static void chd_read_value(void *, const chd_value_layout *, bool);
 			layouts += "static void chd_put_value(const void *, const chd_value_layout *);\n"
 		}
 	}
-	return types + cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
+	return cABIPrologue + earlyTrace + layouts + handles + pools + maps + columns,
 		cABIEnd + preamble + trace + mode + poolRuntime + mapRuntime + entry
 }
 
@@ -276,9 +253,9 @@ func (g *generator) writeSourceTable(out io.Writer) error {
 	return err
 }
 
-func fillRuntimePlaceholder(source, placeholder, value string) string {
-	if count := strings.Count(source, placeholder); count != 1 {
-		panic(fmt.Sprintf("runtime placeholder %s occurs %d times, want 1", placeholder, count))
+func fillRuntimePlaceholder(source, placeholder, value string, want int) string {
+	if count := strings.Count(source, placeholder); count != want {
+		panic(fmt.Sprintf("runtime placeholder %s occurs %d times, want %d", placeholder, count, want))
 	}
-	return strings.Replace(source, placeholder, value, 1)
+	return strings.Replace(source, placeholder, value, want)
 }

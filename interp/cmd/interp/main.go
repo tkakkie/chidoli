@@ -12,6 +12,10 @@ import (
 	"github.com/tkakkie/chidoli/interp"
 )
 
+// recordVersion is the record format version accepted by --replay (18.2, 18.4).
+// Tests for older suites override it at link time with -ldflags "-X main.recordVersion=...".
+var recordVersion = "v0.0.6"
+
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
 }
@@ -28,8 +32,6 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 	var virtualClock bool
 	var recordPath string
 	var replay bool
-	var recordVersion string
-	var hasRecordVersion bool
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if strings.HasPrefix(arg, "-") {
@@ -55,19 +57,6 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 				replay, recordPath = true, args[i]
 				continue
 			}
-			if arg == "--record-version" {
-				if hasRecordVersion {
-					fmt.Fprintf(stderr, "usage error: repeated option %s\n", arg)
-					return 2
-				}
-				i++
-				if i == len(args) {
-					fmt.Fprintf(stderr, "usage error: option %s without its value\n", arg)
-					return 2
-				}
-				hasRecordVersion, recordVersion = true, args[i]
-				continue
-			}
 			fmt.Fprintf(stderr, "usage error: unknown option %s\n", arg)
 			return 2
 		}
@@ -83,10 +72,6 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		fmt.Fprintf(stderr, "usage error: --replay together with --virtual-clock\n")
 		return 2
 	}
-	if hasRecordVersion && !replay {
-		fmt.Fprintf(stderr, "usage error: --record-version without --replay\n")
-		return 2
-	}
 	if !hasFile {
 		fmt.Fprintf(stderr, "usage error: missing source file\n")
 		return 2
@@ -100,10 +85,7 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		return 2
 	}
 
-	ver := interp.DefaultRecordVersion
-	if hasRecordVersion {
-		ver = recordVersion
-	}
+	ver := recordVersion
 	var rec *interp.Record
 	if replay {
 		var err error

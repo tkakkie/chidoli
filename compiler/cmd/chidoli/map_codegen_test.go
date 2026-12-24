@@ -187,8 +187,8 @@ fn main() {
 	runProgram(t, source, "7\n1\n7\n7\n9\n8\n", "", "--sanitize")
 }
 
-// Rules 14.16 and 25.6. The map alone makes the C arrays of its value here,
-// each from that of its element and each with its layout checked.
+// Rules 14.16 and 25.6. Each dimension of a map's value is a C array made
+// from that of its element, with its layout checked.
 func TestMapArrayStorageNested(t *testing.T) {
 	const source = `fn main() {
     arena a(64) {

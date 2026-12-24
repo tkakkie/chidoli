@@ -212,21 +212,17 @@ fn main() {
 		{"a.chi --replay bad.rec", 2, "", usage},
 		{"a.chi --replay bad_later.rec", 2, "", usage},
 		{"a.chi --replay old.rec", 2, "", usage},
+		{"a.chi --replay v4.rec", 2, "", usage},
+		{"a.chi --replay v7.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
 
-		{"a.chi --replay old.rec --record-version v0.0.5", 0, "1\n3\n", ""},
-		{"--record-version v0.0.5 a.chi --replay old.rec", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.6", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.5", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.0.6", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.0.4", 2, "", usage},
-		{"a.chi --replay v4.rec --record-version v0.0.4", 2, "", usage},
-		{"a.chi --replay v7.rec --record-version v0.0.7", 2, "", usage},
-		{"a.chi --replay a.rec --record-version nonexistent", 2, "", usage},
-		{"a.chi --replay a.rec --record-version", 2, "", usage},
-		{"a.chi --replay a.rec --record-version ", 2, "", usage},
-		{"a.chi --replay a.rec --record-version v0.0.5 --record-version v0.0.6", 2, "", usage},
-		{"a.chi --record-version v0.0.5", 2, "", usage},
+		// --record-version is not an option of rule 12.5 and must be refused as unknown.
+		{"a.chi --replay old.rec --record-version v0.0.5", 2, "", "usage error: unknown option --record-version"},
+		{"--record-version v0.0.5 a.chi --replay old.rec", 2, "", "usage error: unknown option --record-version"},
+		{"a.chi --record-version v0.0.5", 2, "", "usage error: unknown option --record-version"},
+	}
+	if recordVersion != interp.DefaultRecordVersion {
+		t.Fatalf("default recordVersion = %q, want %q", recordVersion, interp.DefaultRecordVersion)
 	}
 	if os.Getuid() != 0 {
 		cases = append(cases, struct {
