@@ -2,10 +2,15 @@ package tests
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"text/scanner"
 )
 
 type layoutListCase struct {
@@ -1151,7 +1156,8 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 
 			if tc.checkPickDefsC {
 				// Verify emitted C has the expected number of specialized pick
-				// functions (rule 24.9, 23.15: chdg_<n>_chdu_util__pick).
+				// definitions (rules 12.10, 15.7, 24.8, 24.9, 23.15) and that
+				// each has the listed check at util.chi:7:19 and no other.
 				cPath := filepath.Join(dir, "out.c")
 				exePath := filepath.Join(dir, "out_bin")
 				buildRes := runner.execCmd(dir, runner.bin, "build", "main.chi", "--emit-c", cPath, "-o", exePath)
@@ -1160,14 +1166,16 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 				if err != nil {
 					t.Fatalf("reading emitted C: %v", err)
 				}
-				var defCount int
-				for _, line := range strings.Split(string(cBytes), "\n") {
-					if strings.Contains(line, "_chdu_util__pick(") && strings.HasSuffix(strings.TrimSpace(line), "{") {
-						defCount++
-					}
+				cSrc := string(cBytes)
+				bodies := cFuncDefBodies(cSrc, "_chdu_util__pick")
+				if len(bodies) != tc.wantPickDefsC {
+					t.Fatalf("emitted C has %d definitions of _chdu_util__pick, want %d", len(bodies), tc.wantPickDefsC)
 				}
-				if defCount != tc.wantPickDefsC {
-					t.Fatalf("emitted C has %d definitions of _chdu_util__pick, want %d", defCount, tc.wantPickDefsC)
+				want := []string{fmt.Sprintf("R0201:%d:19", 7+cFileLineBase(cSrc, "util.chi"))}
+				for i, body := range bodies {
+					if got := cListedStops(body); !slices.Equal(got, want) {
+						t.Errorf("definition %d of _chdu_util__pick has the stops %v, want %v (util.chi:7:19):\n%s", i, got, want, body)
+					}
 				}
 			}
 		})
@@ -1224,4 +1232,72 @@ func TestCompilerGenericAndModuleLists(t *testing.T) {
 			failListed(t, listed, runner.checkRuntime(res, "main.chi", hdr))
 		})
 	}
+}
+
+// cFuncDefBodies returns the bodies of the C function definitions whose names
+// end with suffix. Declarations and calls have no body after the parentheses.
+func cFuncDefBodies(src, suffix string) []string {
+	var s scanner.Scanner
+	s.Init(strings.NewReader(src))
+	s.Mode = scanner.ScanIdents | scanner.ScanStrings | scanner.ScanChars | scanner.ScanComments | scanner.SkipComments
+	s.Error = func(*scanner.Scanner, string) {} // C has escapes that Go does not have.
+	toEnd := func(open, end rune) bool {
+		depth := 1
+		for tok := s.Scan(); tok != scanner.EOF; tok = s.Scan() {
+			switch tok {
+			case open:
+				depth++
+			case end:
+				depth--
+				if depth == 0 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	var bodies []string
+	for tok := s.Scan(); tok != scanner.EOF; tok = s.Scan() {
+		if tok != scanner.Ident || !strings.HasSuffix(s.TokenText(), suffix) ||
+			s.Scan() != '(' || !toEnd('(', ')') || s.Scan() != '{' {
+			continue
+		}
+		start := s.Position.Offset
+		if toEnd('{', '}') {
+			bodies = append(bodies, src[start:s.Position.Offset+1])
+		}
+	}
+	return bodies
+}
+
+// cFileLineBase returns what the C adds to the lines of fileName in its stops,
+// from the table of files, or 0 if the table does not name it.
+func cFileLineBase(src, fileName string) int {
+	m := regexp.MustCompile(`\{\s*(\d+)\s*,\s*"[^"]*` + regexp.QuoteMeta(fileName) + `"\s*\}`).FindStringSubmatch(src)
+	if m == nil {
+		return 0
+	}
+	base, _ := strconv.Atoi(m[1]) // Digits; a number too large finds no stop.
+	return base
+}
+
+// cListedStops returns the kinds of stop that --checks lists (12.10), with the
+// lines and columns they have in the C. The forms are those of the present C,
+// not of a rule: if they change, adapt this.
+func cListedStops(body string) []string {
+	var stops []string
+	for _, form := range []string{
+		`()\bCHD_INDEX\s*\([^;{}]*?,\s*(\d+)\s*,\s*(\d+)\s*\)`,
+		`"(R010[1-4]|R0201)"\s*,\s*(\d+)\s*,\s*(\d+)`,
+	} {
+		for _, m := range regexp.MustCompile(form).FindAllStringSubmatch(body, -1) {
+			code := m[1]
+			if code == "" {
+				code = "R0201"
+			}
+			stops = append(stops, fmt.Sprintf("%s:%s:%s", code, m[2], m[3]))
+		}
+	}
+	slices.Sort(stops)
+	return slices.Compact(stops)
 }

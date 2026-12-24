@@ -1240,10 +1240,10 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 		}
 
 		// 2. Compare R0601 with matching hash vs old hash on both compiler and interpreter.
+		// Write both records under the same name, one after the other, so only the content differs.
 		newHead := modHead(mainSrc, extSrc)
 		sameHashBadRec := newHead + "call abs -3 = 3\n"
-		writeCLIFile(t, filepath.Join(workDir, "old.rec"), oldRec)
-		writeCLIFile(t, filepath.Join(workDir, "same_hash_bad.rec"), sameHashBadRec)
+		recPath := filepath.Join(workDir, "replay.rec")
 
 		stopHdr := testHeader{
 			kind:   expectStop,
@@ -1253,9 +1253,11 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 			column: 12,
 		}
 		for _, rp := range r.replayersFor(s.recordVersion) {
-			sameRes := r.replay(rp, workDir, "main.chi", "same_hash_bad.rec")
+			writeCLIFile(t, recPath, sameHashBadRec)
+			sameRes := r.replay(rp, workDir, "main.chi", "replay.rec")
 			s.check(t, r.checkRuntime(sameRes, "main.chi", stopHdr))
-			oldRes := r.replay(rp, workDir, "main.chi", "old.rec")
+			writeCLIFile(t, recPath, oldRec)
+			oldRes := r.replay(rp, workDir, "main.chi", "replay.rec")
 			s.check(t, r.checkRuntime(oldRes, "main.chi", stopHdr))
 			if sameRes.stderr == oldRes.stderr {
 				t.Fatalf("%s: R0601 message with old hash does not say program changed (18.4): %q", rp.name, oldRes.stderr)
