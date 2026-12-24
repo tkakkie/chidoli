@@ -145,6 +145,9 @@ type genStats struct {
 	recFinWant   int64
 	wantStopLine int
 	wantStopCol  int
+	structs      []genStruct
+	unions       []genUnion
+	gLen         int
 }
 
 func (c *genCoverage) add(o genCoverage) {
@@ -628,6 +631,9 @@ func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {
 		recFinWant:   g.recFinWant,
 		wantStopLine: g.wantStopLine,
 		wantStopCol:  g.wantStopCol,
+		structs:      g.structs,
+		unions:       g.unions,
+		gLen:         g.gLen,
 	}
 }
 
