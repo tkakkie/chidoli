@@ -1133,7 +1133,7 @@ func asanCCFlags(kind ccKind, goos, goarch string) ([]string, error) {
 		if goarch == "arm64" {
 			flags = append(flags, "-mno-outline")
 		}
-		flags = append(flags, "-mllvm", "-inline-threshold=25")
+		flags = append(flags, "-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000")
 	case ccGCC:
 		flags = append(flags, "-fno-partial-inlining", "-fno-ipa-icf")
 	default:
