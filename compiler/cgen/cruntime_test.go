@@ -36,7 +36,7 @@ func TestRuntimeBytes(t *testing.T) {
 			"d6d0b98ea77315d7ee6d960bcd0fa4dab941ceaab9215a6954b28956c87d2be6",
 			"d89c379190c1216afa0c1972a87705caeee214bdc8f1a8f6aa1af6920842de4e"},
 		{"pool", Recording{}, 1,
-			"06d60647df878a477f8365901f93661a2cf9139de9108ee5cfd91bac6ac0b018",
+			"f2ae36e5efdd8742f6e9d27b2c86a074a4bb6ca61c9a682c885698f0a232e615",
 			"5cfc6dbf1e9d62d34afdf43bbf52f39a021f6e09fde669257a7dc23bab89edca"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
