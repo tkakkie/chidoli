@@ -32,10 +32,12 @@ pull request that adds the part it needs.
 Pass rules:
 
 - **Pull requests (smoke check).** One warm-up, then one run of each
-  measurement in the table. After one retry, a time fails above four times its
-  target, and (1) below a tenth of its target throughput: it runs beside the
-  other packages' tests, and a loaded shared runner was seen to be 4.7 times
-  too slow. (4) fails above its target. The whole check stays within one
+  measurement in the table. The check fails when a measurement cannot run or
+  gives a wrong result, and when (4) is above its target. It logs the times
+  and never fails on them: it runs beside the other packages' tests, and even
+  limits of four times the targets failed under that load without a change
+  in the compiler (#814). A slowdown shows in the nightly run, or earlier with the
+  label `bench`. The whole check stays within one
   minute of the pull request's run, inside the CI time budget in
   [`docs/workflow.md`](../workflow.md); if it grows past that, workloads move to nightly,
   never the other way.
@@ -52,7 +54,7 @@ Pass rules:
   is confirmed on the reference machine instead ("Absolute targets").
 - **No earlier result.** The first run of a measurement, or the first after
   its workload or the runner changes, records a baseline and does not
-  fail on comparison. The smoke check's limits still apply.
+  fail on comparison. The limit of (4) in the smoke check still applies.
 - **Absolute targets.** Shared runners are not the reference machine, so
   the checks above catch only large misses and regressions. Each nightly
   run also reports every measurement against its target, scaled by the
