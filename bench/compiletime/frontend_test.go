@@ -535,7 +535,7 @@ func TestCompareWorkloadsPartialBaseline(t *testing.T) {
 				}
 			}
 
-			if _, err := compareWorkloads("go", full, partial, t.TempDir(), io.Discard); err == nil || !strings.Contains(err.Error(), missing.name) {
+			if _, err := compareWorkloads("go", full, partial, t.TempDir(), io.Discard); err == nil || !strings.Contains(err.Error(), "identities for "+missing.name+" in ") {
 				t.Errorf("error for the current checkout = %v, want one naming %s", err, missing.name)
 			}
 		})
