@@ -45,6 +45,10 @@ var helpPartialCodes = map[string]bool{
 // used instead. Grouped by trigger. Paths without a version prefix apply to
 // every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
+	// E2001: a token after the mark on its line (29.6)
+	"29/place_same_line_extern_e2001.chi": true,
+	"29/place_same_line_fn_e2001.chi":     true,
+	"29/place_same_line_pub_fn_e2001.chi": true,
 	// E2001: fn f(): T, in another module than an E3008 (13.5)
 	"23/phase3_in_module_hides_missing_e2001/main.chi": true,
 
@@ -299,6 +303,23 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	// E2001, E2006: the mark in another place, or before something else: no row in 29.6
+	"29/place_after_closing_brace_e2006.chi": true,
+	"29/place_after_pub_e2001.chi":           true,
+	"29/place_before_global_let_e2001.chi":   true,
+	"29/place_before_import_e2001.chi":       true,
+	"29/place_before_pub_let_e2001.chi":      true,
+	"29/place_before_pub_struct_e2001.chi":   true,
+	"29/place_before_resource_e2001.chi":     true,
+	"29/place_before_stmt_e2001.chi":         true,
+	"29/place_before_struct_e2001.chi":       true,
+	"29/place_before_type_e2001.chi":         true,
+	"29/place_before_union_e2001.chi":        true,
+	"29/place_duplicate_mark_e2001.chi":      true,
+	"29/place_eof_e2001.chi":                 true,
+	"29/place_in_expr_e2001.chi":             true,
+	"29/place_operator_after_mark_e2001.chi": true,
+	"29/place_twice_around_pub_e2001.chi":    true,
 	// E4001: true for an i64 parameter of another module: no row
 	"23/doubtful_same_name_two_modules_e4001_e3001/main.chi:9:21": true,
 

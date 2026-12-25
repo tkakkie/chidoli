@@ -3,14 +3,14 @@
 @noalloc
 extern "abs" fn marked_abs(x: i32) -> i32
 
-extern "labs" fn plain_labs(x: i64) -> i64
+extern "fabs" fn plain_fabs(x: f64) -> f64
 
 @noalloc
-fn f(x: i32, y: i64) {
+fn f(x: i32, y: f64) {
     print(marked_abs(x))
-    print(plain_labs(y))
+    print(plain_fabs(y))
 }
 
 fn main() {
-    f(-3, -4)
+    f(-3, -4.0)
 }

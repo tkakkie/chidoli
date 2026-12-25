@@ -1,0 +1,17 @@
+// rule: 29.2, 29.3, 23.12
+// expect: compile-error E5018 line 12 column 10
+import work
+
+fn grow() {
+    print(1)
+}
+
+@noalloc
+fn f() {
+    grow()
+    work.grow()
+}
+
+fn main() {
+    f()
+}
