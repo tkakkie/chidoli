@@ -1,0 +1,15 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 14 column 26
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn take_first(xs: mut []f32) -> f32 {
+    return xs[0]
+}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    ps[0].x = take_first(mut ps.x)
+}

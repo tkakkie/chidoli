@@ -1,0 +1,13 @@
+// rule: 21.10, 21.3
+// expect: compile-error E4001 line 12 column 11
+struct Span {
+    len: i64
+    x: f32
+}
+
+fn total(xs: ref []i64) {}
+
+fn main() {
+    var ps: soa [3]Span = zeroed()
+    total(ps.len)
+}

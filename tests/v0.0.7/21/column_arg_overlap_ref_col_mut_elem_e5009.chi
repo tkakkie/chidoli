@@ -1,0 +1,13 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 12 column 10
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn bump(v: mut f32, xs: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    bump(mut ps[0].x, ps.x)
+}
