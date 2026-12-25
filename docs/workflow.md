@@ -46,8 +46,7 @@ Model choices:
    [Freezing a specification](#freezing-a-specification)). Nothing in
    steps 2–4 starts before the freeze.
 2. **Antigravity** writes conformance tests and the reference interpreter
-   from the specification only. In v0.0.6 some are
-   [held back](held-back-tests.md) from Codex.
+   from the specification only.
 3. **Codex** implements until all tests pass.
 4. **Antigravity** looks for programs that slip past the safety rules and
    adds them as tests, under an issue of its own
@@ -587,9 +586,10 @@ specification".
   reported, and fails from the third nightly run in a row (not one in
   `confirm_on_reference`: [One pass](#one-pass), step 1); a reproduced
   slowdown against the last passing nightly fails at once.
-- **Split, then cache.** Conformance tests run one job per chapter directory
-  (`tests/<version>/<chapter>/`) once they take more than a minute.
-  `setup-go` caches modules and builds.
+- **Split, then cache.** The tests run in three jobs, split by package: the
+  conformance tests (`tests`), those of the command
+  (`compiler/cmd/chidoli`), and the rest. `setup-go` caches modules and
+  builds.
 - **A time budget.** Five minutes is the target for a pull-request run;
   when runs regularly take longer, the slow job is split or moved to a later
   tier. Ten minutes is the hard limit for one job. A new push to a pull
