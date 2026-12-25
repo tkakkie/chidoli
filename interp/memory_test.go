@@ -1,0 +1,217 @@
+package interp
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// TestNestedGlobalArrayLiteralMemory checks 6.9 and 12.6 (D1-2): nested global
+// array literals write directly into the outer buffer instead of allocating a
+// full copy at every nesting level.
+func TestNestedGlobalArrayLiteralMemory(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("let base: [262144]i64 = zeroed()\nlet g = ")
+	for range 24 {
+		b.WriteByte('[')
+	}
+	b.WriteString("base")
+	for range 24 {
+		b.WriteByte(']')
+	}
+	b.WriteString("\nfn main() {\n    print(g")
+	for range 25 {
+		b.WriteString("[0]")
+	}
+	b.WriteString(")\n}\n")
+
+	tokens, err := Lex([]byte(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var m1, m2 runtime.MemStats
+	runtime.ReadMemStats(&m1)
+	cp, err := Check(prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&m2)
+	gotBytes := m2.TotalAlloc - m1.TotalAlloc
+	const maxBytes = 25 << 20 // new ~10 MiB, old ~56 MiB
+	if gotBytes > maxBytes {
+		t.Fatalf("Check allocated %d bytes, want <= %d", gotBytes, maxBytes)
+	}
+	if out := runCheckedOutput(t, cp); out != "0\n" {
+		t.Fatalf("output = %q, want %q", out, "0\n")
+	}
+}
+
+// TestHandleTypeClearsElemKey checks 5.9 and 24.2 (D1-3): once a deferred
+// Handle[T] resolves its element type, it drops its elemKey spelling.
+func TestHandleTypeClearsElemKey(t *testing.T) {
+	t.Parallel()
+	src := "struct Node {\n    next: Handle[Node]\n}\n\nstruct Box[T] {\n    val: T\n    next: Handle[Box[T]]\n}\n\nfn main() {\n    let n: Node = zeroed()\n    let b: Box[i64] = zeroed()\n    let hx = n.next\n    let hy = b.next\n}\n"
+	tokens, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp, err := Check(prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, st := range cp.Main.Body.Stmts {
+		ld, ok := st.(*LetDecl)
+		if !ok || (ld.Name != "n" && ld.Name != "b") {
+			continue
+		}
+		for _, f := range ld.ResolvedType.Fields {
+			if f.Type.Kind == TyHandle {
+				checked++
+				if f.Type.Elem == nil {
+					t.Fatalf("%s.%s has nil Elem after Check", ld.Name, f.Name)
+				}
+				if f.Type.elemKey != "" {
+					t.Fatalf("%s.%s kept elemKey=%q after resolution", ld.Name, f.Name, f.Type.elemKey)
+				}
+			}
+		}
+	}
+	if checked != 2 {
+		t.Fatalf("checked %d handle fields, want 2", checked)
+	}
+}
+
+// TestLoadModuleAvoidsFullDirRead checks 23.2 (D1-4): loading a module does not
+// read the whole directory when not needed, while preserving exact case checks.
+func TestLoadModuleAvoidsFullDirRead(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 4000 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("f_%04d.txt", i)), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mainPath := filepath.Join(dir, "main.chi")
+	if err := os.WriteFile(mainPath, []byte("import missing\nfn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var m1, m2 runtime.MemStats
+	runtime.ReadMemStats(&m1)
+	_, err := LoadProgram(mainPath)
+	runtime.ReadMemStats(&m2)
+	var le *LoadError
+	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") {
+		t.Fatalf("got err=%v, want E3008 LoadError", err)
+	}
+	gotBytes := m2.TotalAlloc - m1.TotalAlloc
+	const maxBytes = 100 << 10 // new ~5 KiB, old ~790 KiB
+	if gotBytes > maxBytes {
+		t.Fatalf("LoadProgram allocated %d bytes, want <= %d", gotBytes, maxBytes)
+	}
+
+	// So is a name that no file can have (23.2).
+	long := strings.Repeat("a", 253)
+	if err := os.WriteFile(mainPath, []byte("import "+long+"\nfn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = LoadProgram(mainPath)
+	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") {
+		t.Fatalf("long name: got err=%v, want E3008 LoadError", err)
+	}
+
+	// Exact case check must still reject Score.chi for `import score`.
+	if err := os.WriteFile(filepath.Join(dir, "Score.chi"), []byte("pub let v: i64 = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mainPath, []byte("import score\nfn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = LoadProgram(mainPath)
+	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") {
+		t.Fatalf("case mismatch: got err=%v, want E3008 LoadError", err)
+	}
+}
+
+// TestCheckRecordNoValueAllocs checks 18.4 (D3-5): checking a record does not
+// allocate per boolean, float or integer value.
+func TestCheckRecordNoValueAllocs(t *testing.T) {
+	var buf bytes.Buffer
+	buf.WriteString("chidoli-record v0.0.7\nprogram " + strings.Repeat("0", 64) + "\n")
+	for range 10000 {
+		buf.WriteString("call f true false 0x3f800000 0x3ff0000000000000 -42 18446744073709551615 #7 none = nan\n")
+	}
+	data := buf.Bytes()
+	allocs := testing.AllocsPerRun(5, func() {
+		if _, err := checkRecord(bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+	})
+	const maxAllocs = 100 // new ~6, old ~400,000
+	if allocs > maxAllocs {
+		t.Fatalf("checkRecord did %.0f allocs/run, want <= %d", allocs, maxAllocs)
+	}
+	// Verify invalid forms are still rejected.
+	for _, bad := range []string{"0x7fc00000", "0x3F800000", "0x7ff8000000000000", "-0", "#0", "#9223372036854775808", "18446744073709551616", "-9223372036854775809"} {
+		rec := "chidoli-record v0.0.7\nprogram " + strings.Repeat("0", 64) + "\ncall f " + bad + " =\n"
+		if _, err := checkRecord(strings.NewReader(rec)); err == nil {
+			t.Fatalf("checkRecord accepted invalid value %q", bad)
+		}
+	}
+}
+
+// TestGenericInferCachesByArgTypes checks 24.4 (R-D1): repeated calls to a
+// generic function with seen argument types reuse cached inference instead of
+// re-walking the formal type.
+func TestGenericInferCachesByArgTypes(t *testing.T) {
+	t.Parallel()
+	deepT := nestedResultType(8, "T")
+	deepI32 := nestedResultType(8, "i32")
+	deepI64 := nestedResultType(8, "i64")
+	mkProg := func(calls int) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "fn take[T](data: ref %s, y: T) -> i64 {\n    return 1\n}\n\nfn main() {\n    let x: %s = zeroed()\n    let z: %s = zeroed()\n    var acc: i64 = 0\n", deepT, deepI32, deepI64)
+		for range calls {
+			b.WriteString("    acc += take(x, 1)\n    acc += take(z, 2)\n")
+		}
+		b.WriteString("    print(acc)\n}\n")
+		return b.String()
+	}
+
+	_, stats10 := checkSrcWithStats(t, mkProg(10))
+	cp200, stats200 := checkSrcWithStats(t, mkProg(200))
+	if stats200.unifyVisits != stats10.unifyVisits {
+		t.Fatalf("unifyVisits grew with calls: 10 pairs = %d, 200 pairs = %d", stats10.unifyVisits, stats200.unifyVisits)
+	}
+	if out := runCheckedOutput(t, cp200); out != "400\n" {
+		t.Fatalf("output = %q, want %q", out, "400\n")
+	}
+
+	// Mismatched open/concrete argument must still fail with E4001.
+	bad := fmt.Sprintf("fn take[T](data: ref %s, y: T) -> i64 {\n    return 1\n}\n\nfn main() {\n    let x: %s = zeroed()\n    let a = take(x, 1)\n    let b = take(x, true)\n}\n", deepT, deepI32)
+	tokens, err := Lex([]byte(bad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4001") {
+		t.Fatalf("got err=%v, want E4001", err)
+	}
+}
