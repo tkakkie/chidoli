@@ -1,0 +1,107 @@
+// rule: 21.10, 6.20, 8.7
+// expect: run
+// stdout:
+// 3
+// 10
+// 20
+// 30
+// 3
+// 100
+// 200
+// 300
+// 3
+// 1.5
+// 2.5
+// 3.5
+// 110
+// 220
+// 330
+// 10
+// 20
+// 30
+// 1.5
+// 2.5
+// 3.5
+// 40
+// 110
+// 250
+// 330
+// 111.5
+// 252.5
+// 333.5
+// end
+struct Item {
+    tag: u8
+    val: i32
+    weight: f64
+}
+
+fn show_u8(xs: ref []u8) {
+    print(xs.len)
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
+fn show_i32(xs: ref []i32) {
+    print(xs.len)
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
+fn show_f64(xs: ref []f64) {
+    print(xs.len)
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
+fn add_tags(dst: mut []i32, src: ref []u8) {
+    for i in 0..dst.len {
+        dst[i] += i32(src[i])
+    }
+}
+
+fn bump_one(x: mut i32, tags: ref []u8) {
+    x += i32(tags[2])
+}
+
+fn add_scaled(dst: mut []f64, src: ref []i32) {
+    for i in 0..dst.len {
+        dst[i] += f64(src[i])
+    }
+}
+
+fn main() {
+    var ps: soa [3]Item = zeroed()
+    ps[0] = Item{tag: 10, val: 100, weight: 1.5}
+    ps[1] = Item{tag: 20, val: 200, weight: 2.5}
+    ps[2] = Item{tag: 30, val: 300, weight: 3.5}
+
+    show_u8((ps.tag))
+    show_i32(ps.val)
+    show_f64(((ps.weight)))
+
+    add_tags(mut ps.val, ps.tag)
+    for i in 0..ps.len {
+        print(ps[i].val)
+    }
+    for i in 0..ps.len {
+        print(ps[i].tag)
+    }
+    for i in 0..ps.len {
+        print(ps[i].weight)
+    }
+
+    bump_one(mut ps[1].val, ps.tag)
+    print(ps[0].tag + ps[2].tag)
+    for i in 0..ps.len {
+        print(ps[i].val)
+    }
+
+    add_scaled(mut ps.weight, ps.val)
+    for i in 0..ps.len {
+        print(ps[i].weight)
+    }
+}

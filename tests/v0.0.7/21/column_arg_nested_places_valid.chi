@@ -1,0 +1,93 @@
+// rule: 21.10, 21.4, 20.1
+// expect: run
+// stdout:
+// 1.5
+// 2.5
+// 3.5
+// 11.5
+// 12.5
+// 13.5
+// 4.5
+// 5.5
+// 6.5
+// 24.5
+// 25.5
+// 26.5
+// 7.5
+// 8.5
+// 9.5
+// 37.5
+// 38.5
+// 39.5
+// 14.5
+// 15.5
+// 16.5
+// 54.5
+// 55.5
+// 56.5
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    id: i32
+    cells: soa [3]Cell
+}
+
+fn show(xs: ref []f32) {
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
+fn warm(xs: mut []f32, by: f32) {
+    for i in 0..xs.len {
+        xs[i] += by
+    }
+}
+
+fn main() {
+    // Struct field holding a column array.
+    var box: Chunk = zeroed()
+    box.cells[0] = Cell{heat: 1.5, kind: 1}
+    box.cells[1] = Cell{heat: 2.5, kind: 2}
+    box.cells[2] = Cell{heat: 3.5, kind: 3}
+    show(box.cells.heat)
+    warm(mut box.cells.heat, 10.0)
+    show(box.cells.heat)
+
+    // Array element holding a column array.
+    var arr: [2]Chunk = zeroed()
+    arr[1].cells[0] = Cell{heat: 4.5, kind: 4}
+    arr[1].cells[1] = Cell{heat: 5.5, kind: 5}
+    arr[1].cells[2] = Cell{heat: 6.5, kind: 6}
+    show(arr[1].cells.heat)
+    warm(mut arr[1].cells.heat, 20.0)
+    show(arr[1].cells.heat)
+
+    // Pool row holding a column array.
+    arena a(512) {
+        var pool: Pool[Chunk] = alloc_pool(mut a, 2)
+        let h0 = insert(mut pool, zeroed())
+        var c1: Chunk = zeroed()
+        c1.cells[0] = Cell{heat: 7.5, kind: 7}
+        c1.cells[1] = Cell{heat: 8.5, kind: 8}
+        c1.cells[2] = Cell{heat: 9.5, kind: 9}
+        let h1 = insert(mut pool, copy(c1))
+        assert(h0 != h1)
+        show(pool.rows[1].cells.heat)
+        warm(mut pool.rows[1].cells.heat, 30.0)
+        show(pool.rows[1].cells.heat)
+    }
+
+    // Column array element holding a column array.
+    var ps: soa [2]Chunk = zeroed()
+    ps[1].cells[0] = Cell{heat: 14.5, kind: 10}
+    ps[1].cells[1] = Cell{heat: 15.5, kind: 11}
+    ps[1].cells[2] = Cell{heat: 16.5, kind: 12}
+    show(ps[1].cells.heat)
+    warm(mut ps[1].cells.heat, 40.0)
+    show(ps[1].cells.heat)
+}
