@@ -425,6 +425,52 @@ func TestCompileErrorForbidsCC(t *testing.T) {
 	}
 }
 
+// TestCompileErrorForbidsOutput checks 12.2 and D26 (2): after a build that
+// has to fail (2a or 2b), an output file at exePath is an error, including an
+// empty file or a dangling symbolic link.
+func TestCompileErrorForbidsOutput(t *testing.T) {
+	lateSrc := gen.LateError(1000)
+	cases := []struct {
+		name    string
+		file    string
+		src     []byte
+		wantErr string
+	}{
+		{"2a lexical error", "lex.chi", []byte(lexicalErrorSrc), "error[E1006] lex.chi:1:1:"},
+		{"2b late error", "late.chi", lateSrc, lateErrorPrefix("late.chi", lateSrc)},
+	}
+	const parseOut = `out=
+prev=
+for a in "$@"; do
+    if [ "$prev" = -o ]; then out=$a; fi
+    prev=$a
+done`
+	for _, tc := range cases {
+		for _, kind := range []struct {
+			name string
+			cmd  string
+		}{
+			{"empty file", `: > "$out"`},
+			{"dangling symlink", `ln -s nonexistent "$out"`},
+		} {
+			t.Run(tc.name+"/"+kind.name, func(t *testing.T) {
+				bin := filepath.Join(t.TempDir(), "chidoli")
+				script := fmt.Sprintf("#!/bin/sh\n%s\n%s\necho '%s err' >&2\nexit 1\n", parseOut, kind.cmd, tc.wantErr)
+				if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				fn, err := makeBuildRunner(bin, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", 1, tc.wantErr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := fn(0); err == nil {
+					t.Fatalf("%s (%s): output left by failing build was accepted, want error", tc.name, kind.name)
+				}
+			})
+		}
+	}
+}
+
 // TestWorkloadBuildTargets checks which workloads are built and timed, under
 // which item and target, and how each must exit.
 func TestWorkloadBuildTargets(t *testing.T) {
@@ -637,6 +683,20 @@ done`
 		}
 		if _, err := fn(0); err == nil {
 			t.Fatal("non-executable output was accepted, want error")
+		}
+	})
+
+	t.Run("build output not executable by owner (0645)", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root can execute mode 0645")
+		}
+		otherExecBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod 0645 \"$out\"\n")
+		fn, err := makeBuildRunner(otherExecBin, t.TempDir(), src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err == nil {
+			t.Fatal("mode 0645 output was accepted, want error")
 		}
 	})
 
