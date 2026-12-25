@@ -299,7 +299,7 @@ Accepted, but never with the pragma: the body `sum += ps[i].pos.x` for a `var su
 
 **21.10** Columns as arguments. If `ps` is a place of a column type whose elements have a field `f: F` other than `len`, `ps.f` names the column of `f`. It is a place rooted where
 `ps` is (9.2, 6.20), with no type of its own, and is written in one way only: as the whole argument for a parameter `ref []F` or `mut []F` of a function, a built-in or an external
-function, possibly in parentheses for `ref`. The parameter is then a slice of the elements of the column: its length is `ps.len` when the argument is evaluated, and its element `i` is `ps[i].f`.
+function (whose parameters have only the types of 27.1), possibly in parentheses for `ref`. The parameter is then a slice of the elements of the column: its length is `ps.len` when the argument is evaluated, and its element `i` is `ps[i].f`.
 
 - **Its type.** For a parameter `ref []G` or `mut []G` with another type `G` it is E4001, at the first token of the argument (after `mut`). In step 4 of 24.4, for a parameter that is written `ref []G` or `mut []G`, and for no other, it is taken as a slice of `F` first.
 - **`mut`.** For a parameter `mut []G`, 6.20 holds: `ps` is rooted in a `var` local or a `mut` parameter, otherwise E5003. A column is one piece of memory, so 21.4 never gives E5012 for it. As for any argument with a mode, `ps` must be initialized (8.1).
