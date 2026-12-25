@@ -168,7 +168,7 @@ is accepted ("success" tests catch rules that are too strict).
   16 MiB, which 5.6 does not limit (21.6), next to the column array of that size, which is E4012.
 - Columns as arguments (21.10): of column arrays and column slices, for fields of every kind of type, for `ref` and `mut`, to functions, generic functions, built-ins
   and C, inside structs and nested column arrays, of length 0; what is written through one column seen in `ps[i].f` and in no other column; 8.7 against
-  every place that overlaps and one of each kind that does not; every use that is E4005, E4001, E4021, E5001 or E5003; a field `len`.
+  every place that overlaps and one of each kind that does not; every use that is E4005, E4001, E4021, E5001 or E5003; a field `len`, also after `mut` (E5008); a column in a constant expression (E7002).
 - The mark `@noalloc` (29): each of the things that take memory, directly, over one and over several calls, through other modules, generic functions, circles, `defer`, conditions, literals
   and arguments; the walk that ends at a mark; marked and unmarked external functions; several errors in one function and in several; everything that 29.2 allows; and that a program gives the same
   output and the same C if an empty line takes the place of each mark on a function.
