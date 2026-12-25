@@ -14,7 +14,7 @@ The compiler finds it from the text alone, by this table. In it, the range of `a
 | `a / b`, if `bl > 0` or `bh < 0` | From the smallest to the largest of the four quotients of `al`, `ah` by `bl`, `bh`, each truncated toward zero |
 | `a % b`, if `bl > 0` or `bh < 0` | With `m` the larger one of the absolute values of `bl` and `bh`, less 1: from the larger one of `-m` and `al`, or 0 if `al >= 0`, to the smaller one of `m` and `ah`, or 0 if `ah <= 0` |
 | `a & b` | `[0, h]` with `h` the smaller one of `ah`, if `al >= 0`, and `bh`, if `bl >= 0`; with neither, that of the type |
-| `a >> b` | From the smallest to the largest of `al` and `ah`, each shifted by `bl` and by `bh`, rounded toward negative infinity (6.6) |
+| `a >> b` | From the smallest to the largest of the four numbers `v / 2^n`, rounded toward negative infinity, for `v` = `al`, `ah` and `n` = `bl`, `bh`, also where `n` is the bit width or more: then it is -1 for a negative `v` and 0 for another one |
 | A conversion of an integer to an integer type (6.14), or from or to a distinct type (5.15) | That of its argument |
 | `select(c, a, b)` with a `bool` first | From the smaller one of `al` and `bl` to the larger one of `ah` and `bh` |
 | Any other expression, such as a parameter, a `var`, a field, an element, a call, or a `let` that is assigned later | That of the type |
@@ -30,7 +30,8 @@ The compiler finds it from the text alone, by this table. In it, the range of `a
 3. R0101 of `a / b` and `a % b` with a signed type, if `al` is greater than its smallest value, or if -1 is not from `bl` to `bh`.
 4. R0103 of `a << b`, `a >> b` and `wrapping_shl(a, b)`, if `bh` is less than the bit width.
 5. R0104 of a conversion of an integer to an integer type, if the range of the argument lies in that of the type.
-6. R0201 of `x[i]`, if `x` has an array type, a column array type, a lanes or a mask type with `N` elements or lanes, and the range of `i` lies from 0 to `N - 1`.
+6. R0201 of `x[i]`, if `x` has an array type, a column array type, a lanes or a mask type with `N` elements or lanes, and the range of `i` lies from 0 to `N - 1`; also if `N` is above 0 and `i` is the loop variable
+   of a `for i in a..b` around it with `al >= 0` and `bh <= N`, even if the loop never runs.
 7. R0201 of `x[i]`, if `x` is the name of a slice, a column slice, a list or a string, `i` is the loop variable of a `for i in a..x.len` around it with `al >= 0`, and, if `x` is a list, the body of this `for` has no `mut` argument that is `x`.
 
 For an operator, the same holds for its `op=`. Leaving a check out changes nothing that a program does, since it can never fail.
@@ -56,4 +57,4 @@ fn main() {
 ```
 
 `y * width + x` is at most 7 * 16 + 15, the last index. `k` lies from -127 to 127, so `tiles[k]` keeps its check, and `k & 127` lies from 0 to 127.
-With `var width: i64 = 16` as a local, the list has the overflow checks at the `*` and the `+`, and the bounds check of line 8, too.
+With `let k = clock_ns()` the list is the same: `k & 127` never is negative or above 127, whatever `k` is.
