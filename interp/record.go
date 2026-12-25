@@ -258,7 +258,7 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 			}
 			continue
 		}
-		state = state.next(string(part), xHex && !xHexOdd)
+		state = state.nextBytes(part, xHex && !xHexOdd)
 		part = part[:0]
 		partLen = 0
 		xHex, xHexOdd = false, false
@@ -274,9 +274,13 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 
 // next is the state after one more part.
 func (s lineState) next(part string, isXHex bool) lineState {
+	return s.nextBytes([]byte(part), isXHex)
+}
+
+func (s lineState) nextBytes(part []byte, isXHex bool) lineState {
 	switch s {
 	case lineStart:
-		switch part {
+		switch string(part) {
 		case "clock":
 			return lineClock
 		case "call":
@@ -287,7 +291,7 @@ func (s lineState) next(part string, isXHex bool) lineState {
 			return lineArgs
 		}
 	case lineArgs:
-		if part == "=" {
+		if len(part) == 1 && part[0] == '=' {
 			return lineEquals
 		}
 		if isXHex || isRecordValue(part) {
@@ -312,20 +316,46 @@ func isLowerHex(c byte) bool {
 	return c >= '0' && c <= '9' || c >= 'a' && c <= 'f'
 }
 
-func isResourceNumber(digits string) bool {
+func parseDecimalBounded(digits []byte, limit uint64) bool {
+	var n uint64
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return false
+		}
+		d := uint64(c - '0')
+		if n > (limit-d)/10 {
+			return false
+		}
+		n = n*10 + d
+	}
+	return true
+}
+
+func parseLowerHexUint(digits []byte) (uint64, bool) {
+	var u uint64
+	for _, c := range digits {
+		d, ok := fromLowerHex(c)
+		if !ok {
+			return 0, false
+		}
+		u = u<<4 | uint64(d)
+	}
+	return u, true
+}
+
+func isResourceNumber(digits []byte) bool {
 	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
 		return false
 	}
-	n, err := strconv.ParseInt(digits, 10, 64)
-	return err == nil && n >= 1 && strconv.FormatInt(n, 10) == digits
+	return parseDecimalBounded(digits, math.MaxInt64)
 }
 
-func isCName(s string) bool {
-	if s == "" || len(s) > maxName || isDigit(s[0]) {
+func isCName(s []byte) bool {
+	if len(s) == 0 || len(s) > maxName || isDigit(s[0]) {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		if !isAlpha(s[i]) && !isDigit(s[i]) && s[i] != '_' {
+	for _, c := range s {
+		if !isAlpha(c) && !isDigit(c) && c != '_' {
 			return false
 		}
 	}
@@ -335,19 +365,43 @@ func isCName(s string) bool {
 // isRecordValue reports whether the table of 18.2 or 27.4 writes text for some
 // type. Long x... byte values are checked while streaming.
 // The smaller integer types write nothing that i64 and u64 do not.
-func isRecordValue(text string) bool {
-	if text == "none" {
+func isRecordValue(text []byte) bool {
+	switch string(text) {
+	case "none", "true", "false", "nan":
 		return true
 	}
-	if digits, ok := strings.CutPrefix(text, "#"); ok {
-		return isResourceNumber(digits)
+	if len(text) == 0 {
+		return false
 	}
-	for _, typ := range []*Type{TypeI64, TypeU64, TypeBool, TypeF32, TypeF64} {
-		if _, ok := parseRecorded(typ, text); ok {
-			return true
+	if text[0] == '#' {
+		return isResourceNumber(text[1:])
+	}
+	if len(text) >= 2 && text[0] == '0' && text[1] == 'x' {
+		switch len(text) {
+		case 10:
+			u, ok := parseLowerHexUint(text[2:])
+			return ok && uint32(u)&0x7fffffff <= 0x7f800000
+		case 18:
+			u, ok := parseLowerHexUint(text[2:])
+			return ok && u&0x7fffffffffffffff <= 0x7ff0000000000000
+		default:
+			return false
 		}
 	}
-	return false
+	if len(text) == 1 && text[0] == '0' {
+		return true
+	}
+	neg := text[0] == '-'
+	digits := text
+	limit := uint64(math.MaxUint64)
+	if neg {
+		digits = text[1:]
+		limit = 1 << 63
+	}
+	if len(digits) == 0 || digits[0] < '1' || digits[0] > '9' {
+		return false
+	}
+	return parseDecimalBounded(digits, limit)
 }
 
 // formatRecorded writes a value as the table of 18.2 says.
