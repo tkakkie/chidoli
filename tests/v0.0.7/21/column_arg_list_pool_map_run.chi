@@ -1,0 +1,35 @@
+// rule: 21.10, 20.1, 25.2
+// expect: run
+// stdout:
+// 21
+// 7
+// 15
+// end
+struct P {
+    x: f32
+    y: f32
+}
+
+fn add_cols(xs: mut []f32, ys: ref []f32) {
+    for i in 0..xs.len {
+        xs[i] += ys[i]
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var list: List[soa [2]P] = alloc_list(mut a, 2)
+        append(mut list, filled(P{x: 1.0, y: 2.0}))
+        append(mut list, filled(P{x: 10.0, y: 20.0}))
+        add_cols(mut list[0].x, list[1].y)
+        print(list[0][1].x)
+        var pool: Pool[soa [2]P] = alloc_pool(mut a, 2)
+        let h = insert(mut pool, filled(P{x: 3.0, y: 4.0}))
+        add_cols(mut pool.rows[0].x, pool.rows[0].y)
+        print(pool.rows[0][0].x)
+        var mp: Map[i64, soa [2]P] = alloc_map(mut a, 2)
+        let old = put(mut mp, 5, filled(P{x: 7.0, y: 8.0}))
+        add_cols(mut mp.values[0].x, mp.values[0].y)
+        print(mp.values[0][1].x)
+    }
+}

@@ -1,0 +1,23 @@
+// rule: 28.2, 22.1
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// end
+fn main() {
+    let eps: f32 = 1.1920929e-7
+    let a4: f32x4 = filled(1.0 + eps)
+    let b4: f32x4 = filled(1.0 - eps)
+    let c4: f32x4 = filled(-1.0)
+    let r4 = a4 * b4 + c4
+    print(r4[0])
+    print(r4[3])
+    let a8: f32x8 = filled(1.0 + eps)
+    let b8: f32x8 = filled(1.0 - eps)
+    let c8: f32x8 = filled(-1.0)
+    let r8 = a8 * b8 + c8
+    print(r8[0])
+    print(r8[7])
+}

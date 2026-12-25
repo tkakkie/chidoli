@@ -1,0 +1,60 @@
+// rule: 21.9, 7.11, 7.12
+// expect: run
+// stdout:
+// 8
+// 100
+// 101
+// 102
+// 103
+// 4
+// end
+struct P {
+    x: f32
+    y: f32
+}
+
+fn bump(v: mut f32) {
+    v += 100.0
+}
+
+fn check_val(v: f32) -> Option[f32] {
+    if v < 0.0 {
+        return None
+    }
+    return Some(v)
+}
+
+fn process(ps: mut soa []P) -> Option[f32] {
+    var total: f32 = 0.0
+    for i in 0..ps.len {
+        defer bump(mut ps[i].y)
+        if i == 1 {
+            continue
+        }
+        let v = check_val(ps[i].x)?
+        total += v
+        if i == 3 {
+            break
+        }
+    }
+    return Some(total)
+}
+
+fn main() {
+    var ps: soa [5]P = zeroed()
+    for i in 0..5 {
+        ps[i].x = f32(i + 1)
+        ps[i].y = f32(i)
+    }
+    match process(mut ps) {
+        Some(t) {
+            print(t)
+        }
+        None {
+            print(-1)
+        }
+    }
+    for i in 0..5 {
+        print(ps[i].y)
+    }
+}
