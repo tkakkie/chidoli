@@ -9,13 +9,14 @@ input. Games and simulations are the first targets.
 > files, with numbers, booleans, vectors, structs, fixed-size arrays, slices,
 > structures of arrays, lists, maps, strings, tagged unions, `Option`,
 > `Result`, generic functions and types, and pools whose elements are reached
-> through handles compile and run. They can call C functions that take
-> pointers, and a resource that C opens, such as a file, has one owner and is
-> closed exactly once. Slices (column slices included), lists, maps and
+> through handles compile and run. They can call C functions with numbers,
+> `bool` and pointers. A resource that C opens, such as a file, has one owner,
+> and the compiler checks that it is closed exactly once, unless the program
+> stops with an error first. Slices (column slices included), lists, maps and
 > strings cannot be stored in a struct; neither they nor pools, nor structs
 > that hold pools, can be returned from a function. Resources cannot be stored
-> in other types than `Option` and `Result`, and a whole element that lies in a
-> structure of arrays cannot be passed by reference. The
+> in other types than `Option` and `Result`, and a whole element that lies in
+> a structure of arrays cannot be passed by reference. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
@@ -87,7 +88,8 @@ removes the elements of a pool, the
 [columns sample](spec/v0.0.5/appendix-e-columns-sample.md), which runs one
 computation over an array of structs and over a structure of arrays, and the
 [level sample](spec/v0.0.6/appendix-f-level-sample.md), three modules that read
-a level through a C file and clear out two pools with one generic function.
+a level through a C file and remove rows from two pools with one generic
+function.
 
 ## An AI-built language
 
