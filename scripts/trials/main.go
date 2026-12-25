@@ -138,7 +138,9 @@ func try(r *report, g *goCommand, o options, update func()) error {
 			return fmt.Errorf("the tests without a fault: %s%w", detail, orFailed(err))
 		}
 	}
-	if name := g.untested([]string{"compiler", "interp", "tests"}); name != "" {
+	if name, err := g.untested([]string{"compiler", "interp", "tests"}); err != nil {
+		return err
+	} else if name != "" {
 		return fmt.Errorf("without a fault no test of %s ran and passed", name)
 	}
 	shuffle(faults, o.seed)

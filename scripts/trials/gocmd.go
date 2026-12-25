@@ -64,11 +64,8 @@ func (g *goCommand) files(packages []string) ([]string, error) {
 func (g *goCommand) build() (outcome, string, error) {
 	stderr, err := g.run(io.Discard, "build", "./...")
 	var exit *exec.ExitError
-	if err != nil && killed.Match(stderr) {
-		return passed, "", fmt.Errorf("go build: %w: %s", err, tail(stderr))
-	}
 	// Any other failure than an error in the source says nothing about the fault.
-	if errors.As(err, &exit) && exit.ExitCode() == 1 && inSource.Match(stderr) {
+	if errors.As(err, &exit) && exit.ExitCode() == 1 && onlyInSource(string(stderr)) {
 		return notBuilt, tail(stderr), nil
 	}
 	if err != nil {
@@ -81,24 +78,35 @@ func (g *goCommand) build() (outcome, string, error) {
 // test: a panic, also that of the time limit, or an error of the Go runtime.
 var crashed = regexp.MustCompile(`(?m)^(panic: |fatal error: |SIG[A-Z]+: )`)
 
-// killed matches the message of the go command about a compiler or linker
-// that the system ended. The fault did not cause that.
-var killed = regexp.MustCompile(`signal: killed|resource temporarily unavailable|cannot allocate memory|no space left on device|too many open files`)
+// inSource matches an error of the compiler at a place in a file. A message
+// about a compiler or linker that failed itself names no line.
+var inSource = regexp.MustCompile(`(?m)^[^:\n]+:\d+(:\d+)?: `)
 
-// inSource matches an error of the compiler at a place in a file.
-var inSource = regexp.MustCompile(`(?m)^.+\.go:\d+(:\d+)?: `)
+// onlyInSource says whether every package that go build names has an error in
+// its source. The part of each package begins with a line "# <package>".
+func onlyInSource(output string) bool {
+	parts := strings.Split("\n"+output, "\n# ")
+	if strings.TrimSpace(parts[0]) == "" {
+		parts = parts[1:]
+	}
+	return len(parts) > 0 && !slices.ContainsFunc(parts, func(part string) bool { return !inSource.MatchString(part) })
+}
 
 // events reads the output of go test -json while the tests run. Of the text it
 // keeps only the end: a fault can make a test print without end.
 type events struct {
-	line     []byte          // the start of an event that is not complete yet
-	output   []byte          // the end of what the tests and the compiler printed
-	crashed  map[string]bool // packages whose program ended itself
-	ran      map[string]bool // packages with a test that ran and passed
-	first    string          // the first test or package that failed
-	broken   string          // a package that does not compile
-	inSource bool            // the compiler named a place in the source
-	killed   bool            // the system ended the compiler or the linker
+	line     []byte            // the start of an event that is not complete yet
+	output   []byte            // the end of what the tests and the compiler printed
+	starts   map[string]string // the start of the line that a package prints now
+	crashed  map[string]bool   // packages whose program ended itself
+	ran      map[string]bool   // packages with a test that ran and passed
+	first    string            // the first test or package that failed
+	inSource map[string]bool   // packages with an error at a place in the source
+	broken   []string          // packages that could not be built
+}
+
+func newEvents() *events {
+	return &events{starts: make(map[string]string), crashed: make(map[string]bool), ran: make(map[string]bool), inSource: make(map[string]bool)}
 }
 
 func (e *events) Write(data []byte) (int, error) {
@@ -120,15 +128,20 @@ func (e *events) read(line []byte) {
 	}
 	switch event.Action {
 	case "build-fail":
-		e.broken = event.ImportPath
+		e.broken = append(e.broken, event.ImportPath)
 	case "build-output":
-		e.inSource = e.inSource || inSource.MatchString(event.Output)
-		e.killed = e.killed || killed.MatchString(event.Output)
+		if inSource.MatchString(event.Output) {
+			e.inSource[event.ImportPath] = true
+		}
 		e.output = keepEnd(e.output, event.Output)
 	case "output":
-		if crashed.MatchString(event.Output) {
+		// An event can hold a part of a line.
+		text := e.starts[event.Package] + event.Output
+		if crashed.MatchString(text) {
 			e.crashed[event.Package] = true
 		}
+		start := text[strings.LastIndexByte(text, '\n')+1:]
+		e.starts[event.Package] = start[:min(len(start), 40)]
 		e.output = keepEnd(e.output, event.Output)
 	case "pass":
 		if event.Test != "" {
@@ -148,7 +161,7 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 	// The go command does not know that some tests build the compiler, so a
 	// stored result would say nothing (-count=1). A fault can make a loop
 	// endless; no package needs ten minutes without one.
-	e := &events{crashed: make(map[string]bool), ran: make(map[string]bool)}
+	e := newEvents()
 	stderr, err := g.run(e, append([]string{"test", "-json", "-count=1", "-vet=off", "-failfast", "-timeout=10m"}, packages...)...)
 	if g.overlay == "" {
 		for name := range e.ran {
@@ -163,11 +176,11 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 		return passed, "", fmt.Errorf("go test: %w: %s", err, tail(stderr))
 	}
 	switch {
-	case e.broken != "" && (e.killed || !e.inSource):
+	case slices.ContainsFunc(e.broken, func(name string) bool { return !e.inSource[name] }):
 		return passed, "", fmt.Errorf("go test: %s", tail(e.output))
 	// A package can fail before another one turns out not to compile.
-	case e.broken != "":
-		return notBuilt, e.broken + "\n" + tail(e.output), nil
+	case len(e.broken) > 0:
+		return notBuilt, e.broken[0] + "\n" + tail(e.output), nil
 	case e.first == "":
 		return passed, "", fmt.Errorf("go test failed, but no test: %w: %s", err, tail(append(e.output, stderr...)))
 	case g.overlay == "":
@@ -176,18 +189,20 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 	return failed, e.first, nil
 }
 
-// untested names the first directory without a package in which a test passed
-// without a fault. Its tests could notice nothing.
-func (g *goCommand) untested(directories []string) string {
+// untested names the first directory of the module without a package in which
+// a test passed without a fault. Its tests could notice nothing.
+func (g *goCommand) untested(directories []string) (string, error) {
+	var module bytes.Buffer
+	if stderr, err := g.run(&module, "list", "-m"); err != nil {
+		return "", fmt.Errorf("go list: %w: %s", err, stderr)
+	}
 	for _, directory := range directories {
-		found := slices.ContainsFunc(g.ran, func(name string) bool {
-			return strings.Contains(name+"/", "/"+directory+"/")
-		})
-		if !found {
-			return directory
+		within := strings.TrimSpace(module.String()) + "/" + directory + "/"
+		if !slices.ContainsFunc(g.ran, func(name string) bool { return strings.HasPrefix(name+"/", within) }) {
+			return directory, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 // most is how many bytes of an output are shown.
@@ -209,8 +224,9 @@ func tail(output []byte) string {
 // marker is in the environment of every process that a command starts.
 const marker = "CHIDOLI_TRIALS_PID"
 
-// run writes the output of the command to stdout. It returns an *exec.ExitError if the command ended with a failure, and the
-// error of the context if the time is over.
+// run writes the output of the command to stdout. It returns an
+// *exec.ExitError if the command ended with a failure, and the error of the
+// context if the time is over.
 func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err error) {
 	cmd := exec.CommandContext(g.ctx, "go", args...)
 	cmd.Dir = g.root
