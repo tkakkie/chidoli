@@ -7,10 +7,8 @@ import (
 	"testing"
 )
 
-// Tests of rule 15.5 ("Resources (26)") for v0.0.6, using testdata/resources.c
+// Tests of rule 15.5 ("Resources (26)"), using testdata/resources.c
 // with --link. Every expected stdout is worked out from the specification.
-
-const resourceVersion = "v0.0.6"
 
 const resHeader = `resource Token
 
@@ -1513,9 +1511,6 @@ fn main() {
 }
 
 func TestResources(t *testing.T) {
-	if !slices.Contains(suiteVersions, resourceVersion) {
-		t.Skipf("%s is not in suiteVersions", resourceVersion)
-	}
 	const (
 		cmdDir   = "../compiler/cmd/chidoli"
 		listFile = "../compiler/conformance.txt"
