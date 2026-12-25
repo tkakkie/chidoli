@@ -96,7 +96,8 @@ jobs:
             conformance)
               # If the tests get other names, "tests" runs them again and
               # this part fails instead of passing with nothing to run.
-              names=$(go test -list "$CONFORMANCE" ./tests | grep '^Test')
+              listed=$(go test -list "$CONFORMANCE" ./tests)
+              names=$(grep '^Test' <<< "$listed")
               [ "$(wc -l <<< "$names")" -eq 2 ] || { echo "Not two tests: $names"; exit 1; }
               go test -run "$CONFORMANCE" ./tests
               ;;
