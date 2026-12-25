@@ -123,6 +123,7 @@ func TestBoundariesV007ChecksList(t *testing.T) {
 			// Rules 28.3, 28.4, 30.2, 12.10: load4, load8, store4 and store8 always keep
 			// their bounds check at the built-in name, even with constant 0 or loop variable i
 			// in 0..1 on [8]f32; lane indexing w4[0] and w8[i] have their checks omitted.
+			// w4[clock_ns()] has the range of i64 (30.1), so its check stays.
 			name: "rule_28_4/loads_stores_always_in_checks_list",
 			src: "fn main() {\n" +
 				"    var a: [8]f32 = zeroed()\n" +
