@@ -1,0 +1,258 @@
+package main
+
+import (
+	"bytes"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Rule 11.8. Which functions the first compilation always inlines.
+func TestInlinedFunctions(t *testing.T) {
+	const columns = `struct P {
+    x: i64
+}
+
+fn leaf(x: i64) -> i64 {
+    return x + 1
+}
+
+`
+	for _, tc := range []struct{ name, source, want string }{
+		{"one-call", "fn leaf() {}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
+		{"no-call", "fn leaf() {}\n\nfn main() {}\n", ""},
+		{"two-calls", "fn leaf() {}\n\nfn main() {\n    leaf()\n    leaf()\n}\n", ""},
+		{"two-callers", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {\n    leaf()\n    other()\n}\n", ""},
+		{"called-by-unused", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {}\n", "chdu_leaf"},
+		{"defined-after-call", "fn main() {\n    leaf()\n}\n\nfn leaf() {}\n", "chdu_leaf"},
+		{"chain", "fn leaf() {}\n\nfn mid() {\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf"},
+		{"recursion", "fn f(n: i64) {\n    f(n)\n}\n\nfn main() {}\n", ""},
+		{"main-only", "fn main() {}\n", ""},
+		{"argument", "fn leaf(x: i64) -> i64 {\n    return x\n}\n\nfn f(x: i64) {\n    print(x)\n}\n\nfn main() {\n    f(leaf(1))\n}\n", "chdu_f chdu_leaf"},
+		{"name-in-text", "fn leaf() {}\n\nfn main() {\n    print(\"chdu_leaf(\")\n    leaf()\n}\n", "chdu_leaf"},
+		{"external", "extern \"external\" fn ext()\n\nfn leaf() {\n    ext()\n}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
+		{"defer-at-one-exit", "fn leaf() {}\n\nfn main() {\n    defer leaf()\n    print(1)\n}\n", "chdu_leaf"},
+		{"loop-once", columns + "fn main() {\n    var s = 0\n    for i in 0..3 {\n        s = leaf(s)\n    }\n    print(s)\n}\n", "chdu_leaf"},
+		{"loop-twice", columns + "fn f(ps: mut soa []P, n: i64) {\n    for i in 0..n {\n        ps[i].x = leaf(i)\n    }\n}\n\nfn main() {}\n", ""},
+		{"generic-uses", "fn one[T](x: T) {}\n\nfn two[T](x: T) {}\n\nfn main() {\n    one(true)\n    one(1)\n    two(1)\n    two(2)\n}\n", "chdg_1_chdu_one chdg_2_chdu_one"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, frames := translateStackSource(t, tc.source)
+			if got := strings.Join(slices.Sorted(maps.Keys(frames.Inline)), " "); got != tc.want {
+				t.Errorf("inlines %q, want %q", got, tc.want)
+			}
+			if strings.Contains(code, "always_inline)) inline void chdu_") {
+				t.Error("the translation has a mark for inlining")
+			}
+		})
+	}
+}
+
+// inlineCC runs the real compiler and keeps the C of each compilation. After a
+// marked compilation it does what INLINE says.
+const inlineCC = `#!/bin/sh
+set -eu
+if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
+source=
+for arg do
+    case "$arg" in */program.c) source=$arg ;; esac
+done
+if [ -z "$source" ]; then exec "$REAL_CC" "$@"; fi
+name=${TMPDIR##*/}
+case "$TMPDIR" in */retry/retry) name=retry2 ;; esac
+case "$name" in inline|retry|retry2) ;; *) name=plain ;; esac
+echo "$name" >> "$KEEP/calls"
+cp "$source" "$KEEP/$name.c"
+if [ "$name" != inline ]; then exec "$REAL_CC" "$@"; fi
+case "$INLINE" in
+    error) echo "inline diagnostic" >&2; exit 1 ;;
+    crash) kill -KILL $$ ;;
+    signal) kill -TERM "$PPID"; while :; do :; done ;;
+    warning) echo "inline warning" >&2 ;;
+esac
+"$REAL_CC" "$@"
+while [ "$1" != -o ]; do shift; done
+report="${2%.o}.su"
+if [ ! -e "$report" ]; then report="$2-program.su"; fi
+case "$INLINE" in
+    large) printf 'p.chi:1:chdu_mid\t99999999\tstatic\n' >> "$report" ;;
+    unbounded) printf 'p.chi:1:chdu_leaf.cold\t16\tdynamic\n' >> "$report" ;;
+    unknown) printf 'p.chi:1:chd_fake\t16\tstatic\n' >> "$report" ;;
+    external) printf 'p.chi:1:chdu_twice\t99999999\tstatic\n' >> "$report" ;;
+    missing) grep -v 'chdu_leaf' "$report" > "$KEEP/report"; cp "$KEEP/report" "$report" ;;
+esac
+`
+
+const inlineSource = `extern "twice" fn twice(x: i32) -> i32
+
+fn leaf(x: i32) -> i32 {
+    return twice(x) + 1
+}
+
+fn mid(x: i32) -> i32 {
+    var s = x
+    for i in 0..4 {
+        s = leaf(s)
+    }
+    return s
+}
+
+fn main() {
+    print(mid(3))
+}
+`
+
+// buildInline builds inlineSource, with its external function in C if link is set
+// and otherwise with one in Chidoli.
+func buildInline(t *testing.T, inline string, link bool, flags ...string) (code int, stderr, calls string) {
+	t.Helper()
+	t.Setenv("REAL_CC", compilerName())
+	t.Chdir(t.TempDir())
+	keep := t.TempDir()
+	t.Setenv("KEEP", keep)
+	t.Setenv("INLINE", inline)
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("CC", testFile(t, "./cc", inlineCC, 0700))
+	source := inlineSource
+	args := append([]string{"build", "p.chi", "-o", "out", "--emit-c", "out.c"}, flags...)
+	if link {
+		args = append(args, "--link", "twice.c")
+	} else {
+		source = strings.Replace(source, "twice(x) + 1", "x * 2 + 1", 1)
+		source = source[strings.Index(source, "fn leaf"):]
+	}
+	testFile(t, "p.chi", source, 0600)
+	testFile(t, "ld", "linker", 0600)
+	testFile(t, "twice.c", "#include <stdint.h>\nint32_t twice(int32_t x);\nint32_t twice(int32_t x) { return 2 * x; }\n", 0600)
+	var output bytes.Buffer
+	code = run(args, &output)
+	data, err := os.ReadFile(filepath.Join(keep, "calls"))
+	if err != nil {
+		t.Fatalf("no compilation: %v; exit %d, %s", err, code, &output)
+	}
+	entries, err := os.ReadDir(os.Getenv("TMPDIR"))
+	if err != nil || len(entries) != 0 {
+		t.Errorf("temporary files after the build: %v, %v", entries, err)
+	}
+	return code, output.String(), strings.Join(strings.Fields(string(data)), " ")
+}
+
+var inlineMark = regexp.MustCompile(`(?m)^static __attribute__\(\(used\)\) __attribute__\(\(always_inline\)\) inline \w+ (\w+)\(.*\) \{$`)
+
+// Rule 11.8. A good marked compilation is the only one and its result is used.
+// After any failure of it the build is that of the C without the marks, and
+// nothing of the failure is reported.
+func TestInlinedBuilds(t *testing.T) {
+	for _, tc := range []struct{ inline, stderr, calls string }{
+		{"good", "", "inline"},
+		{"warning", "inline warning\n", "inline"},
+		{"error", "", "inline plain"},
+		{"crash", "", "inline plain"},
+		{"large", "", "inline plain"},
+		{"unbounded", "", "inline plain"},
+		{"unknown", "", "inline plain"},
+		{"external", "", "inline plain"},
+		{"missing", "", "inline plain"},
+	} {
+		for _, mode := range []struct {
+			name  string
+			link  bool
+			flags []string
+		}{{"link", true, nil}, {"alone", false, nil}, {"sanitize", false, []string{"--sanitize"}}} {
+			if tc.inline == "external" && !mode.link {
+				continue
+			}
+			t.Run(tc.inline+"/"+mode.name, func(t *testing.T) {
+				code, stderr, calls := buildInline(t, tc.inline, mode.link, mode.flags...)
+				if code != 0 || stderr != tc.stderr || calls != tc.calls {
+					t.Fatalf("exit %d, stderr %q, compilations %q, want 0, %q, %q", code, stderr, calls, tc.stderr, tc.calls)
+				}
+				if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != "63\n" {
+					t.Errorf("run: %v, %q, want 63", err, out)
+				}
+				marked, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.c"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var names []string
+				for _, m := range inlineMark.FindAllStringSubmatch(string(marked), -1) {
+					names = append(names, m[1])
+				}
+				if !slices.Equal(names, []string{"chdu_leaf"}) {
+					t.Errorf("marked %q, want only chdu_leaf", names)
+				}
+				unmarked := strings.Replace(string(marked), "__attribute__((used)) __attribute__((always_inline)) inline ", "__attribute__((used)) ", 1)
+				requireFileContents(t, "out.c", unmarked)
+				if tc.calls != "inline" {
+					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), "plain.c"), unmarked)
+				}
+			})
+		}
+	}
+}
+
+// Rule 11.8. A signal during the marked compilation ends the build.
+func TestInlinedBuildSignal(t *testing.T) {
+	if code, stderr, calls := buildInline(t, "signal", false); code != 143 || calls != "inline" {
+		t.Errorf("exit %d, stderr %q, compilations %q, want 143 after one", code, stderr, calls)
+	}
+	checkAbsent(t, "out")
+}
+
+// Rules 11.8 and 12.9. A failure of the C compiler that the next build may not
+// have leaves no stored result; frames that do not fit are the same every time.
+func TestInlinedBuildStoredResult(t *testing.T) {
+	for _, tc := range []struct {
+		inline  string
+		entries int
+	}{{"good", 1}, {"large", 1}, {"missing", 1}, {"warning", 0}, {"error", 0}, {"crash", 0}} {
+		t.Run(tc.inline, func(t *testing.T) {
+			cc := compilerName()
+			cache := setupResults(t)
+			t.Setenv("CC", cc)
+			if code, stderr, _ := buildInline(t, tc.inline, false); code != 0 {
+				t.Fatalf("exit %d, %s", code, stderr)
+			}
+			resultEntries(t, cache, tc.entries)
+		})
+	}
+}
+
+// Rules 11.4 and 11.8. An inlined function's array is in the frame of a
+// function that calls itself until the budget ends, and the budget ends first.
+func TestInlinedStackStop(t *testing.T) {
+	const array = `    var a: [500]i32 = zeroed()
+    for i in 0..500 {
+        a[i] = x + i32(i % 7)
+    }
+`
+	source := "fn leaf(x: i32) -> i32 {\n" + array + `    return a[i64(x % 500)]
+}
+
+fn deep(x: i32) -> i32 {
+` + array + `    return leaf(x) + a[3] - deep((x + 1) % 1000)
+}
+
+fn main() {
+    print(deep(1))
+}
+`
+	for _, flags := range [][]string{{"--no-cache"}, {"--sanitize", "--no-cache"}} {
+		t.Run(flags[0], func(t *testing.T) {
+			if _, frames := translateStackSource(t, source); !frames.Inline["chdu_leaf"] || len(frames.Inline) != 1 {
+				t.Fatalf("inlines %v, want chdu_leaf", frames.Inline)
+			}
+			t.Setenv("REAL_CC", compilerName())
+			t.Setenv("CC", testFile(t, filepath.Join(t.TempDir(), "cc"), `#!/bin/sh
+case "$*" in *program.c*) case "$TMPDIR" in */inline) ;; *) echo "unexpected compilation" >&2; exit 1 ;; esac ;; esac
+exec "$REAL_CC" "$@"
+`, 0700))
+			runProgram(t, source, "", "R0401", flags...)
+		})
+	}
+}
