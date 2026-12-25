@@ -330,14 +330,18 @@ func TestCLIUsageAndExitCodes(t *testing.T) {
 	for _, tc := range usageCases {
 		t.Run("usage_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			var stdout bytes.Buffer
+			var stdout, stderr bytes.Buffer
 			cmd := exec.Command(bin, tc.args...)
 			cmd.Dir = dir
-			cmd.Stdout = &stdout
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
 			err := cmd.Run()
 			var ee *exec.ExitError
 			if err == nil || !errorAsExit(err, &ee) || ee.ExitCode() != 2 {
 				t.Fatalf("args %v: got err=%v, want exit code 2", tc.args, err)
+			}
+			// A crash of the Go run time also exits with 2.
+			if !strings.HasPrefix(stderr.String(), "usage error") {
+				t.Fatalf("args %v: got stderr=%q, want a usage error", tc.args, stderr.String())
 			}
 			if stdout.Len() != 0 {
 				t.Fatalf("args %v: got stdout=%q, want empty", tc.args, stdout.String())

@@ -96,10 +96,11 @@ says (`external_test.go`):
   cut off before the first one and must stop with R0601 at the same call of that
   function (its name in C compared after escapes, 4.8), where they also stop when that
   line is replaced by one that fits no call, so not at a later call; and the
-  interpreter without `--replay` must exit with code 2 after the same output.
+  interpreter without `--replay` must exit with code 2 after the same output, with one
+  line of standard error that has the C name of the function.
   Otherwise the interpreter also runs the test as every other.
-- `TestInterpConformance` has no record, so it accepts exit code 2 with a message and the
-  start of the expected output. Whether the interpreter was right to end there is checked
+- `TestInterpConformance` has no record, so it accepts exit code 2 with such a line and
+  the start of the expected output. Whether the interpreter was right to end there is checked
   by `TestCompilerConformance`.
 
 Such a test uses only functions of the C library that macOS and Linux both have with
