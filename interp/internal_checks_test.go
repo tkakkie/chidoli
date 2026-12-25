@@ -217,14 +217,14 @@ func TestMakeBorrowRejectsByteTypeMismatch(t *testing.T) {
 
 	t.Run("program_scalar_as_mut_array", func(t *testing.T) {
 		t.Parallel()
-		src := `fn put(a: mut [2]i64) {
+		src := `fn write_val(a: mut [2]i64) {
     a[1] = 99
 }
 
 fn main() {
     var x: i64 = 1
     var y: i64 = 2
-    put(mut x)
+    write_val(mut x)
     print(y)
 }
 `
@@ -467,27 +467,27 @@ func TestMakeBorrowRejectsRefTypeMismatch(t *testing.T) {
 	}{
 		{
 			name: "program_array_i64_as_mut_slice_u8",
-			src: `fn put(a: mut []u8) {
+			src: `fn write_val(a: mut []u8) {
     a[1] = 99
 }
 
 fn main() {
     var x: [2]i64 = [1, 2]
-    put(mut x)
+    write_val(mut x)
     print(x[0])
 }
 `,
 		},
 		{
 			name: "program_slice_i64_as_mut_slice_u8",
-			src: `fn put(a: mut []u8) {
+			src: `fn write_val(a: mut []u8) {
     a[1] = 99
 }
 
 fn main() {
     arena a(64) {
         var x: []i64 = alloc_zeroed(mut a, 2)
-        put(mut x)
+        write_val(mut x)
         print(x[0])
     }
 }
@@ -495,14 +495,14 @@ fn main() {
 		},
 		{
 			name: "program_slice_i8_as_mut_slice_u8",
-			src: `fn put(a: mut []u8) {
+			src: `fn write_val(a: mut []u8) {
     a[1] = 99
 }
 
 fn main() {
     arena a(64) {
         var x: []i8 = alloc_zeroed(mut a, 2)
-        put(mut x)
+        write_val(mut x)
         print(x[0])
     }
 }
@@ -510,20 +510,20 @@ fn main() {
 		},
 		{
 			name: "program_array_i8_as_mut_slice_u8",
-			src: `fn put(a: mut []u8) {
+			src: `fn write_val(a: mut []u8) {
     a[1] = 99
 }
 
 fn main() {
     var x: [2]i8 = [1, 2]
-    put(mut x)
+    write_val(mut x)
     print(x[0])
 }
 `,
 		},
 		{
 			name: "program_list_i64_as_mut_list_u8",
-			src: `fn put(a: mut List[u8]) {
+			src: `fn write_val(a: mut List[u8]) {
     append(mut a, 99)
 }
 
@@ -531,7 +531,7 @@ fn main() {
     arena a(64) {
         var x: List[i64] = alloc_list(mut a, 4)
         append(mut x, 1)
-        put(mut x)
+        write_val(mut x)
         print(x[0])
     }
 }
@@ -547,7 +547,7 @@ struct Big {
     p: Pool[i64]
 }
 
-fn put(s: mut Big) {
+fn write_val(s: mut Big) {
     let h = insert(mut s.p, 99)
     print(s.p.rows.len)
 }
@@ -555,7 +555,7 @@ fn put(s: mut Big) {
 fn main() {
     arena a(256) {
         var s: Small = Small{p: alloc_pool(mut a, 4)}
-        put(mut s)
+        write_val(mut s)
     }
 }
 `,

@@ -486,13 +486,13 @@ func TestLeavingWatch(t *testing.T) {
 	cases := []struct{ name, src, want, out string }{
 		{
 			name: "borrows_of_the_registered_call",
-			src: `fn put(a: mut i64, b: i64) {
+			src: `fn write_val(a: mut i64, b: i64) {
     a = b
 }
 
 fn main() {
     var n: i64 = 1
-    defer put(mut n, n)
+    defer write_val(mut n, n)
     print(n)
 }
 `,

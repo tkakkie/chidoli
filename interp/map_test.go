@@ -240,6 +240,67 @@ fn main() {
 	}
 }
 
+func TestMapHandleClearAndRemove(t *testing.T) {
+	t.Parallel()
+
+	// 25.1, 25.3: handle keys have their own lookup index; clear and remove
+	// must drop handle entries so subsequent get and put do not see stale rows.
+	src := `fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        let h = insert(mut p, 1)
+        let g = insert(mut p, 2)
+        let f = insert(mut p, 3)
+
+        var m: Map[Handle[i64], i64] = alloc_map(mut a, 4)
+        let r1 = put(mut m, h, 10)
+        clear(mut m)
+        show(get(m, h))
+        let r2 = put(mut m, g, 20)
+        let r3 = put(mut m, h, 30)
+        print(m.keys.len)
+        print(m.values[0])
+        print(m.values[1])
+        show(get(m, g))
+        show(get(m, h))
+
+        let r4 = put(mut m, f, 40)
+        show(remove(mut m, g))
+        show(get(m, g))
+        print(m.keys.len)
+        print(m.values[0])
+        show(get(m, f))
+        show(get(m, h))
+        show(put(mut m, g, 50))
+        print(m.keys.len)
+        print(m.values[0])
+        print(m.values[2])
+        show(get(m, f))
+        show(get(m, g))
+    }
+}
+`
+	writes, stop := runProgramCollectWrites(t, src)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := "-1\n2\n20\n30\n20\n30\n20\n-1\n2\n40\n40\n30\n-1\n3\n40\n50\n40\n50\n"
+	if got := string(bytes.Join(writes, nil)); got != want {
+		t.Fatalf("got stdout=%q, want %q", got, want)
+	}
+}
+
 func TestMapBorrowWatcherAndReadOnlyKeys(t *testing.T) {
 	t.Parallel()
 
