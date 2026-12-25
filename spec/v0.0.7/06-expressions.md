@@ -295,7 +295,7 @@ place and cannot be assigned (3.7). `a` is evaluated as usual (calls run,
 index expressions are evaluated and checked), but no stored value of `a` is
 read (of a slice, list or string only its length), also when `a` is itself a field or element: `a.len`, `grid[0].len` and
 `b.items.len` do not need the place to be initialized (8.1) and are not a
-use of it as a value (9.3). Any field access on a type other than these, structs, pools (20.1) and maps (25.2), any field
+use of it as a value (9.3). Any field access on a type other than these, structs, columns (21.10), pools (20.1) and maps (25.2), any field
 other than `len` on an array, slice, list or string, and `.len` on a struct without a field `len`
 are error **E4005**.
 
@@ -454,8 +454,8 @@ type `[]T`.
 - For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
   the number of its elements, and 5.6 applies to that type at its `[`.
 
-The parameter is then a slice of its elements, and its length is the array's or
-the list's, or the number of rows of the pool or map, when the argument is evaluated.
+The parameter is then a slice of its elements, and its length is that of the
+array, list, column or rows when the argument is evaluated.
 
 Accepted, prints `6`, `9` and `0`:
 
