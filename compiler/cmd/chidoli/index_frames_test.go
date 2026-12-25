@@ -425,7 +425,7 @@ func checkReadSlots(t *testing.T, depth int) {
 }
 
 // Rule 11.8. Repeated calls must fit even in the unoptimized retry.
-func TestRepeatedIndexCallFrames(t *testing.T) {
+func TestRepeatedCallFrames(t *testing.T) {
 	for _, tc := range []struct {
 		name, array, stmt string
 		count             int
