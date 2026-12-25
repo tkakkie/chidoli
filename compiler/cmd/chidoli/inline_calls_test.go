@@ -89,6 +89,10 @@ case "$TMPDIR" in
     *) name=plain ;;
 esac
 echo "$name" >> "$KEEP/calls"
+if [ "$name" = plain ] && [ -e "$TMPDIR/inline" ]; then
+    echo "the marked compilation still takes space" >&2
+    exit 1
+fi
 echo "$flags" > "$KEEP/$name.flags"
 cp "$source" "$KEEP/$name.c"
 case "$INLINE/$name" in
@@ -102,9 +106,10 @@ case "$fault" in
     crash) kill -KILL $$ ;;
     signal) kill -TERM "$PPID"; while :; do :; done ;;
     warning) echo "inline warning" >&2 ;;
+    printed) echo "inline warning" ;;
 esac
 "$REAL_CC" "$@"
-if [ "$fault" = warning ]; then echo rejected > "$output"; exit 0; fi
+case "$fault" in warning|printed) echo rejected > "$output"; exit 0 ;; esac
 report="${output%.o}.su"
 if [ ! -e "$report" ]; then report="$output-program.su"; fi
 case "$fault" in
@@ -114,6 +119,7 @@ case "$fault" in
     external) printf 'p.chi:1:chdu_twice\t99999999\tstatic\n' >> "$report" ;;
     missing) grep -v 'chdu_leaf' "$report" > "$KEEP/report"; cp "$KEEP/report" "$report" ;;
     unreadable) rm "$report"; mkdir "$report" ;;
+    lost) rm "$report" ;;
     *) exit 0 ;;
 esac
 # A rejected result must not be used.
@@ -183,6 +189,7 @@ func TestInlinedBuilds(t *testing.T) {
 	for _, tc := range []struct{ inline, calls string }{
 		{"good", "inline"},
 		{"warning", "inline plain"},
+		{"printed", "inline plain"},
 		{"error", "inline plain"},
 		{"crash", "inline plain"},
 		{"large", "inline plain"},
@@ -191,6 +198,7 @@ func TestInlinedBuilds(t *testing.T) {
 		{"external", "inline plain"},
 		{"missing", "inline plain"},
 		{"unreadable", "inline plain"},
+		{"lost", "inline plain"},
 		{"third", "inline plain retry retry2"},
 	} {
 		for _, mode := range []struct {
@@ -239,20 +247,34 @@ func TestInlinedBuilds(t *testing.T) {
 
 // Rule 11.8. A marked compilation that cannot even be prepared is one that failed.
 func TestInlinedBuildUnprepared(t *testing.T) {
-	setupResults(t)
-	source := filepath.Join(t.TempDir(), "program.c")
-	testFile(t, source, "", 0600)
-	testFile(t, filepath.Join(filepath.Dir(source), "inline"), "in the way", 0600)
-	frames := cgen.StackFrames{Inline: map[string]bool{"chdu_leaf": true}}
-	written := &compilerDiagnostics{Writer: io.Discard}
-	exe := filepath.Join(filepath.Dir(source), "program")
-	t.Setenv("CC", testFile(t, "./cc", "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\n: > \"$2.su\"\necho plain > \"$2\"\n", 0700))
-	if code, err, stackErr := interrupts(nil).compileCheckedC("./cc", source, exe, nil, nil, written, frames, nil); code != 0 || err != nil || stackErr != nil {
-		t.Fatalf("build: %d, %v, %v", code, err, stackErr)
-	}
-	requireFileContents(t, exe, "plain\n")
-	if !written.written {
-		t.Error("the result can be stored")
+	for name, prepare := range map[string]func(source string){
+		"directory": func(source string) {
+			testFile(t, source, "", 0600)
+			testFile(t, filepath.Join(filepath.Dir(source), "inline"), "in the way", 0600)
+		},
+		// The C of the translation cannot be read; the C compiler here does not.
+		"file": func(source string) {
+			if err := os.Mkdir(source, 0700); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setupResults(t)
+			source := filepath.Join(t.TempDir(), "program.c")
+			prepare(source)
+			frames := cgen.StackFrames{Inline: map[string]bool{"chdu_leaf": true}}
+			written := &compilerDiagnostics{Writer: io.Discard}
+			exe := filepath.Join(filepath.Dir(source), "program")
+			t.Setenv("CC", testFile(t, "./cc", "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\n: > \"$2.su\"\necho plain > \"$2\"\n", 0700))
+			if code, err, stackErr := interrupts(nil).compileCheckedC("./cc", source, exe, nil, nil, written, frames, nil); code != 0 || err != nil || stackErr != nil {
+				t.Fatalf("build: %d, %v, %v", code, err, stackErr)
+			}
+			requireFileContents(t, exe, "plain\n")
+			if !written.written {
+				t.Error("the result can be stored")
+			}
+		})
 	}
 }
 
@@ -279,7 +301,7 @@ func TestInlinedBuildStoredResult(t *testing.T) {
 	for _, tc := range []struct {
 		inline  string
 		entries int
-	}{{"good", 1}, {"large", 1}, {"missing", 1}, {"warning", 0}, {"error", 0}, {"crash", 0}, {"unreadable", 0}} {
+	}{{"good", 1}, {"large", 1}, {"missing", 0}, {"warning", 0}, {"printed", 0}, {"error", 0}, {"crash", 0}, {"unreadable", 0}, {"lost", 0}} {
 		t.Run(tc.inline, func(t *testing.T) {
 			cc := compilerName()
 			cache := setupResults(t)

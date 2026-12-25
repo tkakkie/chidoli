@@ -46,6 +46,8 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		failures, stackErr = checkStackReports(frames, source, reportBase+".su", reportBase+"-"+stem+".su")
 		return object, failures, 0, nil, stackErr
 	}
+	// The last step with --link is not part of the compilation whose diagnostics
+	// 11.8 speaks of: it is the same with and without the marks.
 	finish := func(object, image string) (int, error, error) {
 		if object != "" {
 			interrupted, err := signals.linkC(cc, object, exe, stderr, linkFlags, inputs)
@@ -79,7 +81,8 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		}
 		// Make room: the space for temporary files may be what was missing.
 		_ = os.RemoveAll(inlineDir)
-		if err != nil || stackErr != nil || output.Len() != 0 {
+		missing := slices.ContainsFunc(failures, func(f stackFrameFailure) bool { return f.missing })
+		if err != nil || stackErr != nil || output.Len() != 0 || missing {
 			// The next build may not have this failure, so this one stores
 			// no result (12.9), as after a diagnostic.
 			if diagnostics, ok := stderr.(*compilerDiagnostics); ok {
@@ -212,8 +215,9 @@ func rewriteC(source, target, preamble string, rewrite func(line string) string)
 }
 
 type stackFrameFailure struct {
-	name string
-	err  error
+	name    string
+	err     error
+	missing bool
 }
 
 type stackUsage struct {
@@ -232,11 +236,12 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	var failures []stackFrameFailure
 	add := func(name string, exact bool) {
 		u := usage[name]
-		if exact && !u.exact || !u.seen {
+		missing := exact && !u.exact || !u.seen
+		if missing {
 			u.err = fmt.Errorf("missing C stack usage report for %s", name)
 		}
 		if u.err != nil {
-			failures = append(failures, stackFrameFailure{name, u.err})
+			failures = append(failures, stackFrameFailure{name, u.err, missing})
 		}
 	}
 	for name, cost := range frames.Costs {
