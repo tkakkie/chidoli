@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -420,5 +421,63 @@ func checkReadSlots(t *testing.T, depth int) {
 	}
 	if !strings.Contains(string(raw), fmt.Sprintf("const void *volatile chd_ref[%d];", depth)) {
 		t.Fatalf("expected %d shared read slots", depth)
+	}
+}
+
+// Rule 11.8. Repeated index calls must fit even in the unoptimized retry.
+func TestRepeatedIndexCallFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name, array, stmt string
+	}{
+		{"copy", "[2]D", "w[ix(k)].t[ix(j)] = w[ix(j)].t[ix(k)]"},
+		{"column-write", "soa [2]D", "w[ix(k)].t[ix(j)] = value()"},
+		{"mixed-write", "[2]D", "w[ix(k)].t[j] = value()"},
+		{"single-write", "[2]D", "w[first()].b = first()"},
+		{"compound", "[2]D", "w[ix(k)].t[ix(j)].a += w[ix(j)].t[ix(k)].a"},
+		{"three-indices", "[2][2]D", "w[ix(k)].t[ix(j)][ix(k)] = w[ix(j)].t[ix(k)][ix(j)]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			source := fmt.Sprintf(`struct D {
+    a: u8
+}
+
+struct W {
+    f: f32
+    t: %s
+    b: u8
+}
+
+fn ix(x: u8) -> u8 {
+    return x
+}
+
+fn value() -> D {
+    return D{a: 1}
+}
+
+fn first() -> u8 {
+    return 0
+}
+
+fn work(w: mut []W, k: u8, j: u8) {
+%s}
+
+fn main() {}
+`, tc.array, strings.Repeat("    "+tc.stmt+"\n", 1600))
+			code, frames := translateStackSource(t, source)
+			if runtime.GOOS != "darwin" {
+				checkWorkStackFrame(t, code, frames, true, compilerName(), cCompilerFlags(false, unknownCompiler, runtime.GOARCH))
+				return
+			}
+			for _, target := range []struct{ arch, triple string }{
+				{"arm64", "arm64-apple-macos14"}, {"amd64", "x86_64-apple-macos14"},
+			} {
+				t.Run(target.arch, func(t *testing.T) {
+					flags := cCompilerFlags(false, clangCompiler, target.arch)
+					flags = append(flags, "-target", target.triple)
+					checkWorkStackFrame(t, code, frames, true, "clang", flags)
+				})
+			}
+		})
 	}
 }
