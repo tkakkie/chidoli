@@ -2205,6 +2205,94 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		seen, total, 100*float64(seen)/float64(total), unseen)
 }
 
+// TestRandomLanesStoresObserved deletes each call statement of store4 and
+// store8 from the default random programs, one at a time, and checks that both
+// widths affect the output and that no reached store in lanes_step is invisible.
+func TestRandomLanesStoresObserved(t *testing.T) {
+	t.Parallel()
+	parse := func(src string) *interp.Program {
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("lex: %v", err)
+		}
+		p, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		return p
+	}
+	run := func(p *interp.Program) string {
+		cp, err := interp.Check(p)
+		if err != nil {
+			return "rejected"
+		}
+		var out bytes.Buffer
+		stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
+			out.Write(b)
+			return nil
+		}})
+		if stop != nil {
+			if stop.IsInternal || stop.IsMemErr {
+				return "rejected"
+			}
+			out.WriteString("stop " + stop.Code)
+		}
+		return out.String()
+	}
+
+	type storeSite struct {
+		idx  int
+		fn   string
+		name string
+	}
+	total := map[string]int{"store4": 0, "store8": 0}
+	seen := map[string]int{"store4": 0, "store8": 0}
+	unseenLanes := 0
+	for i := 0; i < defaultRandomCount; i++ {
+		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
+		if !strings.Contains(src, "store4(") && !strings.Contains(src, "store8(") {
+			continue
+		}
+		whole := parse(src)
+		var sites []storeSite
+		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
+			if cs, ok := s.(*interp.CallStmt); ok && (cs.Call.Name == "store4" || cs.Call.Name == "store8") {
+				sites = append(sites, storeSite{idx: n, fn: fn, name: cs.Call.Name})
+			}
+			return false
+		})
+		if len(sites) == 0 {
+			continue
+		}
+		want := run(whole)
+		if want == "rejected" {
+			t.Fatalf("program %d is rejected", i)
+		}
+		for _, site := range sites {
+			p := parse(src)
+			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == site.idx })
+			got := run(p)
+			if got == "rejected" {
+				t.Fatalf("program %d without %s at stmt %d (%s) is rejected", i, site.name, site.idx, site.fn)
+			}
+			total[site.name]++
+			if got != want {
+				seen[site.name]++
+			} else if site.fn == "lanes_step" {
+				unseenLanes++
+				t.Errorf("program %d: deleting %s in lanes_step (stmt %d) did not change output", i, site.name, site.idx)
+			}
+		}
+	}
+	for _, w := range []string{"store4", "store8"} {
+		if seen[w] == 0 {
+			t.Fatalf("no %s deletion changed the output (total %d)", w, total[w])
+		}
+	}
+	t.Logf("store4: %d/%d observed, store8: %d/%d observed, unseen in lanes_step: %d",
+		seen["store4"], total["store4"], seen["store8"], total["store8"], unseenLanes)
+}
+
 func exprHasUserCall(e interp.Expr) bool {
 	if e == nil {
 		return false

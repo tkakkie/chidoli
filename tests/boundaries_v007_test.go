@@ -373,4 +373,12 @@ func TestBoundariesV007NoallocEmitC(t *testing.T) {
 	if string(c1) != string(c2) {
 		t.Fatalf("rule 29.5: C changed when @noalloc was replaced by empty lines:\n%s", diffOutput(string(c1), string(c2)))
 	}
+
+	want := testHeader{kind: expectRun, stdout: "12\n"}
+	for _, bin := range []string{"with_bin", "without_bin"} {
+		runRes := runner.execCmd(dir, filepath.Join(dir, bin))
+		if err := runner.checkRuntime(runRes, "a.chi", want); err != nil {
+			t.Fatalf("run %s: %v", bin, err)
+		}
+	}
 }

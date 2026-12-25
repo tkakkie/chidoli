@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -1761,4 +1762,63 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			t.Fatalf("--version called %d times for %s, want 1 (log: %q)", len(lines), cc, string(raw))
 		}
 	})
+}
+
+func TestRunnerOutputLate(t *testing.T) {
+	t.Parallel()
+	const ms = time.Millisecond
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// The first process ends after 100 ms.
+	for _, tc := range []struct {
+		name                   string
+		ioEnd, delay, deadline time.Duration
+		timedOut, waitExpired  bool
+	}{
+		{"in time, however late the runner looks", 300 * ms, 500 * ms, 1000 * ms, false, false},
+		{"at the end of the delay", 600 * ms, 500 * ms, 1000 * ms, false, false},
+		{"after the delay", 601 * ms, 500 * ms, 1000 * ms, false, true},
+		{"after the delay and the deadline", 1001 * ms, 500 * ms, 1000 * ms, false, true},
+		{"before the deadline", 249 * ms, 1000 * ms, 250 * ms, false, false},
+		{"at the deadline", 250 * ms, 1000 * ms, 250 * ms, true, false},
+		{"after the deadline and the delay", 2000 * ms, 1000 * ms, 250 * ms, true, false},
+	} {
+		// The pipes are closed and every limit has passed when the runner looks.
+		ctx, cancel := context.WithDeadline(context.Background(), start.Add(tc.deadline))
+		ioDone := make(chan struct{})
+		close(ioDone)
+		ioEnd := start.Add(tc.ioEnd)
+		// Which of the ended waits is seen first is random, so look repeatedly.
+		for range 20 {
+			timedOut, waitExpired := waitOutput(ctx, ioDone, &ioEnd, start.Add(100*ms), tc.delay)
+			if timedOut != tc.timedOut || waitExpired != tc.waitExpired {
+				t.Errorf("%s: timed out %t, delay ended %t; want %t, %t", tc.name, timedOut, waitExpired, tc.timedOut, tc.waitExpired)
+				break
+			}
+		}
+		cancel()
+	}
+
+	// The pipes are still open when a limit ends.
+	var ioEnd time.Time
+	open := make(chan struct{})
+	ctx, cancel := context.WithDeadline(context.Background(), start)
+	defer cancel()
+	if timedOut, waitExpired := waitOutput(ctx, open, &ioEnd, start, time.Hour); !timedOut || waitExpired {
+		t.Errorf("open at the deadline: timed out %t, delay ended %t; want true, false", timedOut, waitExpired)
+	}
+	if timedOut, waitExpired := waitOutput(context.Background(), open, &ioEnd, start, ms); timedOut || !waitExpired {
+		t.Errorf("open after the delay: timed out %t, delay ended %t; want false, true", timedOut, waitExpired)
+	}
+}
+
+func TestRunnerGoTraceback(t *testing.T) {
+	t.Setenv("GOTRACEBACK", "none")
+	var r testRunner
+	res := r.execCmd(t.TempDir(), "sh", "-c", `printf '%s' "$GOTRACEBACK"`)
+	if err := r.checkExecOK(res, 0, "check GOTRACEBACK", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res.stdout != "single" {
+		t.Fatalf("GOTRACEBACK = %q, want %q", res.stdout, "single")
+	}
 }

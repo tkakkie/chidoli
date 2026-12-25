@@ -326,7 +326,7 @@ func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName strin
 	if err := checkUsageStderr(res); err != nil {
 		return err
 	}
-	nameRe := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(cName) + `(?:[^A-Za-z0-9_]|$)`)
+	nameRe := regexp.MustCompile(`call of the external function [A-Za-z_][A-Za-z0-9_]* \(` + regexp.QuoteMeta(cName) + `\)(?:[:\n]|$)`)
 	if !nameRe.MatchString(res.stderr) {
 		return errors.New(formatFailure(fmt.Sprintf("stderr does not report the external call %q (12.5)", cName), res, nil))
 	}
@@ -1086,7 +1086,10 @@ func TestRecordHelpers(t *testing.T) {
 	hdr := testHeader{kind: expectRun, stdout: "0\n3\n"}
 	crash := "panic: runtime error: abs\n\ngoroutine 1 [running]:\nmain.main()\n"
 	good := "interp: a.chi:4:11: call of the external function absolute (abs): the interpreter calls no C function\n"
+	localMatch := "interp: a.chi:4:11: call of the external function abs (labs): the interpreter calls no C function\n"
 	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "abs"), "")
 	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: crash}, hdr, "abs"), "crash trace")
 	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "labs"), "does not report the external call")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, hdr, "abs"), "does not report the external call")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: localMatch}, hdr, "labs"), "")
 }
