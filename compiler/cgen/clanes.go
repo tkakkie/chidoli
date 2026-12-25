@@ -17,22 +17,53 @@ func (g *generator) laneResult(at lexer.Position, t check.Type, expr func(string
 
 func (g *generator) laneOperator(op lexer.Token, t check.Type, a, b string) string {
 	result := t
-	comparison := false
 	switch op.Kind {
 	case "==", "!=", "<", "<=", ">", ">=":
 		result = check.MaskType(t.Length())
-		comparison = true
 	}
-	return g.laneResult(op.Position, result, func(i string) string {
-		if b == "" {
-			return string(op.Kind) + lane(a, i)
+	return g.laneGroups(op.Position, result, t.Mask(), string(op.Kind), a, b, "")
+}
+
+var laneFloatNames = [...]string{"chd_fx", "chd_fy"}
+var laneBitNames = [...]string{"chd_ix", "chd_iy", "chd_im"}
+
+// 28.6. Only the scratch vectors have vector alignment. All operands are
+// materialized before the first load and each result is copied out before
+// another operator can run. A 21.9 pragma loop has no source of lanes
+// among plain elements (1), conversions (2), or outside reads (4).
+func (g *generator) laneGroups(at lexer.Position, t check.Type, bits bool, op, a, b, mask string) string {
+	result := g.storage(at, t, "")
+	names, used := laneFloatNames[:], &g.laneFloats
+	if bits {
+		names, used = laneBitNames[:], &g.laneBits
+	}
+	x, y := names[0], names[1]
+	dst, expr := x, op+x
+	*used = max(*used, 1)
+	if b != "" {
+		*used = max(*used, 2)
+		expr = x + " " + op + " " + y
+	}
+	m := laneBitNames[2]
+	if mask != "" {
+		g.laneBits = 3
+		expr = "(" + m + " & " + x + ") | (~" + m + " & " + y + ")"
+	} else if !bits && t.Mask() {
+		g.laneBits = max(g.laneBits, 1)
+		dst = laneBitNames[0]
+	}
+	for offset := int64(0); offset < t.Length(); offset += 4 {
+		g.emit(at, "__builtin_memcpy(&%s, &%s.e[%d], 16);", x, a, offset)
+		if b != "" {
+			g.emit(at, "__builtin_memcpy(&%s, &%s.e[%d], 16);", y, b, offset)
 		}
-		expr := lane(a, i) + " " + string(op.Kind) + " " + lane(b, i)
-		if comparison {
-			return "-(int32_t)(" + expr + ")"
+		if mask != "" {
+			g.emit(at, "__builtin_memcpy(&%s, &%s.e[%d], 16);", m, mask, offset)
 		}
-		return expr
-	})
+		g.emit(at, "%s = %s;", dst, expr)
+		g.emit(at, "__builtin_memcpy(&%s.e[%d], &%s, 16);", result, offset, dst)
+	}
+	return result
 }
 
 func (g *generator) laneTransfer(at lexer.Position, b builtin.Function, unsigned bool, t check.Type, args []string) string {

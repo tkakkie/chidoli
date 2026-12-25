@@ -171,18 +171,28 @@ void fill_pair(float *a, int64_t na, float *b, int64_t nb, int64_t i, int64_t j,
     for (int k = 0; k < 8; ++k) {
         uint32_t x = seed ? next_bits(&state) : special_a[k];
         uint32_t y = seed ? next_bits(&state) : special_b[k];
+        if (seed == 129 && k == 2) {
+            x = 0x7fc01234;
+            y = 0x7fc05678;
+        }
         memcpy(a + i + k, &x, sizeof x);
         memcpy(b + j + k, &y, sizeof y);
     }
 }
 
+bool identical(float a, float b) {
+    return memcmp(&a, &b, sizeof a) == 0;
+}
+
 bool same_bits(float a, float b) {
-    return (isnan(a) && isnan(b)) || memcmp(&a, &b, sizeof a) == 0;
+    return (isnan(a) && isnan(b)) || identical(a, b);
 }
 `, 0600)
 	const source = `extern "offset" fn offset(xs: ref []f32) -> i64
 
 extern "fill_pair" fn fill_pair(a: mut []f32, b: mut []f32, i: i64, j: i64, seed: i64)
+
+extern "identical" fn identical(a: f32, b: f32) -> bool
 
 extern "same_bits" fn same_bits(a: f32, b: f32) -> bool
 
@@ -193,7 +203,7 @@ fn main() {
     let i = offset(a)
     let j = offset(b)
     let d = offset(dst)
-    for seed in 0..129 {
+    for seed in 0..130 {
         fill_pair(mut a, mut b, i, j, seed)
         let x = load%[1]d(a, i)
         let y = load%[1]d(b, j)
@@ -210,7 +220,11 @@ fn main() {
         let le = x <= y
         let gt = x > y
         let ge = x >= y
+        let both = le & ge
+        let either = lt | gt
+        let inverse = ~lt
         let chosen = select(lt, x, y)
+        let other = select(inverse, x, y)
         store%[1]d(mut dst, d, fused)
         for k in 0..%[1]d {
             let p = a[i + k]
@@ -228,7 +242,11 @@ fn main() {
             assert(le[k] == (p <= q))
             assert(gt[k] == (p > q))
             assert(ge[k] == (p >= q))
-            assert(same_bits(chosen[k], select(p < q, p, q)))
+            assert(both[k] == (p <= q and p >= q))
+            assert(either[k] == (p < q or p > q))
+            assert(inverse[k] == (not (p < q)))
+            assert(identical(chosen[k], select(p < q, p, q)))
+            assert(identical(other[k], select(p < q, q, p)))
         }
         assert(dst[d - 1] == 0.0)
         assert(dst[d + %[1]d] == 0.0)
@@ -272,6 +290,26 @@ fn main() {
     print(count_of(~same))
 }
 `, "-inf\n0\n0\n0\n"},
+		{"calls and indexed update", `fn twice(v: f32x8) -> f32x8 {
+    return v + v
+}
+
+fn less(a: f32x8, b: f32x8) -> boolx8 {
+    return a < b
+}
+
+fn update(xs: mut []f32x8, i: i64, a: f32x8, b: f32x8) {
+    xs[i] += select(less(a, b), twice(a + b), twice(b - a)) + twice(a)
+}
+
+fn main() {
+    var xs: [2]f32x8 = [filled(1.0), filled(3.0)]
+    let a = xs[0]
+    let b = xs[1]
+    update(mut xs, 1, a, b)
+    print(xs[1][7])
+}
+`, "13\n"},
 		{"groups and mask", `fn main() {
     let xs: [5]f32 = [0.0, 1.0, 2.0, 3.0, 4.0]
     let i: u64 = 1
@@ -290,5 +328,49 @@ fn main() {
 		t.Run(tc.name, func(t *testing.T) {
 			runProgram(t, tc.source, tc.output, "", "--sanitize")
 		})
+	}
+}
+
+// 11.8 and 28.6. The local vectors are no part of the cost of 11.3, so the
+// unoptimized frame of each operator has to stay within its limit.
+func TestLaneStackFrames(t *testing.T) {
+	const count = 100
+	for _, width := range []int{4, 8} {
+		for _, stmt := range []string{"a += b", "a = -a", "a = a / b", "m = a < b", "m &= n", "m = ~m", "m = m | n",
+			"a = select(m, a, b)", "m = select(m, n, m)", "m = select(a < b, m, ~n)", "a = sqrt(a)", "a = filled(b[1])", "print(count_of(m))"} {
+			t.Run(fmt.Sprintf("%s %d", stmt, width), func(t *testing.T) {
+				t.Parallel()
+				source := fmt.Sprintf("fn work(a: mut f32x%[1]d, b: f32x%[1]d, m: mut boolx%[1]d, n: boolx%[1]d) {\n", width) +
+					strings.Repeat("    "+stmt+"\n", count) + "}\n\nfn main() {}\n"
+				tokens, d := lexer.Scan([]byte(source))
+				if d != nil {
+					t.Fatal(d.Format("lanes.chi"))
+				}
+				tree, d := parser.Parse(tokens)
+				if d != nil {
+					t.Fatal(d.Format("lanes.chi"))
+				}
+				var code bytes.Buffer
+				frames, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code)
+				if ds != nil || err != nil {
+					t.Fatalf("translate: %v, %v", ds, err)
+				}
+				dir := t.TempDir()
+				path := testFile(t, filepath.Join(dir, "lanes.c"), code.String(), 0600)
+				args := append(cCompilerFlags(false, unknownCompiler, runtime.GOARCH), "-O0", "-c", path, "-o", filepath.Join(dir, "lanes.o"))
+				if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
+					t.Fatalf("compile: %v: %s", err, out)
+				}
+				usage := make(map[string]stackUsage)
+				if err := checkStackReport(filepath.Join(dir, "lanes.su"), path, frames, usage); err != nil {
+					t.Fatal(err)
+				}
+				u := usage["chdu_work"]
+				t.Logf("frame including call allowance = %d, limit = %d", u.total, 4*frames.Costs["chdu_work"])
+				if !u.exact || u.err != nil {
+					t.Fatalf("stack report for work: %+v", u)
+				}
+			})
+		}
 	}
 }

@@ -724,9 +724,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		return g.maskReduce(at, t, g.body.Expression(n.Args[0].Value).Type.Length(), b.Operator, args[0])
 	case builtin.Select:
 		if g.body.Expression(n.Args[0].Value).Type.Mask() {
-			return g.laneResult(at, t, func(i string) string {
-				return lane(args[0], i) + " != 0 ? " + lane(args[1], i) + " : " + lane(args[2], i)
-			})
+			return g.laneGroups(at, t, true, "", args[1], args[2], args[0])
 		}
 		return g.storage(at, t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
 	case builtin.Copy:

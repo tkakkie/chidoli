@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -43,35 +44,41 @@ func TestLaneCLayouts(t *testing.T) {
 
 func TestLaneCOperations(t *testing.T) {
 	code := translateConstantData(t, `fn compute(a: f32x8, b: f32x8) -> f32x8 {
-    return a * b + a
+    return -(a * b + a - b) / b
 }
 
 fn blend(xs: ref []f32, i: u64, a: f32x8, b: f32x8) -> f32x8 {
     let x = load8(xs, i)
-    return select(x < a, a, b)
+    let m = (x < a) & (x <= b) | ~(a == b)
+    let n = (x > a) | (x >= b) & (a != b)
+    return select(m & n, a, b)
 }
 
 fn main() {}
 `)
-	// Check the actual lowering in function bodies. C evaluates one
-	// floating operation per lane in each pass and forms the data pointer
-	// only after the single span check.
-	for _, sequence := range [][]string{
-		{".e[", "] * ", ".e[", "] + "},
-		{".len < 8 || ", ".len - 8) chd_stop(\"R0201\"", "__builtin_memcpy(", ".p + (uint64_t)"},
-		{"= -(int32_t)(", "] < ", "] != 0 ? ", "] : "},
-	} {
-		rest := code
-		for _, part := range sequence {
-			_, tail, found := strings.Cut(rest, part)
-			if !found {
-				t.Fatalf("missing %q in C sequence %q", part, sequence)
-			}
-			rest = tail
+	// 28.2 and 28.6. Neither function needs a loop or a pointer cast.
+	loop := regexp.MustCompile(`\b(for|while)\s*\(`)
+	pointerCast := regexp.MustCompile(`\(\s*(const\s+)?\w+\s*\*\s*\)`)
+	for _, tc := range []struct {
+		name    string
+		vectors int
+	}{{"compute", 2}, {"blend", 5}, {"main", 0}} {
+		body := generatedFunction(t, code, tc.name)
+		if strings.Count(body, "vector_size(16)") != tc.vectors || loop.MatchString(body) || pointerCast.MatchString(body) {
+			t.Errorf("expected %d local vectors without loops or pointer casts in %s:\n%s", tc.vectors, tc.name, body)
 		}
 	}
-	if got := strings.Count(code, "__builtin_memcpy("); got != 1 {
-		t.Errorf("generated %d lane copies, want 1", got)
+	// Form the data pointer only after the span check.
+	body := generatedFunction(t, code, "blend")
+	before, after, ok := strings.Cut(body, ".len - 8) chd_stop(\"R0201\"")
+	if !ok || !strings.Contains(before, ".len < 8 || ") || strings.Contains(before, ".p +") ||
+		!strings.Contains(after, "__builtin_memcpy(") || !strings.Contains(after, ".p + (uint64_t)") {
+		t.Error("missing checked load")
+	}
+	for _, expr := range []string{"chd_fx * chd_fy", "chd_fx + chd_fy", "chd_fx < chd_fy", "(chd_im & chd_ix) | (~chd_im & chd_iy)"} {
+		if got := strings.Count(code, "= "+expr+";"); got != 2 {
+			t.Errorf("got %d groups for %q, want 2", got, expr)
+		}
 	}
 	for _, forbidden := range []string{"vector_size(32)", "fmaf("} {
 		if strings.Contains(code, forbidden) {
@@ -80,22 +87,27 @@ fn main() {}
 	}
 }
 
-// 21.9 items 1 and 4. A lanes field in the elements and reading a lanes
-// parameter prevent the independence claim.
+// 21.9 items 1, 2 and 4 exclude lanes fields, calls producing lanes and
+// reads of lanes parameters from loops with the pragma.
 func TestLaneColumnLoop(t *testing.T) {
 	for _, tc := range []struct {
 		typ, rhs, field string
 		pragma          bool
 	}{
 		{"f32x4", "(v + w)[0]", "f32", false},
+		{"f32", "(make_lanes(v) + make_lanes(w))[0]", "f32", false},
 		{"f32", "v + w", "f32", true},
 		{"f32", "v + w", "f32x4", false},
 		{"f32", "v + w", "boolx8", false},
 	} {
-		t.Run(tc.typ+" "+tc.field, func(t *testing.T) {
+		t.Run(tc.typ+" "+tc.field+" "+tc.rhs, func(t *testing.T) {
 			code := translateConstantData(t, fmt.Sprintf(`struct P {
     x: f32
     y: %[3]s
+}
+
+fn make_lanes(x: f32) -> f32x4 {
+    return filled(x)
 }
 
 fn step(ps: mut soa []P, n: i64, v: %[1]s, w: %[1]s) {
