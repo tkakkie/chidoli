@@ -162,7 +162,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		fmt.Fprintln(stderr, loadDiagnostic.Format(options.source))
 		return 1
 	}
-	frames, diagnostic, err := translateSource(options, source, func() (io.Writer, error) {
+	frames, diagnostic, err := translateSource(options, source, nil, func() (io.Writer, error) {
 		if err := makeDir(); err != nil {
 			return nil, err
 		}
@@ -216,7 +216,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		err = fmt.Errorf("C compiler %q: %w", compilerName(), lookupErr)
 	} else if !hit && interrupted == 0 && err == nil {
 		diagnostics := &compilerDiagnostics{Writer: stderr}
-		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, generatedFlags, linkFlags, diagnostics, frames, options.links...)
+		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, generatedFlags, linkFlags, diagnostics, frames, translateSingleLoops(options, source), options.links...)
 		if eligible && !diagnostics.written && interrupted == 0 && err == nil && stackErr == nil {
 			image = key.capture(exe)
 		}
@@ -289,12 +289,29 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 	return signals.pending()
 }
 
-func translateSource(options options, program programSource, openC func() (io.Writer, error)) (cgen.StackFrames, *check.Diagnostics, error) {
+// translateSingleLoops returns the function that writes the C for the last
+// build of rule 11.8, from the source that the first translation read.
+func translateSingleLoops(options options, program programSource) func(string, map[string]bool) error {
+	return func(path string, functions map[string]bool) (err error) {
+		out, err := os.Create(path)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, out.Close()) }()
+		_, diagnostic, err := translateSource(options, program, functions, func() (io.Writer, error) { return out, nil })
+		if diagnostic != nil {
+			panic("a second translation of the same program was rejected")
+		}
+		return err
+	}
+}
+
+func translateSource(options options, program programSource, singleLoops map[string]bool, openC func() (io.Writer, error)) (cgen.StackFrames, *check.Diagnostics, error) {
 	var trace cgen.Recording
 	if options.record != "" || options.replay != "" {
 		trace = cgen.Recording{Hash: program.recordHash, Replay: options.replay != ""}
 	}
-	return trace.Translate(program.tree, options.source, options.virtualClock, &cOutput{open: openC})
+	return trace.Translate(program.tree, options.source, options.virtualClock, singleLoops, &cOutput{open: openC})
 }
 
 func checkSource(opts options, source []byte, stdout, stderr io.Writer) int {

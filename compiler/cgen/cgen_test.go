@@ -18,7 +18,7 @@ import (
 )
 
 func Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (map[string]int64, *check.Diagnostics, error) {
-	frames, diagnostic, err := Recording{}.Translate(program, path, virtualClock, out)
+	frames, diagnostic, err := Recording{}.Translate(program, path, virtualClock, nil, out)
 	return frames.Costs, diagnostic, err
 }
 
@@ -795,7 +795,7 @@ func TestCPackedSourceLines(t *testing.T) {
 	} {
 		t.Run(mode.name, func(t *testing.T) {
 			var out strings.Builder
-			_, diagnostic, err := mode.trace.Translate(tree, path, false, &out)
+			_, diagnostic, err := mode.trace.Translate(tree, path, false, nil, &out)
 			if diagnostic != nil || err != nil {
 				t.Fatalf("translate: %v, %v", diagnostic, err)
 			}

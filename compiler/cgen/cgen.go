@@ -22,23 +22,29 @@ type StackFrames struct {
 	Costs   map[string]int64
 	Columns map[string]bool
 	Runtime map[string]bool
+	// Inline has the functions that the first compilation of rule 11.8 always inlines.
+	Inline map[string]bool
 }
 
 // Translate checks program and, on success, writes its standalone C translation.
-func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (StackFrames, *check.Diagnostics, error) {
+// The functions in singleLoops, by their C names, have each loop over column
+// slices once: the last build of rule 11.8 does not optimize them, and there
+// each copy would have its own storage for temporary values.
+func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, singleLoops map[string]bool, out io.Writer) (StackFrames, *check.Diagnostics, error) {
 	checked, diagnostic := check.AnalyzeForTranslation(program)
 	if diagnostic != nil {
 		return StackFrames{}, diagnostic, nil
 	}
-	frames, err := trace.generateC(program, checked, path, virtualClock, out)
+	frames, err := trace.generateC(program, checked, path, virtualClock, singleLoops, out)
 	return frames, nil, err
 }
 
-func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (StackFrames, error) {
+func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
 	frames := StackFrames{
 		Costs:   make(map[string]int64),
 		Columns: make(map[string]bool),
 		Runtime: make(map[string]bool),
+		Inline:  make(map[string]bool),
 	}
 	g := generator{
 		program: checked, tree: tree, Recording: trace,
@@ -110,7 +116,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	g.bodyState = bodyState{code: bufio.NewWriterSize(out, 32<<10)}
 	_, err := fmt.Fprintf(out, "#define CHD_BUDGET %d\n#define CHD_MAIN_COST %d\n#define CHD_VIRTUAL_CLOCK %d\nstatic const char chd_path[] = %s;\n",
-		check.StackBudget, costs["chdu_main"], clock, g.paths[0])
+		check.StackBudget, costs[mainSymbol], clock, g.paths[0])
 	if err != nil {
 		return frames, err
 	}
@@ -146,11 +152,14 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.globalInit.Reset()
 	var body functionBuffer
 	var pass bodyState
+	places := make(map[string]int)
+	var leaves []string
 	buffered := bufio.NewWriter(&body)
 	for _, function := range functions {
 		fn := function.fn
 		g.body = function.body
 		names := g.functionNames(fn.Name, g.body.UseNumber())
+		g.singleLoops = singleLoops[names.symbol]
 		// Buffer one body to learn which shared storage it needs.
 		// The storage declarations use the signature's source line,
 		// leaving the same starting position for either body pass.
@@ -193,6 +202,12 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		} else {
 			g.code.Write(body.Bytes())
 		}
+		for _, callee := range pass.callees {
+			places[callee]++
+		}
+		if len(pass.callees) == 0 && names.symbol != mainSymbol {
+			leaves = append(leaves, names.symbol)
+		}
 		g.sourceLine = pass.sourceLine
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
@@ -200,6 +215,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	if err := g.code.Flush(); err != nil {
 		return frames, err
+	}
+	for _, name := range leaves {
+		if places[name] == 1 {
+			frames.Inline[name] = true
+		}
 	}
 	_, err = io.WriteString(out, entry)
 	return frames, err
@@ -211,6 +231,7 @@ type generator struct {
 	body    *check.Body
 	Recording
 	bodyState
+	singleLoops    bool // The loops of the current function over column slices are not doubled.
 	abi            cABI
 	fragment       [cLineLimit]byte
 	directive      [32]byte
@@ -249,6 +270,7 @@ type bodyState struct {
 	code                     *bufio.Writer
 	next                     int
 	calls, userCalls         int
+	callees                  []string // One for each place in the C that calls a Chidoli function.
 	live, peak               placeSlots
 	vectorUpdates            [5]string
 	laneFloats, laneBits     int
@@ -267,6 +289,7 @@ type bodyState struct {
 }
 
 const userPrefix = "chdu_"
+const mainSymbol = userPrefix + "main"
 
 func user(name string) string { return userPrefix + name }
 
@@ -941,19 +964,38 @@ func (g *generator) paramType(mode lexer.Kind, t check.Type) string {
 const functionPrefix = "static __attribute__((used)) "
 const noinlineAttribute = "__attribute__((noinline)) "
 const noinlinePrefix = functionPrefix + noinlineAttribute
+const inlinePrefix = functionPrefix + "__attribute__((always_inline)) inline "
 
 // StackRetryDefinition returns the symbol and non-inline definition for a
 // generated function, or an empty symbol if line is not a definition.
 // Declarations end with a semicolon. The caller never marks wrappers of
 // external functions.
 func StackRetryDefinition(line string) (string, string) {
+	name, tail := functionDefinition(line)
+	if name == "" {
+		return "", line
+	}
+	return name, noinlinePrefix + tail
+}
+
+// InlineDefinition is StackRetryDefinition for a definition that the C
+// compiler always inlines.
+func InlineDefinition(line string) (string, string) {
+	name, tail := functionDefinition(line)
+	if name == "" {
+		return "", line
+	}
+	return name, inlinePrefix + tail
+}
+
+func functionDefinition(line string) (name, tail string) {
 	tail, ok := strings.CutPrefix(line, functionPrefix)
 	if !ok || !strings.HasSuffix(tail, ") {\n") {
-		return "", line
+		return "", ""
 	}
 	tail = strings.TrimPrefix(tail, noinlineAttribute)
 	head, _, _ := strings.Cut(tail, "(")
-	return head[strings.LastIndexByte(head, ' ')+1:], noinlinePrefix + tail
+	return head[strings.LastIndexByte(head, ' ')+1:], tail
 }
 
 func (g *generator) signature(fn *ast.Function, result check.Type, names functionNames, external bool) string {
@@ -962,7 +1004,7 @@ func (g *generator) signature(fn *ast.Function, result check.Type, names functio
 		params = "const " + names.params + " *chd_args"
 	}
 	prefix := functionPrefix
-	if external || names.symbol == "chdu_main" {
+	if external || names.symbol == mainSymbol {
 		prefix = noinlinePrefix
 	}
 	return fmt.Sprintf(prefix+"%s %s(%s)", g.cType(result), names.symbol, params)
@@ -1055,7 +1097,7 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 	g.bodyState = bodyState{
 		code: code, sourceFile: fn.Position().File, sourceLine: fn.Position().Line + 1, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
-		matches: prev.matches[:0], matchExits: matchExits,
+		matches: prev.matches[:0], matchExits: matchExits, callees: prev.callees[:0],
 	}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
@@ -1271,7 +1313,7 @@ func (g *generator) loopCode(n *ast.For) {
 		t := g.body.Counter(n)
 		header := fmt.Sprintf("for (%s %s = %s; %s < %s; ++%s) {", g.cType(t), counter, start, counter, end, counter)
 		plan := g.body.ColumnLoop(n)
-		if len(plan.Slices) != 0 {
+		if len(plan.Slices) != 0 && !g.singleLoops {
 			g.columnRangeCode(n, t, plan, start, end, header)
 			return
 		}

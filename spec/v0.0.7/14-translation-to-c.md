@@ -133,8 +133,8 @@ examples of 11.3 (one accepted, one stopping with R0401) apply.
 The real C stack is bounded by a check the build enforces, so the budget is
 always reached first (11.4):
 
-- Each Chidoli function is emitted as one C function, marked `__attribute__((used))`, which the C compiler may inline into other Chidoli functions. `chdu_main` is
-  always `noinline`, so no Chidoli function is inlined into the runtime. The compiler checks the frames as 11.8 says.
+- Each Chidoli function is emitted as one C function, marked `__attribute__((used))`, which the C compiler may inline into others. `chdu_main` is
+  always `noinline`, so none is inlined into the runtime. 11.8 says which get the mark `always_inline`, and how the frames are checked.
 - A Chidoli function with parameters takes one C parameter: a pointer to a
   `const` C struct of its parameters, in order. The caller builds that
   struct in its own frame from the argument temporaries (14.6), passes its
