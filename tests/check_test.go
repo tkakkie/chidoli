@@ -1165,27 +1165,33 @@ func TestCheckMatchesBuildDiagnostics(t *testing.T) {
 	runner, listed := setupListedTest(t, checkSectionEntry)
 
 	cases := []struct {
-		name  string
-		entry string
-		files map[string]string
+		name   string
+		entry  string
+		errors int
+		help   bool
+		files  map[string]string
 	}{
 		{
-			name:  "single_error_no_help",
-			entry: "a.chi",
+			name:   "single_error_no_help",
+			entry:  "a.chi",
+			errors: 1,
 			files: map[string]string{
 				"a.chi": "fn main() {\n    print(missing)\n}\n",
 			},
 		},
 		{
-			name:  "single_error_with_help",
-			entry: "a.chi",
+			name:   "single_error_with_help",
+			entry:  "a.chi",
+			errors: 1,
+			help:   true,
 			files: map[string]string{
 				"a.chi": "/* block */\nfn main() {}\n",
 			},
 		},
 		{
-			name:  "several_errors_one_file",
-			entry: "a.chi",
+			name:   "several_errors_one_file",
+			entry:  "a.chi",
+			errors: 3,
 			files: map[string]string{
 				"a.chi": "fn first() {\n" +
 					"    print(missing_a)\n" +
@@ -1204,8 +1210,9 @@ func TestCheckMatchesBuildDiagnostics(t *testing.T) {
 			},
 		},
 		{
-			name:  "several_errors_multi_module",
-			entry: "main.chi",
+			name:   "several_errors_multi_module",
+			entry:  "main.chi",
+			errors: 2, // one for each declaration (13)
 			files: map[string]string{
 				"main.chi": "import helper\n\n" +
 					"fn main() {\n" +
@@ -1234,6 +1241,12 @@ func TestCheckMatchesBuildDiagnostics(t *testing.T) {
 			}
 			if buildRes.stderr == "" {
 				failListed(t, listed, errors.New(formatFailure("build: expected non-empty stderr", buildRes, nil)))
+			}
+			if n := strings.Count("\n"+buildRes.stderr, "\nerror["); n != tc.errors {
+				failListed(t, listed, fmt.Errorf("build: %d errors, want %d:\n%s", n, tc.errors, buildRes.stderr))
+			}
+			if tc.help && !strings.Contains(buildRes.stderr, "\nhelp: ") {
+				failListed(t, listed, fmt.Errorf("build: no help line:\n%s", buildRes.stderr))
 			}
 
 			checkRes := runner.execCmd(dir, runner.bin, "check", tc.entry)

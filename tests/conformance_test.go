@@ -1328,6 +1328,9 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	env = append(env, extraEnv...)
 	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome)
 	cmd.Stdout, cmd.Stderr = outW, errW
+	// The pipes are read below, so this only ends a first process that is still
+	// there after cmd.Cancel, for example in another process group.
+	cmd.WaitDelay = waitDelay
 
 	if err := cmd.Start(); err != nil {
 		_ = outW.Close()
@@ -1371,12 +1374,14 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		case <-timer.C:
 			waitExpired = true
 		case <-ctx.Done():
-			timedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
-			if !timedOut {
-				waitExpired = true
-			}
+			timedOut = true
 		}
 		timer.Stop()
+		select {
+		case <-ioDone: // the output is complete, even if the time ended too
+			waitExpired, timedOut = false, false
+		default:
+		}
 	}
 	if cmd.Process != nil && cmd.Process.Pid > 0 {
 		// Whatever is left of the group; ESRCH if nothing is.
@@ -1401,6 +1406,10 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		res.timedOut, res.exitCode = true, -1
 	case waitExpired:
 		res.exitCode, res.startErr = -1, exec.ErrWaitDelay
+	case outCopyErr != nil:
+		res.exitCode, res.startErr = -1, fmt.Errorf("reading stdout: %w", outCopyErr)
+	case errCopyErr != nil:
+		res.exitCode, res.startErr = -1, fmt.Errorf("reading stderr: %w", errCopyErr)
 	case waitErr != nil:
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
@@ -1408,10 +1417,6 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		} else {
 			res.exitCode, res.startErr = -1, waitErr
 		}
-	case outCopyErr != nil:
-		res.exitCode, res.startErr = -1, outCopyErr
-	case errCopyErr != nil:
-		res.exitCode, res.startErr = -1, errCopyErr
 	}
 	return res
 }
