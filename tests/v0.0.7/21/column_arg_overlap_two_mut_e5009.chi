@@ -1,0 +1,13 @@
+// rule: 21.10, 8.7, 13.3
+// expect: compile-error E5009 line 12 column 10
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn pair(a: mut []f32, b: mut []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    pair(mut ps.x, mut ps.x)
+}

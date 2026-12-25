@@ -1,0 +1,13 @@
+// rule: 21.10, 3.14, 3.7
+// expect: compile-error E5008 line 12 column 14
+struct Span {
+    len: i64
+    x: f32
+}
+
+fn zero(xs: mut []i64) {}
+
+fn main() {
+    var ps: soa [3]Span = zeroed()
+    zero(mut ps.len)
+}

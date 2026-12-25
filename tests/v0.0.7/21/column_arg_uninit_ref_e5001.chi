@@ -1,0 +1,13 @@
+// rule: 21.10, 8.1
+// expect: compile-error E5001 line 12 column 11
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn total(xs: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot
+    total(ps.x)
+}
