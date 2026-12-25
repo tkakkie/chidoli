@@ -246,7 +246,7 @@ func (s *scanner) advance(width int) {
 }
 
 func (s *scanner) endLine() {
-	if operandEnd(s.previous) || s.previous == "break" || s.previous == "continue" || s.previous == "return" {
+	if operandEnd(s.previous) || s.previous == "break" || s.previous == "continue" || s.previous == "return" || s.previous == "@noalloc" {
 		s.emit(NL, "", nil)
 	}
 }

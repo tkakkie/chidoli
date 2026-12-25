@@ -58,7 +58,9 @@ var symbols = func() [utf8.RuneSelf][]symbolToken {
 	add("?.", "E1003", "", "Give the value a name first: `let x = a?`, then `x.f`. Before the `..` of a range, write a space: `a? ..n`.")
 	add("??", "E1003", "", "There is no operator for a default. Write a `match` with an arm for `None`.")
 	add("'", "E1003", "", "Write a string as `\"...\"`. There are no character literals.")
-	add("@ $ # ` \\", "E1003", "", "")
+	add("@noalloc", "", "", "")
+	add("@", "E1003", "", "The only word after `@` is `noalloc`, without a space.")
+	add("$ # ` \\", "E1003", "", "")
 	add(";", "E1005", "semicolon", "Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`.")
 	add("/*", "E1006", "block comment", "There are no block comments. Start each line with `//`.")
 	for _, bucket := range table {
@@ -70,6 +72,9 @@ var symbols = func() [utf8.RuneSelf][]symbolToken {
 func (s *scanner) symbol(text string) Kind {
 	for _, symbol := range symbols[text[0]] {
 		if strings.HasPrefix(text, string(symbol.kind)) {
+			if symbol.kind == "@noalloc" && len(text) > len(symbol.kind) && wordByte(text[len(symbol.kind)]) {
+				continue
+			}
 			if symbol.code != "" {
 				s.fail(symbol.code, symbol.message, symbol.help)
 			} else if symbol.kind == "&" && !operandEnd(s.previous) {

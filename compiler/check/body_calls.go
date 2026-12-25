@@ -55,6 +55,9 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	info := c.body.expression(n)
 	target := CallTarget{Decl: decl, Builtin: b, Conversion: Type{conversion}}
 	if info.index == 0 {
+		if c.memory != nil {
+			c.memory.call(c.body.fn, n.Callee, target)
+		}
 		c.body.calls = append(c.body.calls, target)
 		info.index = uint32(len(c.body.calls))
 	} else {
