@@ -669,6 +669,20 @@ expect 0 "relative paths work" env PATH="$aux/bin:$PATH" CHIDOLI_RUN_LOG=.git/au
 [ "$(wc -l < "$aux/runs.tsv")" -eq $((rows + 1)) ] && ok "and the cost record is written where given" || bad "and the cost record is written where given"
 [ -z "$(git -C "$aux/wt" status --porcelain)" ] && ok "and the worktree stays clean" || bad "and the worktree stays clean"
 
+# Codex starts in both modes; its report and its tokens are kept.
+cat > "$aux/bin/codex" <<'EOF'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do [ "$1" != -o ] || echo "codex report" > "$2"; shift; done
+printf 'tokens used\n1,234\n'
+EOF
+chmod +x "$aux/bin/codex"
+for mode in review write; do
+  expect 0 "a dummy Codex runs ($mode)" env "PATH=$aux/bin:$PATH" scripts/run-agent.sh codex dummy $mode "$aux/wt" "$aux/prompt" "$aux/out-$mode"
+  [ "$(cat "$aux/out-$mode/report.md")" = "codex report" ] && ok "its report is written ($mode)" || bad "its report is written ($mode)"
+  row=$(tail -1 "$aux/runs.tsv" | cut -f 2-4,6,7 | tr '\t' ' ')
+  [ "$row" = "codex dummy $mode 0 1234" ] && ok "and its cost record ($mode)" || bad "and its cost record ($mode): $row"
+done
+
 # The agent's own failure is kept, even close to the time limit.
 fresh
 expect 7 "a failing agent's status is kept" env DUMMY_EXIT_AFTER=0 DUMMY_STATUS=7 CHIDOLI_AGENT_LIMIT_SEC=1 "${RA[@]}"
@@ -1356,6 +1370,24 @@ expect 0 "languages: patterns, shell text and comments are fine" $C
 printf '#!/usr/bin/env other\n' > c.chi
 expect 0 "languages: text of a test that looks like a script" $C
 cd "$tmp"
+
+if [ "$(uname -s)" = Darwin ]; then
+  # A run of Codex in the real sandbox reads its worktree and its output
+  # directory, but no directory beside them. CI's variables, set above,
+  # would switch the sandbox off.
+  beside=$(mktemp -d)
+  git init -q "$beside/tree"; mkdir "$beside/out" "$beside/other"
+  for d in tree out other; do echo x > "$beside/$d/file"; done
+  for mode in review write; do
+    iso=(env -u CI -u GITHUB_ACTIONS "$src/isolate.sh")
+    [ "$mode" = write ] || iso+=(--read-only)
+    iso+=(codex "$beside/tree" "$beside/out" --)
+    expect 0 "isolate: Codex reads its worktree and its output ($mode)" "${iso[@]}" cat "$beside/tree/file" "$beside/out/file"
+    expect 1 "isolate: Codex reads no file beside them ($mode)" "${iso[@]}" cat "$beside/other/file"
+    expect 0 "isolate: nor lists that directory ($mode)" "${iso[@]}" /bin/sh -c '! ls "$1" >/dev/null 2>&1' sh "$beside/other"
+  done
+  rm -rf "$beside"
+fi
 
 "$src/test-nightly-history.sh" || failed=1
 "$src/test-file-lists.sh" || failed=1
