@@ -281,6 +281,37 @@ _Static_assert(COST_BOUNCE_LANES == 3225, "COST_BOUNCE_LANES");
 		}
 	})
 
+	t.Run("particles_lanes/advance_axis_second", func(t *testing.T) {
+		// Rule 11.3: advance_axis = 1075 bytes. Set the remaining budget right
+		// before the second advance_axis check and return right after that call.
+		const wantCost = 1075
+		base := readPatchedWorkloadC(t, "particles_lanes_checked.c", 16, 0, 1)
+		const targetBefore = "        advance_axis(xs, vxs, dt);\n        chd_used -= COST_ADVANCE_AXIS;\n"
+		const targetAfter = "        advance_axis(ys, vys, dt);\n        chd_used -= COST_ADVANCE_AXIS;\n"
+		if !bytes.Contains(base, []byte(targetBefore)) || !bytes.Contains(base, []byte(targetAfter)) {
+			t.Fatal("particles_lanes_checked.c: expected markers not found")
+		}
+		base = bytes.Replace(base, []byte(targetAfter),
+			[]byte(targetAfter+"        free(buf); return NULL;\n"), 1)
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(targetBefore),
+					[]byte(targetBefore+fmt.Sprintf("        chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "advance_axis_second_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+
 	t.Run("particles_lanes/bounce_lanes", func(t *testing.T) {
 		// Rule 11.3: bounce_lanes = 3225 bytes. advance_axis (1075 bytes)
 		// passes first and restores chd_used, so bounce_lanes is tested at
@@ -726,5 +757,123 @@ func TestParticlesLanesDependsOnMasksAndRest(t *testing.T) {
 				t.Fatalf("particles_lanes count=85 checksum %s unchanged for mutation %s", orig85, tc.name)
 			}
 		})
+	}
+}
+
+// TestParticlesLanesCheckedLoadStoreEdges checks load4_chk, load8_chk,
+// store4_chk, and store8_chk in particles_lanes_checked.c at their bounds:
+// on a slice of N+2 elements, indices 0 and len-N succeed with the right
+// values, while len-N+1, -1, and a slice of N-1 elements stop with exit 101.
+func TestParticlesLanesCheckedLoadStoreEdges(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	patched := readPatchedWorkloadC(t, "particles_lanes_checked.c", 16, 0, 1)
+	incPath := filepath.Join(dir, "pl_inc.c")
+	if err := os.WriteFile(incPath, patched, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	driver := fmt.Sprintf(`#define main old_main
+#include %q
+#undef main
+
+static int check_load4(int64_t len, int64_t idx) {
+    float buf[6] = {10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f};
+    F32Slice s = {buf, len};
+    chd_f32x4 v = load4_chk(s, idx);
+    for (int k = 0; k < 4; k++) {
+        if (v.e[k] != buf[idx + k]) return 2;
+    }
+    return 0;
+}
+
+static int check_store4(int64_t len, int64_t idx) {
+    float buf[6] = {10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f};
+    F32Slice s = {buf, len};
+    chd_f32x4 v = {{100.0f, 101.0f, 102.0f, 103.0f}};
+    store4_chk(s, idx, v);
+    for (int64_t k = 0; k < len; k++) {
+        float want = (k >= idx && k < idx + 4) ? (100.0f + (float)(k - idx)) : (10.0f + (float)k);
+        if (buf[k] != want) return 2;
+    }
+    return 0;
+}
+
+static int check_load8(int64_t len, int64_t idx) {
+    float buf[10] = {10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f, 17.0f, 18.0f, 19.0f};
+    F32Slice s = {buf, len};
+    chd_f32x8 v = load8_chk(s, idx);
+    for (int k = 0; k < 8; k++) {
+        if (v.e[k] != buf[idx + k]) return 2;
+    }
+    return 0;
+}
+
+static int check_store8(int64_t len, int64_t idx) {
+    float buf[10] = {10.0f, 11.0f, 12.0f, 13.0f, 14.0f, 15.0f, 16.0f, 17.0f, 18.0f, 19.0f};
+    F32Slice s = {buf, len};
+    chd_f32x8 v = {{100.0f, 101.0f, 102.0f, 103.0f, 104.0f, 105.0f, 106.0f, 107.0f}};
+    store8_chk(s, idx, v);
+    for (int64_t k = 0; k < len; k++) {
+        float want = (k >= idx && k < idx + 8) ? (100.0f + (float)(k - idx)) : (10.0f + (float)k);
+        if (buf[k] != want) return 2;
+    }
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 4) return 3;
+    int64_t len = strtoll(argv[2], NULL, 10);
+    int64_t idx = strtoll(argv[3], NULL, 10);
+    if (strcmp(argv[1], "load4") == 0) return check_load4(len, idx);
+    if (strcmp(argv[1], "store4") == 0) return check_store4(len, idx);
+    if (strcmp(argv[1], "load8") == 0) return check_load8(len, idx);
+    if (strcmp(argv[1], "store8") == 0) return check_store8(len, idx);
+    return 4;
+}
+`, incPath)
+	bin := compileC(t, dir, "lanes_edges", []byte(driver))
+	runCase := func(op string, sliceLen, idx int) int {
+		cmd := exec.Command(bin, op, fmt.Sprintf("%d", sliceLen), fmt.Sprintf("%d", idx))
+		err := cmd.Run()
+		if err == nil {
+			return 0
+		}
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.ExitCode()
+		}
+		t.Fatalf("run %s len=%d idx=%d: %v", op, sliceLen, idx, err)
+		return -1
+	}
+	for _, op := range []struct {
+		name string
+		n    int
+	}{
+		{"load4", 4},
+		{"store4", 4},
+		{"load8", 8},
+		{"store8", 8},
+	} {
+		sliceLen := op.n + 2
+		for _, tc := range []struct {
+			name     string
+			len      int
+			idx      int
+			wantExit int
+		}{
+			{"at_0", sliceLen, 0, 0},
+			{"at_len_minus_N", sliceLen, sliceLen - op.n, 0},
+			{"at_len_minus_N_plus_1", sliceLen, sliceLen - op.n + 1, 101},
+			{"at_neg_1", sliceLen, -1, 101},
+			{"short_slice", op.n - 1, 0, 101},
+		} {
+			t.Run(fmt.Sprintf("%s/%s", op.name, tc.name), func(t *testing.T) {
+				if got := runCase(op.name, tc.len, tc.idx); got != tc.wantExit {
+					t.Fatalf("%s(len=%d, idx=%d): exit code = %d, want %d", op.name, tc.len, tc.idx, got, tc.wantExit)
+				}
+			})
+		}
 	}
 }

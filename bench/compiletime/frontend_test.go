@@ -357,37 +357,46 @@ func TestCompareFrontEndBaselineRemeasureFailure(t *testing.T) {
 	})
 
 	t.Run("regression beside a missing sub-benchmark", func(t *testing.T) {
-		baseCalls := 0
-		base := func(iter int) (feSample, error) {
-			baseCalls++
-			var dummy int
-			s, err := feConst(1000, 50, &dummy)(iter)
-			if baseCalls > 3 {
-				delete(s, "Program/10000")
-			}
-			return s, err
-		}
-		slower := slowerOne("Program/10000", 1.2)
-		cur := func(iter int) (feSample, error) {
-			s, err := slower(iter)
-			v := s["Program/1000"]
-			v.ns *= 1.2
-			s["Program/1000"] = v
-			return s, err
-		}
-		_, rows, reg, err := compareFrontEnd(2, true, base, cur, allSame)
-		if !errors.Is(err, errBaselineRemeasure) || !reg {
-			t.Fatalf("err=%v reg=%v, want a failed re-measurement and a regression", err, reg)
-		}
-		results := map[string]string{}
-		for _, r := range rows {
-			results[r.item] = r.result
-		}
-		if got := results["1: Front-end time (Program/1000)"]; got != "regression" {
-			t.Errorf("Program/1000: %q, want regression", got)
-		}
-		if got := results["1: Front-end time (Program/10000)"]; got != "slowdown (re-measurement failed)" {
-			t.Errorf("Program/10000: %q, want a failed re-measurement", got)
+		for _, tc := range []struct {
+			name, missing, regressed string
+		}{
+			{"regression_before_missing", "Program/10000", "Program/1000"},
+			{"missing_before_regression", "Program/1000", "Program/10000"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				baseCalls := 0
+				base := func(iter int) (feSample, error) {
+					baseCalls++
+					var dummy int
+					s, err := feConst(1000, 50, &dummy)(iter)
+					if baseCalls > 3 {
+						delete(s, tc.missing)
+					}
+					return s, err
+				}
+				slower := slowerOne(tc.missing, 1.2)
+				cur := func(iter int) (feSample, error) {
+					s, err := slower(iter)
+					v := s[tc.regressed]
+					v.ns *= 1.2
+					s[tc.regressed] = v
+					return s, err
+				}
+				_, rows, reg, err := compareFrontEnd(2, true, base, cur, allSame)
+				if !errors.Is(err, errBaselineRemeasure) || !reg {
+					t.Fatalf("err=%v reg=%v, want a failed re-measurement and a regression", err, reg)
+				}
+				results := map[string]string{}
+				for _, r := range rows {
+					results[r.item] = r.result
+				}
+				if got := results["1: Front-end time ("+tc.regressed+")"]; got != "regression" {
+					t.Errorf("%s: %q, want regression", tc.regressed, got)
+				}
+				if got := results["1: Front-end time ("+tc.missing+")"]; got != "slowdown (re-measurement failed)" {
+					t.Errorf("%s: %q, want a failed re-measurement", tc.missing, got)
+				}
+			})
 		}
 	})
 
