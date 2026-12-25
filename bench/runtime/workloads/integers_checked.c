@@ -11,8 +11,8 @@ static void *bench_main(void *arg) {
     memset(b, 0, sizeof(b));
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < COUNT; i++) {
-        a[chk_idx(i, COUNT)] = chk_add_i64(chk_add_i64(chk_rem_i64(i, 97), 1), bias);
-        b[chk_idx(i, COUNT)] = chk_add_i64(chk_add_i64(chk_rem_i64(i, 89), 1), bias);
+        a[i] = (i % 97) + 1 + bias;
+        b[i] = (i % 89) + 1 + bias;
     }
 
     int64_t total = 0;
@@ -22,25 +22,25 @@ static void *bench_main(void *arg) {
         int64_t t0 = clock_ns();
         int64_t acc = 0;
         for (int64_t i = 0; i < COUNT; i++) {
-            int64_t av = a[chk_idx(i, COUNT)];
-            int64_t bv = b[chk_idx(i, COUNT)];
-            acc = chk_add_i64(acc, chk_add_i64(chk_mul_i64(av, bv), a[chk_idx(i, COUNT)]));
+            int64_t av = a[i];
+            int64_t bv = b[i];
+            acc = chk_add_i64(acc, chk_add_i64(chk_mul_i64(av, bv), a[i]));
         }
-        a[chk_idx(chk_rem_i64(frame, COUNT), COUNT)] = chk_add_i64(chk_rem_i64(acc, 97), 1);
-        b[chk_idx(chk_rem_i64(frame, COUNT), COUNT)] = chk_add_i64(chk_rem_i64(acc, 89), 1);
-        total = chk_add_i64(total, chk_rem_i64(acc, 1000003));
+        a[frame % COUNT] = (acc % 97) + 1;
+        b[frame % COUNT] = (acc % 89) + 1;
+        total = chk_add_i64(total, acc % 1000003);
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     int64_t sum = total;
     for (int64_t i = 0; i < COUNT; i++) {
-        sum = chk_add_i64(sum, chk_add_i64(a[chk_idx(i, COUNT)], b[chk_idx(i, COUNT)]));
+        sum = chk_add_i64(sum, chk_add_i64(a[i], b[i]));
     }
     printf("%" PRId64 "\n", sum);
     return NULL;

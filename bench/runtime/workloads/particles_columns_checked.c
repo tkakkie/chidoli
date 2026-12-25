@@ -5,8 +5,8 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-/* Rule 11.3: main = 256 base + (116 + 8*MEASURED_FRAMES) locals/arena + (812 + 8*MEASURED_FRAMES) exprs/mode-args = 1184 + 16*MEASURED_FRAMES */
-#define COST_MAIN ((int64_t)(1184 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: main = 256 base + (116 + 8*MEASURED_FRAMES) locals/arena + (860 + 8*MEASURED_FRAMES) exprs/mode-args = 1232 + 16*MEASURED_FRAMES */
+#define COST_MAIN ((int64_t)(1232 + 16 * MEASURED_FRAMES))
 /* Rule 11.3: step_columns = 256 base + 20 params + 80 locals + 324 exprs/mode-args = 680 */
 #define COST_STEP_COLUMNS ((int64_t)680)
 /* Rule 11.3: step_one = 256 base + 36 params + 20 exprs = 312 */
@@ -107,8 +107,8 @@ static void step_columns(ParticleCols ps, float dt) {
     int64_t *tag_c = (int64_t *)(void *)(ps.p + o.tag);
 
     int64_t tail = ps.len / 16;
-    int64_t field_end = chk_sub_i64(ps.len, chk_mul_i64(tail, 2));
-    int64_t whole_end = chk_sub_i64(ps.len, tail);
+    int64_t field_end = ps.len - tail * 2;
+    int64_t whole_end = ps.len - tail;
 
     for (int64_t i = 0; i < field_end; i++) {
         int64_t i_pos = chk_idx(i, ps.len);
@@ -143,7 +143,7 @@ static void step_columns(ParticleCols ps, float dt) {
 static void *bench_main(void *arg) {
     (void)arg;
     chd_used = COST_MAIN;
-    int64_t cap_bytes = chk_add_i64(chk_mul_i64(COUNT, 32), 128);
+    int64_t cap_bytes = COUNT * 32 + 128;
     unsigned char *buf = (unsigned char *)calloc(1u, (size_t)cap_bytes);
     if (buf == NULL) {
         stop_now();
@@ -160,22 +160,19 @@ static void *bench_main(void *arg) {
 
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < ps.len; i++) {
-        int64_t w = chk_idx(i, ps.len);
         Particle p;
-        p.pos.x = (float)chk_add_i64(i, bias) * 0.25f;
-        p.pos.y = (float)chk_add_i64(i, bias) * 0.125f;
-        p.vel.x = (float)chk_add_i64(chk_rem_i64(i, 1024), bias) * 0.5f + 0.1f;
-        p.vel.y = (float)chk_add_i64(chk_rem_i64(i, 512), bias) * 0.25f + 1.0f;
+        p.pos.x = (float)(i + bias) * 0.25f;
+        p.pos.y = (float)(i + bias) * 0.125f;
+        p.vel.x = (float)(i % 1024 + bias) * 0.5f + 0.1f;
+        p.vel.y = (float)(i % 512 + bias) * 0.25f + 1.0f;
         p.mass = 1.0f;
-        int64_t k = chk_rem_i64(i, 4);
-        if (k < 0 || k > 255) stop_now();
-        p.kind = (uint8_t)k;
+        p.kind = (uint8_t)(i % 4);
         p.tag = i;
-        pos_c[w] = p.pos;
-        vel_c[w] = p.vel;
-        mass_c[w] = p.mass;
-        kind_c[w] = p.kind;
-        tag_c[w] = p.tag;
+        pos_c[i] = p.pos;
+        vel_c[i] = p.vel;
+        mass_c[i] = p.mass;
+        kind_c[i] = p.kind;
+        tag_c[i] = p.tag;
     }
 
     const float dt = 0.016f;
@@ -191,27 +188,27 @@ static void *bench_main(void *arg) {
         chd_used -= COST_STEP_COLUMNS;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
     double sum = 0.0;
     for (int64_t i = 0; i < ps.len; i++) {
-        if (mass_c[chk_idx(i, ps.len)] != 1.0f ||
-            kind_c[chk_idx(i, ps.len)] != (uint8_t)chk_rem_i64(i, 4) ||
-            tag_c[chk_idx(i, ps.len)] != i) {
+        if (mass_c[i] != 1.0f ||
+            kind_c[i] != (uint8_t)(i % 4) ||
+            tag_c[i] != i) {
             stop_now();
         }
-        double px = (double)pos_c[chk_idx(i, ps.len)].x;
-        double py = (double)pos_c[chk_idx(i, ps.len)].y;
-        double vx = (double)vel_c[chk_idx(i, ps.len)].x;
-        double vy = (double)vel_c[chk_idx(i, ps.len)].y;
-        sum += px + py + vx + vy;
+        double px = (double)pos_c[i].x;
+        double py = (double)pos_c[i].y;
+        double vx = (double)vel_c[i].x;
+        double vy = (double)vel_c[i].y;
+        sum += px + py * 2.0 + vx * 4.0 + vy * 8.0;
     }
     free(buf);
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     printf("%.17g\n", sum);
     return NULL;

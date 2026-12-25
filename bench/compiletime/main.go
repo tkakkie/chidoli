@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/tkakkie/chidoli/bench/benchutil"
@@ -53,7 +54,13 @@ func lateErrorPrefix(file string, src []byte) string {
 	if line <= 0 {
 		panic(fmt.Sprintf("lateErrorPrefix: no injected error line in %s", file))
 	}
-	return fmt.Sprintf("error[E4001] %s:%d:", file, line)
+	lines := strings.Split(string(src), "\n")
+	idx := strings.Index(lines[line-1], "= true")
+	if idx < 0 {
+		panic(fmt.Sprintf("lateErrorPrefix: unexpected injected line %q in %s", lines[line-1], file))
+	}
+	col := idx + len("= ") + 1
+	return fmt.Sprintf("error[E4001] %s:%d:%d:", file, line, col)
 }
 
 func buildWorkloads() []*workload {
@@ -324,7 +331,8 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var rows []row
 	var jsonItems []jsonItem
 	var cmpRows []compareRow
-	missed, hasRegression := false, false
+	missed := false
+	var outcome comparisonOutcome
 	cmpIdx := 0
 
 	addDur := func(displayName, stableName string, s stats, target time.Duration) {
@@ -344,7 +352,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 			baseFn = func(iter int) (time.Duration, error) {
 				d, err := measure(iter)
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "compiletime: no baseline for %s: %v\n", stableName, err)
+					fmt.Fprintf(os.Stderr, "compiletime: baseline failed for %s: %v\n", stableName, err)
 				}
 				return d, err
 			}
@@ -352,13 +360,10 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		startBaseFirst := cmpIdx%2 == 0
 		cmpIdx++
 		cur, cmp, reg, err := compareItem(stableName, cfg.runs, startBaseFirst, baseFn, curFn)
-		if err != nil {
+		if err := outcome.add(reg, err); err != nil {
 			return stats{}, err
 		}
 		cmpRows = append(cmpRows, cmp)
-		if reg {
-			hasRegression = true
-		}
 		return cur, nil
 	}
 
@@ -403,20 +408,19 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		baseFE = func(iter int) (feSample, error) {
 			s, err := measure(iter)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", err)
+				fmt.Fprintf(os.Stderr, "compiletime: baseline failed for 1: Front end: %v\n", err)
 			}
 			return s, err
 		}
 	}
 	feCur, feRows, feReg, err := compareFrontEnd(cfg.runs, cmpIdx%2 == 0, baseFE, makeFrontEndRunner("go", repoRoot), same)
-	if err != nil {
+	if err := outcome.add(feReg, err); err != nil {
 		return 2, fmt.Errorf("item 1: %w", err)
 	}
 	cmpIdx++
 	if cfg.baseline != "" {
 		cmpRows = append(cmpRows, feRows...)
 	}
-	hasRegression = hasRegression || feReg
 	feCal, feRef := effectiveCalibration(cfg.scale, calDur, referenceCalibration)
 	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, target1LinesPerSec, feCal, feRef)
 	if err != nil {
@@ -464,7 +468,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 
 	maxLin, linOver, linUndef := maxCLinearity(workloads)
 	linStatus, linMissed, linRegression := cLinearityOutcome(linOver, cfg.baseline != "")
-	missed, hasRegression = missed || linMissed, hasRegression || linRegression
+	missed, outcome.regression = missed || linMissed, outcome.regression || linRegression
 	rows = append(rows, row{cLinearityItem, cLinearityDisplay(maxLin, linUndef), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
 	jsonItems = append(jsonItems, cLinearityJSONItem(maxLin, linUndef, linStatus))
 
@@ -527,7 +531,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		missedThree:        missedThree,
 		confirmOnReference: confirmOnRef,
 	})
-	return exitCode(false, hasRegression, missed), nil
+	return outcome.exitCode(missed), nil
 }
 
 func printReport(rd reportData) {

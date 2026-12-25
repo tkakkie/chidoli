@@ -129,15 +129,20 @@ func (g *generator) columnAccessOffset(t check.Type, length string, index int, a
 		finalPadding[n] = -(int64(n) * layout.prefix) & (align - 1)
 	}
 	if layout.padding == finalPadding {
-		return fmt.Sprintf("chd_align_up(%s, %d)", bytes, align)
+		// A call at -O0 can spill the index and base pointer for each
+		// access. The alignment is constant here, so emit the arithmetic.
+		return fmt.Sprintf("((%s + %d) & -%d)", bytes, align-1, align)
 	}
 	helper := columnHelper{sequence: t, op: columnPadding, field: index}
 	g.queueColumnHelper(helper)
 	return fmt.Sprintf("(%s + %s[%s & %d])", bytes, helper.symbol(g.cType(t)), length, check.MaxAlignment-1)
 }
 
+// maxInlineRow is the size in bytes of the largest whole element that is moved
+// field by field in place, without a call of a helper.
+const maxInlineRow = 16
+
 func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
-	p = g.holdColumnBase(at, p, "ref")
 	result := g.storage(at, p.sequence.Elem(), "")
 	g.transferColumnElement(at, p, result, columnRead)
 	return result
@@ -157,6 +162,26 @@ func (g *generator) swizzleColumns(at lexer.Position, p cPlace, t check.Type, sw
 func (g *generator) transferColumnElement(at lexer.Position, p cPlace, value string, op columnOperation) {
 	if p.sequence.Kind() == check.ArrayKind && p.sequence.Length() == 0 {
 		return // The preceding bounds check always stops.
+	}
+	elem := p.sequence.Elem()
+	if elem.Size() <= maxInlineRow {
+		// For small rows, spills of the call arguments can cost more
+		// than the row itself, especially in the two copies of a loop.
+		// The base and index have already been evaluated and checked.
+		for i := range g.program.FieldCount(elem) {
+			field, ft := g.program.Field(elem, i)
+			entry := g.columnMember(p, i)
+			member := g.elementPlace(value+"."+g.fieldName(elem, field), ft)
+			switch op {
+			case columnRead:
+				g.emit(at, "%s", member.copyFrom(entry))
+			case columnWrite:
+				g.emit(at, "%s", entry.copyFrom(member))
+			default:
+				panic("unexpected column transfer")
+			}
+		}
+		return
 	}
 	g.emit(at, "%s(%s, &%s, %s);", g.useColumnHelper(p.sequence, op), cLvalue(p.designator).address(), value, p.index)
 }

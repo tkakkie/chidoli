@@ -34,7 +34,7 @@ fn main() {
     }
     var sum: f64 = 0.0
     for i in 0..xs.len {
-        sum += f64(xs[i]) + f64(ys[i]) + f64(vxs[i]) + f64(vys[i])
+        sum += f64(xs[i]) + f64(ys[i]) * 2.0 + f64(vxs[i]) * 4.0 + f64(vys[i]) * 8.0
     }
     print(sum)
 }
