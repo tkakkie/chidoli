@@ -586,8 +586,8 @@ specification".
   reported, and fails from the third nightly run in a row (not one in
   `confirm_on_reference`: [One pass](#one-pass), step 1); a reproduced
   slowdown against the last passing nightly fails at once.
-- **Split, then cache.** The tests run in three jobs, split by package: the
-  conformance tests (`tests`), those of the command
+- **Split, then cache.** The tests run in four jobs: the conformance
+  tests, the other tests of `tests`, those of the command
   (`compiler/cmd/chidoli`), and the rest. `setup-go` caches modules and
   builds.
 - **A time budget.** Five minutes is the target for a pull-request run;

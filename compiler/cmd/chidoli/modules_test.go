@@ -454,7 +454,7 @@ pub fn identity[T](x: T) -> T {
 	}
 	raw, err := os.ReadFile(record)
 	sums := fmt.Sprintf("%x\n%x a\n%x b\n", sha256.Sum256([]byte(source)), sha256.Sum256([]byte(a)), sha256.Sum256([]byte(b)))
-	want := fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\ncall abs -4 = 4\n", sha256.Sum256([]byte(sums)))
+	want := fmt.Sprintf("chidoli-record v0.0.7\nprogram %x\ncall abs -4 = 4\n", sha256.Sum256([]byte(sums)))
 	if err != nil || string(raw) != want {
 		t.Fatalf("record: %q, %v, want %q", raw, err, want)
 	}
