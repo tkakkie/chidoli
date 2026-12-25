@@ -81,7 +81,7 @@ fn main() {
 		"(*(chd_arr_0 *)&value->chdu_links) = (*(const chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]);",
 		"inline void chd_cols_0_write(",
 		"(*(chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]) = (*(const chd_arr_0 *)&value->chdu_links);",
-		"chd_mut[0] = &((chd_arr_0_data *)(void *)(chdu_tiles.p + chd_align_up(chdu_tiles.len * 1, 2)))",
+		"chd_mut[0] = &((chd_arr_0_data *)(void *)(chdu_tiles.p + ((chdu_tiles.len * 1 + 1) & -2)))",
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("missing generated C %q", want)

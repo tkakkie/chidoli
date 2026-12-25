@@ -1157,3 +1157,369 @@ func TestCheckCLI(t *testing.T) {
 		}
 	})
 }
+
+// TestCheckMatchesBuildDiagnostics checks rules 12.7 and 13.1: when a program
+// has one or several compile errors, `chidoli check` and `chidoli build` write
+// the exact same standard error byte for byte and exit with code 1.
+func TestCheckMatchesBuildDiagnostics(t *testing.T) {
+	runner, listed := setupListedTest(t, checkSectionEntry)
+
+	cases := []struct {
+		name   string
+		entry  string
+		errors int
+		help   bool
+		files  map[string]string
+	}{
+		{
+			name:   "single_error_no_help",
+			entry:  "a.chi",
+			errors: 1,
+			files: map[string]string{
+				"a.chi": "fn main() {\n    print(missing)\n}\n",
+			},
+		},
+		{
+			name:   "single_error_with_help",
+			entry:  "a.chi",
+			errors: 1,
+			help:   true,
+			files: map[string]string{
+				"a.chi": "/* block */\nfn main() {}\n",
+			},
+		},
+		{
+			name:   "several_errors_one_file",
+			entry:  "a.chi",
+			errors: 3,
+			files: map[string]string{
+				"a.chi": "fn first() {\n" +
+					"    print(missing_a)\n" +
+					"}\n\n" +
+					"fn second() {\n" +
+					"    let x: i32 = true\n" +
+					"    print(x)\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    first()\n" +
+					"    second()\n" +
+					"    let a: [2]i32 = [1, 2]\n" +
+					"    let b = copy(a[0])\n" +
+					"    print(b)\n" +
+					"}\n",
+			},
+		},
+		{
+			name:   "several_errors_multi_module",
+			entry:  "main.chi",
+			errors: 2, // one for each declaration (17.1)
+			files: map[string]string{
+				"main.chi": "import helper\n\n" +
+					"fn main() {\n" +
+					"    print(helper.secret())\n" +
+					"    print(missing_main)\n" +
+					"}\n",
+				"helper.chi": "fn secret() -> i64 {\n" +
+					"    return missing_helper\n" +
+					"}\n",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for name, src := range tc.files {
+				writeCLIFile(t, filepath.Join(dir, name), src)
+			}
+			buildRes := runner.execCmd(dir, runner.bin, "build", tc.entry)
+			failListed(t, listed, runner.checkExecOK(buildRes, 1, "build", nil))
+			if buildRes.stdout != "" {
+				failListed(t, listed, errors.New(formatFailure("build: expected empty stdout", buildRes, nil)))
+			}
+			if buildRes.stderr == "" {
+				failListed(t, listed, errors.New(formatFailure("build: expected non-empty stderr", buildRes, nil)))
+			}
+			if n := strings.Count("\n"+buildRes.stderr, "\nerror["); n != tc.errors {
+				failListed(t, listed, fmt.Errorf("build: %d errors, want %d:\n%s", n, tc.errors, buildRes.stderr))
+			}
+			if tc.help && !strings.Contains(buildRes.stderr, "\nhelp: ") {
+				failListed(t, listed, fmt.Errorf("build: no help line:\n%s", buildRes.stderr))
+			}
+
+			checkRes := runner.execCmd(dir, runner.bin, "check", tc.entry)
+			failListed(t, listed, runner.checkExecOK(checkRes, 1, "check", nil))
+			if checkRes.stdout != "" {
+				failListed(t, listed, errors.New(formatFailure("check: expected empty stdout", checkRes, nil)))
+			}
+			if checkRes.stderr != buildRes.stderr {
+				failListed(t, listed, fmt.Errorf("check stderr differs from build stderr:\n%s", diffOutput(buildRes.stderr, checkRes.stderr)))
+			}
+		})
+	}
+}
+
+// checkHelpPathNamesInOrder verifies that each name in wantNames appears in
+// help in order as a standalone name (not as part of a longer identifier or
+// dotted module.name pair), as required by rule 29.6 for E5018.
+func checkHelpPathNamesInOrder(help string, wantNames []string) error {
+	pos := 0
+	for _, name := range wantNames {
+		found := -1
+		for search := pos; search <= len(help)-len(name); {
+			rel := strings.Index(help[search:], name)
+			if rel < 0 {
+				break
+			}
+			at := search + rel
+			end := at + len(name)
+			leftOK := at == 0 || (!isIdentPart(help[at-1]) && !(help[at-1] == '.' && at >= 2 && isIdentPart(help[at-2])))
+			rightOK := end == len(help) || (!isIdentPart(help[end]) && !(help[end] == '.' && end+1 < len(help) && isIdentStart(help[end+1])))
+			if leftOK && rightOK {
+				found = end
+				break
+			}
+			search = at + 1
+		}
+		if found < 0 {
+			return fmt.Errorf("help line %q missing path name %q in order (want %v)", help, name, wantNames)
+		}
+		pos = found
+	}
+	return nil
+}
+
+func TestCheckHelpPathNamesInOrder(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		help    string
+		want    []string
+		wantErr string
+	}{
+		{
+			name: "spec_example",
+			help: "`spawn` calls `grow`, which calls `alloc_list`.",
+			want: []string{"spawn", "grow", "alloc_list"},
+		},
+		{
+			name: "sentence_period_without_backticks",
+			help: "spawn calls grow, which calls alloc_list.",
+			want: []string{"spawn", "grow", "alloc_list"},
+		},
+		{
+			name: "module_qualified",
+			help: "`work.spawn` calls `work.grow`, which calls `alloc_list`.",
+			want: []string{"work.spawn", "work.grow", "alloc_list"},
+		},
+		{
+			name:    "out_of_order",
+			help:    "`grow` calls `spawn`, which calls `alloc_list`.",
+			want:    []string{"spawn", "grow", "alloc_list"},
+			wantErr: `missing path name "grow"`,
+		},
+		{
+			name:    "unqualified_does_not_match_qualified",
+			help:    "`work.spawn` calls `work.grow`, which calls `alloc_list`.",
+			want:    []string{"spawn", "grow", "alloc_list"},
+			wantErr: `missing path name "spawn"`,
+		},
+		{
+			name:    "prefix_does_not_match_longer_name",
+			help:    "`spawner` calls `grow`, which calls `alloc_list`.",
+			want:    []string{"spawn", "grow", "alloc_list"},
+			wantErr: `missing path name "spawn"`,
+		},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			checkErrSubstr(t, checkHelpPathNamesInOrder(tc.help, tc.want), tc.wantErr)
+		})
+	}
+}
+
+// TestNoallocE5018HelpPath checks rules 12.7, 13.1, and 29.6: for E5018 on a
+// call of a function that reaches a memory source, the help line names the
+// path in order (ending with the built-in, external function, or `arena`, and
+// qualifying functions of other modules with `<module>.<name>`), and `check`
+// and `build` write the same standard error byte for byte.
+func TestNoallocE5018HelpPath(t *testing.T) {
+	const (
+		cmdDir   = "../compiler/cmd/chidoli"
+		listFile = "../compiler/conformance.txt"
+	)
+	requireImplDir(t, "compiler", cmdDir)
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	listed := anySectionTestListed(allTests, required, suiteVersions, "29") && required[checkSectionEntry]
+	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
+		t.Skipf("section 29 and %q not both listed in %s; set CHIDOLI_ALL=1 to run", checkSectionEntry, listFile)
+	}
+	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout}
+
+	cases := []struct {
+		name       string
+		entry      string
+		files      map[string]string
+		wantPrefix string
+		wantNames  []string
+	}{
+		{
+			name:  "same_module_builtin",
+			entry: "a.chi",
+			files: map[string]string{
+				"a.chi": "@noalloc\n" +
+					"fn update(a: mut Arena) {\n" +
+					"    spawn(mut a)\n" +
+					"}\n\n" +
+					"fn spawn(a: mut Arena) {\n" +
+					"    grow(mut a)\n" +
+					"}\n\n" +
+					"fn grow(a: mut Arena) {\n" +
+					"    let xs: List[i64] = alloc_list(mut a, 4)\n" +
+					"    print(xs.len)\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    arena storage(256) {\n" +
+					"        update(mut storage)\n" +
+					"    }\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] a.chi:3:5:",
+			wantNames:  []string{"spawn", "grow", "alloc_list"},
+		},
+		{
+			name:  "same_module_arena",
+			entry: "a.chi",
+			files: map[string]string{
+				"a.chi": "@noalloc\n" +
+					"fn entry() {\n" +
+					"    step_one()\n" +
+					"}\n\n" +
+					"fn step_one() {\n" +
+					"    step_two()\n" +
+					"}\n\n" +
+					"fn step_two() {\n" +
+					"    arena scratch(64) {}\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    entry()\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] a.chi:3:5:",
+			wantNames:  []string{"step_one", "step_two", "arena"},
+		},
+		{
+			name:  "same_module_extern",
+			entry: "a.chi",
+			files: map[string]string{
+				"a.chi": "extern \"abs\" fn raw_abs(x: i32) -> i32\n\n" +
+					"@noalloc\n" +
+					"fn entry() -> i32 {\n" +
+					"    return wrap(-1)\n" +
+					"}\n\n" +
+					"fn wrap(x: i32) -> i32 {\n" +
+					"    return raw_abs(x)\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    print(entry())\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] a.chi:5:12:",
+			wantNames:  []string{"wrap", "raw_abs"},
+		},
+		{
+			name:  "other_module_builtin",
+			entry: "main.chi",
+			files: map[string]string{
+				"main.chi": "import work\n\n" +
+					"@noalloc\n" +
+					"fn update(a: mut Arena) {\n" +
+					"    work.spawn(mut a)\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    arena storage(256) {\n" +
+					"        update(mut storage)\n" +
+					"    }\n" +
+					"}\n",
+				"work.chi": "pub fn spawn(a: mut Arena) {\n" +
+					"    grow(mut a)\n" +
+					"}\n\n" +
+					"fn grow(a: mut Arena) {\n" +
+					"    let xs: List[i64] = alloc_list(mut a, 4)\n" +
+					"    print(xs.len)\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] main.chi:5:10:",
+			wantNames:  []string{"work.spawn", "work.grow", "alloc_list"},
+		},
+		{
+			name:  "mixed_modules_arena",
+			entry: "main.chi",
+			files: map[string]string{
+				"main.chi": "import work\n\n" +
+					"@noalloc\n" +
+					"fn entry() {\n" +
+					"    local_step()\n" +
+					"}\n\n" +
+					"fn local_step() {\n" +
+					"    work.deep()\n" +
+					"}\n\n" +
+					"fn main() {\n" +
+					"    entry()\n" +
+					"}\n",
+				"work.chi": "pub fn deep() {\n" +
+					"    arena scratch(64) {}\n" +
+					"}\n",
+			},
+			wantPrefix: "error[E5018] main.chi:5:5:",
+			wantNames:  []string{"local_step", "work.deep", "arena"},
+		},
+	}
+
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			for name, src := range tc.files {
+				writeCLIFile(t, filepath.Join(dir, name), src)
+			}
+			buildRes := runner.execCmd(dir, runner.bin, "build", tc.entry)
+			failListed(t, listed, runner.checkExecOK(buildRes, 1, "build", nil))
+			if buildRes.stdout != "" {
+				failListed(t, listed, errors.New(formatFailure("build: expected empty stdout", buildRes, nil)))
+			}
+
+			checkRes := runner.execCmd(dir, runner.bin, "check", tc.entry)
+			failListed(t, listed, runner.checkExecOK(checkRes, 1, "check", nil))
+			if checkRes.stdout != "" {
+				failListed(t, listed, errors.New(formatFailure("check: expected empty stdout", checkRes, nil)))
+			}
+			if checkRes.stderr != buildRes.stderr {
+				failListed(t, listed, fmt.Errorf("check stderr differs from build stderr:\n%s", diffOutput(buildRes.stderr, checkRes.stderr)))
+			}
+			if err := checkCompileErrorDiagnostic(checkRes.stderr, tc.wantPrefix, true); err != nil {
+				failListed(t, listed, errors.New(formatFailure(err.Error(), checkRes, nil)))
+			}
+			lines, err := splitStderrLines(checkRes.stderr)
+			if err != nil {
+				failListed(t, listed, err)
+			}
+			helpText := strings.TrimPrefix(lines[1], "help: ")
+			if err := checkHelpPathNamesInOrder(helpText, tc.wantNames); err != nil {
+				failListed(t, listed, errors.New(formatFailure(err.Error(), checkRes, nil)))
+			}
+		})
+	}
+}

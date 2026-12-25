@@ -1,0 +1,13 @@
+@noalloc //no heap
+
+//between
+
+
+//still inside
+
+pub  fn  half(n: i64) -> i64 {
+    return n / 2
+}
+@noalloc
+
+pub  extern "mix_audio" fn mix(out: mut []f32)

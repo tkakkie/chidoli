@@ -1291,9 +1291,24 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
+	res := execResult{cmd: strings.TrimSpace(filepath.Base(name) + " " + strings.Join(args, " "))}
+
+	outR, outW, err := os.Pipe()
+	if err != nil {
+		res.exitCode, res.startErr = -1, err
+		return res
+	}
+	errR, errW, err := os.Pipe()
+	if err != nil {
+		_ = outR.Close()
+		_ = outW.Close()
+		res.exitCode, res.startErr = -1, err
+		return res
+	}
+
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
-	// Start the command in its own process group so a timeout or post-Run
+	// Start the command in its own process group so a timeout or post-Wait
 	// cleanup ends the whole group, including children that hold stdout or
 	// stderr open. Because commands run in groups of their own, an interrupt
 	// from the terminal does not reach them.
@@ -1308,34 +1323,99 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		}
 		return err
 	}
-	// Go calls cmd.Cancel only while the first process runs. If the first
-	// process exits and a child still holds stdout or stderr open (in this
-	// group or another), Run stops waiting after waitDelay with
-	// exec.ErrWaitDelay, or with the exit status of the first process if that
-	// is not 0; the output may then be cut off.
-	cmd.WaitDelay = waitDelay
 	env := append([]string{}, os.Environ()...)
 	env = append(env, r.env...)
 	env = append(env, extraEnv...)
 	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.Stdout, cmd.Stderr = outW, errW
+	// The pipes are read below, so this only ends a first process that is still
+	// there after cmd.Cancel, for example in another process group.
+	cmd.WaitDelay = waitDelay
 
-	res := execResult{cmd: strings.TrimSpace(filepath.Base(name) + " " + strings.Join(args, " "))}
-	err := cmd.Run()
+	if err := cmd.Start(); err != nil {
+		_ = outW.Close()
+		_ = errW.Close()
+		_ = outR.Close()
+		_ = errR.Close()
+		res.exitCode, res.startErr = -1, err
+		return res
+	}
+	_ = outW.Close()
+	_ = errW.Close()
+
+	var stdout, stderr bytes.Buffer
+	var outCopyErr, errCopyErr error
+	ioDone := make(chan struct{})
+	go func() {
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, outCopyErr = io.Copy(&stdout, outR)
+		}()
+		go func() {
+			defer wg.Done()
+			_, errCopyErr = io.Copy(&stderr, errR)
+		}()
+		wg.Wait()
+		close(ioDone)
+	}()
+
+	waitErr := cmd.Wait()
+	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
+	waitExpired := false
+	if !timedOut {
+		// Wait for both output pipes to close after the first process exits,
+		// regardless of its exit status. Go's exec.Cmd.WaitDelay only reports
+		// exec.ErrWaitDelay when the first process exited with status 0.
+		timer := time.NewTimer(waitDelay)
+		select {
+		case <-ioDone:
+		case <-timer.C:
+			waitExpired = true
+		case <-ctx.Done():
+			timedOut = true
+		}
+		timer.Stop()
+		select {
+		case <-ioDone: // the output is complete, even if the time ended too
+			waitExpired, timedOut = false, false
+		default:
+		}
+	}
 	if cmd.Process != nil && cmd.Process.Pid > 0 {
 		// Whatever is left of the group; ESRCH if nothing is.
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
+	if timedOut {
+		// What the group wrote before it was killed is still in the pipes.
+		select {
+		case <-ioDone:
+		case <-time.After(waitDelay):
+		}
+	}
+	// Closing the read ends unblocks the copying goroutines if a child still
+	// holds a pipe open (for example after escaping the process group).
+	_ = outR.Close()
+	_ = errR.Close()
+	<-ioDone
+
 	res.stdout, res.stderr = stdout.String(), stderr.String()
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	switch {
+	case timedOut:
 		res.timedOut, res.exitCode = true, -1
-	} else if err != nil {
+	case waitExpired:
+		res.exitCode, res.startErr = -1, exec.ErrWaitDelay
+	case outCopyErr != nil:
+		res.exitCode, res.startErr = -1, fmt.Errorf("reading stdout: %w", outCopyErr)
+	case errCopyErr != nil:
+		res.exitCode, res.startErr = -1, fmt.Errorf("reading stderr: %w", errCopyErr)
+	case waitErr != nil:
 		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
+		if errors.As(waitErr, &exitErr) {
 			res.exitCode = exitErr.ExitCode()
 		} else {
-			res.exitCode, res.startErr = -1, err
+			res.exitCode, res.startErr = -1, waitErr
 		}
 	}
 	return res
