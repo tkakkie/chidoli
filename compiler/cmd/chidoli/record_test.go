@@ -659,6 +659,37 @@ func TestReplayCopy(t *testing.T) {
 	}
 }
 
+// 18.4. Force a refill at every byte of a maximum-length value. Read a
+// directory to exercise ferror after opening the stream successfully.
+func TestReplayReads(t *testing.T) {
+	dir := linkDir(t)
+	var c, stderr bytes.Buffer
+	c.WriteString("#define main chd_test_program\n")
+	_, d, err := sourceToC(options{source: "p.chi", replay: "r"}, []byte("fn main() {}\n"), func() (io.Writer, error) { return &c, nil })
+	if err != nil || d != nil {
+		t.Fatalf("translate: %v %v", d, err)
+	}
+	c.WriteString(`
+#undef main
+int main(int argc, char **argv) {
+    if (argc != 2) return 1;
+    chd_record = fopen(argv[1], "rb");
+    if (!chd_record || setvbuf(chd_record, NULL, _IONBF, 0) != 0) return 2;
+    return chd_trace_clock(1, 4) != INT64_MIN || chd_next() != EOF;
+}
+`)
+	file := testFile(t, filepath.Join(dir, "replay.c"), c.String(), 0600)
+	exe := filepath.Join(dir, "program")
+	if code, err := interrupts(nil).compileC(compilerName(), file, exe, false, &stderr); code != 0 || err != nil {
+		t.Fatalf("compile: %d %v\n%s", code, err, &stderr)
+	}
+	testFile(t, "r", "clock -9223372036854775808\n", 0600)
+	if out, err := testCommand(t, exe, "r").CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("split value: %v %q", err, out)
+	}
+	checkExit(t, testCommand(t, exe, dir).Run(), 103)
+}
+
 // 19.2, 19.5. Exercise the largest prefix, including the wrapper frame
 // check, and verify that replay emits neither symbol declarations nor keepers.
 func TestRecordMaximumCall(t *testing.T) {

@@ -48,7 +48,7 @@ func TestRuntimeBytes(t *testing.T) {
 			"3415f35d6798f042f0161991816be7de791bc2ffa6dfd6974be3ba56d498275e"},
 		{"replay", Recording{Hash: hash, Replay: true}, 0,
 			"50d91c98d3cfac4e438646fecb47920c1fb8f1d61b1465f131d16435e76bba7e",
-			"aa2f6ed8300cc9d09dea87d07d46c762687760f97b7ea33de0213bd883504137"},
+			"e15cac51f69a44bb0f283b2b7de775286d7a0964fd268e5eb7a530e381836961"},
 		{"pool", Recording{}, 1,
 			"f4a5cf9cd456418c83229ad42dfad48a2b08783c39be93107bb639e48ea7ebf3",
 			"609f67fa7240788a0467eaecd04f3499f1194611f5455a413d684d796552f40d"},
