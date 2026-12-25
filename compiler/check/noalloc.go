@@ -148,7 +148,7 @@ func (site memorySite) help(program *ast.Program, file lexer.FileIndex) string {
 	for i, name := range names {
 		if functions > 8 && i >= 4 && i < functions-4 {
 			if i == 4 {
-				help.WriteString(" calls …")
+				help.WriteString(", which calls …")
 			}
 			continue
 		}

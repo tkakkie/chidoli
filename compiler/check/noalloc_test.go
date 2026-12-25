@@ -63,6 +63,32 @@ func TestNoAllocDeepChain(t *testing.T) {
 	}
 }
 
+func TestNoAllocHelpChainLength(t *testing.T) {
+	for _, tc := range []struct {
+		names string
+		want  string
+	}{
+		{"abcdwxyz", "`a` calls `b`, which calls `c`, which calls `d`, which calls `w`, which calls `x`, which calls `y`, which calls `z`, which calls `arena`."},
+		{"abcdewxyz", "`a` calls `b`, which calls `c`, which calls `d`, which calls …, which calls `w`, which calls `x`, which calls `y`, which calls `z`, which calls `arena`."},
+	} {
+		t.Run(fmt.Sprint(len(tc.names)), func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString("@noalloc\nfn main() {\n    a()\n}\n")
+			for i := 0; i < len(tc.names)-1; i++ {
+				fmt.Fprintf(&source, "\nfn %c() {\n    %c()\n}\n", tc.names[i], tc.names[i+1])
+			}
+			source.WriteString("\nfn z() {\n    arena storage(64) {}\n}\n")
+			d := Check(parse(t, source.String()))
+			if d == nil || d.Code != "E5018" || d.Line != 3 || d.Column != 5 {
+				t.Fatalf("got %+v, want E5018 at a", d)
+			}
+			if d.Help != tc.want {
+				t.Fatalf("help = %q, want %q", d.Help, tc.want)
+			}
+		})
+	}
+}
+
 func TestNoAllocCycleWithoutSource(t *testing.T) {
 	const source = `@noalloc
 fn update(a: mut Arena, values: mut List[i64]) {
