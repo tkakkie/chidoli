@@ -40,7 +40,8 @@ static void *bench_main(void *arg) {
     }
     double sum = 0.0;
     for (int64_t i = 0; i < COUNT; i++) {
-        sum += (double)particles[i].x + (double)particles[i].y + (double)particles[i].vx + (double)particles[i].vy;
+        sum += (double)particles[i].x + (double)particles[i].y * 2.0 +
+               (double)particles[i].vx * 4.0 + (double)particles[i].vy * 8.0;
     }
     printf("%.17g\n", sum);
     return NULL;

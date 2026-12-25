@@ -92,6 +92,7 @@ fn main() {
         for frame in 0..(warmup_frames + measured_frames) {
             let t0 = clock_ns()
             var acc: f64 = 0.0
+            var mix: i64 = 0
             for i in 0..handles.len {
                 match get(pool, handles[i]) {
                     Some(a) {
@@ -102,6 +103,7 @@ fn main() {
                         updated.s0 += updated.x * 0.001
                         updated.ticks += 1
                         updated.score += updated.state
+                        mix = wrapping_add(wrapping_mul(mix, 31), updated.id)
                         match set(mut pool, handles[i], updated) {
                             Some(prev) {
                                 acc += prev.s0
@@ -112,7 +114,7 @@ fn main() {
                     None {}
                 }
             }
-            total += acc
+            total += acc + f64(mix % 1000003)
             let t1 = clock_ns()
             if frame >= warmup_frames {
                 times[frame - warmup_frames] = t1 - t0

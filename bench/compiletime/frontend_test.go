@@ -260,6 +260,156 @@ func TestCompareFrontEndDecisions(t *testing.T) {
 	})
 }
 
+// TestCompareFrontEndBaselineRemeasureFailure checks D26 for item 1: a
+// baseline that worked in the first measurement and fails during slowdown
+// re-measurement (completely or by dropping the slow sub-benchmark) is a
+// measurement failure (exit code 2) that keeps the first measurement's results,
+// while a baseline that never worked stays "no baseline".
+func TestCompareFrontEndBaselineRemeasureFailure(t *testing.T) {
+	slowerOne := func(target string, mult float64) func(int) (feSample, error) {
+		var cc int
+		return func(iter int) (feSample, error) {
+			s, err := feConst(1000, 50, &cc)(iter)
+			v := s[target]
+			v.ns *= mult
+			s[target] = v
+			return s, err
+		}
+	}
+
+	t.Run("baseline fails completely on second measurement", func(t *testing.T) {
+		baseCalls := 0
+		base := func(iter int) (feSample, error) {
+			baseCalls++
+			// runs=2 -> warm-up + 2 timed runs = 3 calls in the first measurement.
+			if baseCalls <= 3 {
+				var dummy int
+				return feConst(1000, 50, &dummy)(iter)
+			}
+			return nil, errors.New("baseline failed on re-measurement")
+		}
+		cur, rows, reg, err := compareFrontEnd(2, true, base, slowerOne("Program/10000", 1.2), allSame)
+		if err == nil {
+			t.Fatal("baseline failure on second measurement succeeded, want error")
+		}
+		if reg {
+			t.Fatalf("reg = true, want false")
+		}
+		if len(cur) != 2*len(feBenches) || len(rows) != 2*len(feBenches) {
+			t.Fatalf("len(cur)=%d len(rows)=%d, want %d each", len(cur), len(rows), 2*len(feBenches))
+		}
+		byItem := map[string]compareRow{}
+		for _, r := range rows {
+			byItem[r.item] = r
+		}
+		slow := byItem["1: Front-end time (Program/10000)"]
+		if !slow.hasBase || slow.result != "slowdown (re-measurement failed)" {
+			t.Fatalf("Program/10000 time = %+v, want hasBase=true result='slowdown (re-measurement failed)'", slow)
+		}
+		if slow.base.med != 1000*10000 || slow.cur.med != 1200*10000 {
+			t.Fatalf("Program/10000 medians = (base %v, cur %v), want first measurement (1e7, 1.2e7)", slow.base.med, slow.cur.med)
+		}
+		okRow := byItem["1: Front-end time (Program/1000)"]
+		if !okRow.hasBase || okRow.result != "ok" {
+			t.Fatalf("Program/1000 time = %+v, want hasBase=true result='ok'", okRow)
+		}
+		bytesRow := byItem["1: Front-end bytes (Program/10000)"]
+		if !bytesRow.hasBase || bytesRow.result != "recorded" {
+			t.Fatalf("Program/10000 bytes = %+v, want hasBase=true result='recorded'", bytesRow)
+		}
+		if code := exitCode(err != nil, reg, false); code != 2 {
+			t.Fatalf("exitCode = %d, want 2", code)
+		}
+	})
+
+	t.Run("baseline drops slow sub-benchmark on second measurement", func(t *testing.T) {
+		baseCalls := 0
+		base := func(iter int) (feSample, error) {
+			baseCalls++
+			var dummy int
+			s, err := feConst(1000, 50, &dummy)(iter)
+			if baseCalls > 3 {
+				delete(s, "Program/10000")
+			}
+			return s, err
+		}
+		_, rows, reg, err := compareFrontEnd(2, true, base, slowerOne("Program/10000", 1.2), allSame)
+		if err == nil {
+			t.Fatal("missing sub-benchmark on second measurement succeeded, want error")
+		}
+		if reg {
+			t.Fatalf("reg = true, want false")
+		}
+		byItem := map[string]compareRow{}
+		for _, r := range rows {
+			byItem[r.item] = r
+		}
+		slow := byItem["1: Front-end time (Program/10000)"]
+		if !slow.hasBase || slow.result != "slowdown (re-measurement failed)" {
+			t.Fatalf("Program/10000 time = %+v, want hasBase=true result='slowdown (re-measurement failed)'", slow)
+		}
+		if slow.base.med != 1000*10000 || slow.cur.med != 1200*10000 {
+			t.Fatalf("Program/10000 medians = (base %v, cur %v), want first measurement (1e7, 1.2e7)", slow.base.med, slow.cur.med)
+		}
+		if code := exitCode(err != nil, reg, false); code != 2 {
+			t.Fatalf("exitCode = %d, want 2", code)
+		}
+	})
+
+	t.Run("regression beside a missing sub-benchmark", func(t *testing.T) {
+		baseCalls := 0
+		base := func(iter int) (feSample, error) {
+			baseCalls++
+			var dummy int
+			s, err := feConst(1000, 50, &dummy)(iter)
+			if baseCalls > 3 {
+				delete(s, "Program/10000")
+			}
+			return s, err
+		}
+		slower := slowerOne("Program/10000", 1.2)
+		cur := func(iter int) (feSample, error) {
+			s, err := slower(iter)
+			v := s["Program/1000"]
+			v.ns *= 1.2
+			s["Program/1000"] = v
+			return s, err
+		}
+		_, rows, reg, err := compareFrontEnd(2, true, base, cur, allSame)
+		if !errors.Is(err, errBaselineRemeasure) || !reg {
+			t.Fatalf("err=%v reg=%v, want a failed re-measurement and a regression", err, reg)
+		}
+		results := map[string]string{}
+		for _, r := range rows {
+			results[r.item] = r.result
+		}
+		if got := results["1: Front-end time (Program/1000)"]; got != "regression" {
+			t.Errorf("Program/1000: %q, want regression", got)
+		}
+		if got := results["1: Front-end time (Program/10000)"]; got != "slowdown (re-measurement failed)" {
+			t.Errorf("Program/10000: %q, want a failed re-measurement", got)
+		}
+	})
+
+	t.Run("baseline never worked stays no baseline", func(t *testing.T) {
+		var cc int
+		_, rows, reg, err := compareFrontEnd(2, true, func(int) (feSample, error) {
+			return nil, errors.New("no front-end benchmark")
+		}, feConst(1000, 50, &cc), allSame)
+		if err != nil || reg {
+			t.Fatalf("err=%v reg=%v, want nil/false", err, reg)
+		}
+		for _, r := range rows {
+			if r.hasBase || r.result != "no baseline" {
+				t.Fatalf("row %+v, want hasBase=false result='no baseline'", r)
+			}
+		}
+		if code := exitCode(false, reg, false); code != 0 {
+			t.Fatalf("exitCode = %d, want 0", code)
+		}
+	})
+}
+
 func TestFrontEndLinearityAndThroughput(t *testing.T) {
 	var calls int
 	_, cur, _, err := measureFrontEnd(1, true, nil, feConst(1000, 50, &calls))

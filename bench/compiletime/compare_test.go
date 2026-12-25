@@ -508,6 +508,65 @@ func TestCompareItemDecisions(t *testing.T) {
 	})
 }
 
+// TestCompareItemBaselineRemeasureFailure checks D26: a baseline that worked
+// in the first measurement and fails during slowdown re-measurement is a
+// measurement failure (exit code 2) that keeps the first measurement's result,
+// while a baseline that never worked stays "no baseline".
+func TestCompareItemBaselineRemeasureFailure(t *testing.T) {
+	t.Run("baseline fails on second measurement", func(t *testing.T) {
+		baseCalls := 0
+		base := func(int) (time.Duration, error) {
+			baseCalls++
+			// runs=2 -> warm-up + 2 timed runs = 3 calls in the first measurement.
+			if baseCalls <= 3 {
+				return 100 * time.Millisecond, nil
+			}
+			return 0, errors.New("baseline crashed on re-measurement")
+		}
+		cur := func(int) (time.Duration, error) {
+			return 120 * time.Millisecond, nil
+		}
+		c, cmp, reg, err := compareItem("3: Build 1,000 lines", 2, true, base, cur)
+		if err == nil {
+			t.Fatal("baseline failure on second measurement succeeded, want error")
+		}
+		if reg {
+			t.Fatalf("reg = true, want false")
+		}
+		if !cmp.hasBase {
+			t.Fatalf("cmp.hasBase = false (result=%q), want first measurement kept", cmp.result)
+		}
+		if cmp.base.med != float64(100*time.Millisecond) || cmp.cur.med != float64(120*time.Millisecond) || c.med != float64(120*time.Millisecond) {
+			t.Fatalf("medians = (base %v, cur %v, ret %v), want (100ms, 120ms, 120ms)", cmp.base.med, cmp.cur.med, c.med)
+		}
+		if cmp.result != "slowdown (re-measurement failed)" {
+			t.Fatalf("cmp.result = %q, want %q", cmp.result, "slowdown (re-measurement failed)")
+		}
+		if code := exitCode(err != nil, reg, false); code != 2 {
+			t.Fatalf("exitCode = %d, want 2", code)
+		}
+	})
+
+	t.Run("baseline never worked stays no baseline", func(t *testing.T) {
+		base := func(int) (time.Duration, error) {
+			return 0, errors.New("baseline rejected workload")
+		}
+		cur := func(int) (time.Duration, error) {
+			return 120 * time.Millisecond, nil
+		}
+		c, cmp, reg, err := compareItem("3: Build Appendix G", 2, true, base, cur)
+		if err != nil {
+			t.Fatalf("unexpected err: %v", err)
+		}
+		if reg || cmp.hasBase || cmp.result != "no baseline" || c.med != float64(120*time.Millisecond) {
+			t.Fatalf("got c=%+v cmp=%+v reg=%v, want no baseline with cur=120ms", c, cmp, reg)
+		}
+		if code := exitCode(false, reg, false); code != 0 {
+			t.Fatalf("exitCode = %d, want 0", code)
+		}
+	})
+}
+
 func TestJSONReadWrite(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "out.json")
@@ -733,5 +792,40 @@ func TestDurationResultCalibrationChoice(t *testing.T) {
 	r, it, missed = durationResult("display", "stable", s, 0, true, cal, ref, factor)
 	if missed || r.status != "recorded" || r.target != "none" || it.Target != 0 {
 		t.Fatalf("zero target: missed=%v row=%+v item=%+v, want recorded/none", missed, r, it)
+	}
+}
+
+// D26: a failed re-measurement fails the whole run, also beside a regression,
+// and the comparisons after it still count.
+func TestComparisonOutcome(t *testing.T) {
+	failed := fmt.Errorf("%w: item", errBaselineRemeasure)
+	for _, tc := range []struct {
+		name string
+		regs []bool
+		errs []error
+		want int
+	}{
+		{"nothing found", []bool{false, false}, []error{nil, nil}, 0},
+		{"regression", []bool{true, false}, []error{nil, nil}, 3},
+		{"failed", []bool{false, false}, []error{failed, nil}, 2},
+		{"regression, then failed", []bool{true, false}, []error{nil, failed}, 2},
+		{"failed, then regression", []bool{false, true}, []error{failed, nil}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var o comparisonOutcome
+			for i, reg := range tc.regs {
+				if err := o.add(reg, tc.errs[i]); err != nil {
+					t.Fatalf("add: %v", err)
+				}
+			}
+			if got := o.exitCode(false); got != tc.want {
+				t.Errorf("exitCode = %d, want %d", got, tc.want)
+			}
+		})
+	}
+	other := errors.New("compiler crashed")
+	var o comparisonOutcome
+	if err := o.add(false, other); !errors.Is(err, other) || o.measurementFailed {
+		t.Errorf("add(other error) = %v, failed = %v, want the error itself and false", err, o.measurementFailed)
 	}
 }

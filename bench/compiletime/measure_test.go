@@ -218,15 +218,16 @@ func TestSetupGoBuildCopyCopiesEmbeddedFiles(t *testing.T) {
 }
 
 // fakeCompiler writes a script that logs its arguments, one per line and a
-// "---" after each call, to the file named by $FAKE_LOG, and creates the file
-// of --emit-c. It returns the script's path.
+// "---" after each call, to the file named by $FAKE_LOG, and creates non-empty
+// outputs for -o (executable) and --emit-c (regular file).
 func fakeCompiler(t *testing.T) (bin, log string) {
 	t.Helper()
 	dir := t.TempDir()
 	bin = filepath.Join(dir, "chidoli")
 	log = filepath.Join(dir, "args.log")
 	script := "#!/bin/sh\nprev=\nfor a in \"$@\"; do\n    printf '%s\\n' \"$a\" >> \"$FAKE_LOG\"\n" +
-		"    if [ \"$prev\" = --emit-c ]; then : > \"$a\"; fi\n    prev=$a\ndone\necho --- >> \"$FAKE_LOG\"\n"
+		"    if [ \"$prev\" = -o ]; then printf '#!/bin/sh\\n' > \"$a\" && chmod +x \"$a\"; fi\n" +
+		"    if [ \"$prev\" = --emit-c ]; then printf '/* c */\\n' > \"$a\"; fi\n    prev=$a\ndone\necho --- >> \"$FAKE_LOG\"\n"
 	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -318,8 +319,9 @@ func TestBuildRunnersPassNoCache(t *testing.T) {
 	}
 }
 
-// TestLateErrorRejectsEarlyLine checks E3-10: the late-error measurement
-// requires the injected error's line number and rejects an early E4001.
+// TestLateErrorRejectsEarlyLine checks 13.1, 13.3, and E3-10: the late-error
+// measurement requires the injected error's line and column, rejecting both an
+// early E4001 and a wrong column on the right line.
 func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	var late *workload
 	for _, w := range buildWorkloads() {
@@ -335,8 +337,13 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	if wantLine <= 1 {
 		t.Fatalf("LateErrorLine = %d, want > 1", wantLine)
 	}
-	if want := fmt.Sprintf("error[E4001] late10k.chi:%d:", wantLine); late.wantErr != want {
+	if want := fmt.Sprintf("error[E4001] late10k.chi:%d:24:", wantLine); late.wantErr != want {
 		t.Fatalf("wantErr = %q, want %q", late.wantErr, want)
+	}
+	// LateError(4) uses "    var total: i64 = true", where "true" starts at column 22.
+	late4 := gen.LateError(4)
+	if got, want := lateErrorPrefix("late4.chi", late4), fmt.Sprintf("error[E4001] late4.chi:%d:22:", gen.LateErrorLine(late4)); got != want {
+		t.Fatalf("lateErrorPrefix(late4.chi) = %q, want %q", got, want)
 	}
 	writeFake := func(msg string) string {
 		t.Helper()
@@ -355,13 +362,66 @@ func TestLateErrorRejectsEarlyLine(t *testing.T) {
 	if _, err := earlyFn(0); err == nil {
 		t.Fatal("early E4001 diagnostic on line 1 was accepted, want error")
 	}
-	lateBin := writeFake(late.wantErr + "5: type mismatch")
+	wrongColBin := writeFake(fmt.Sprintf("error[E4001] late10k.chi:%d:5: wrong column", wantLine))
+	wrongColFn, err := makeBuildRunner(wrongColBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wrongColFn(0); err == nil {
+		t.Fatal("wrong column 5 on the right line was accepted, want error")
+	}
+	lateBin := writeFake(late.wantErr + " type mismatch")
 	lateFn, err := makeBuildRunner(lateBin, t.TempDir(), late.files, late.link, late.linkFile, late.wantExit, late.wantErr)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := lateFn(0); err != nil {
-		t.Fatalf("expected late E4001 diagnostic on line %d to be accepted, got %v", wantLine, err)
+		t.Fatalf("expected late E4001 diagnostic at %s to be accepted, got %v", late.wantErr, err)
+	}
+}
+
+// TestCompileErrorForbidsCC checks D26 (2): items 2a and 2b pass a stand-in CC
+// that leaves a marker and fail if the compiler invokes CC on a compile-error path.
+func TestCompileErrorForbidsCC(t *testing.T) {
+	t.Setenv("CC", "/usr/bin/true")
+	lateSrc := gen.LateError(1000)
+	cases := []struct {
+		name    string
+		file    string
+		src     []byte
+		wantErr string
+	}{
+		{"2a lexical error", "lex.chi", []byte(lexicalErrorSrc), "error[E1006] lex.chi:1:1:"},
+		{"2b late error", "late.chi", lateSrc, lateErrorPrefix("late.chi", lateSrc)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			callsCC := filepath.Join(t.TempDir(), "chidoli")
+			script := fmt.Sprintf("#!/bin/sh\n\"$CC\" --version >/dev/null 2>&1 || true\necho '%s err' >&2\nexit 1\n", tc.wantErr)
+			if err := os.WriteFile(callsCC, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			fn, err := makeBuildRunner(callsCC, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", 1, tc.wantErr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := fn(0); err == nil {
+				t.Fatalf("%s: compiler that called CC was accepted, want error", tc.name)
+			}
+
+			noCC := filepath.Join(t.TempDir(), "chidoli")
+			okScript := fmt.Sprintf("#!/bin/sh\necho '%s err' >&2\nexit 1\n", tc.wantErr)
+			if err := os.WriteFile(noCC, []byte(okScript), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			okFn, err := makeBuildRunner(noCC, t.TempDir(), []gen.File{{Name: tc.file, Src: tc.src}}, nil, "", 1, tc.wantErr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := okFn(0); err != nil {
+				t.Fatalf("%s: compiler that did not call CC failed: %v", tc.name, err)
+			}
+		})
 	}
 }
 
@@ -516,4 +576,145 @@ func TestSummarizeDurationsPreservesFraction(t *testing.T) {
 	if got := fmtDurNS(s.med); got != "20.0ms" {
 		t.Fatalf("fmtDurNS(%v) = %q, want 20.0ms (rounded only for display)", s.med, got)
 	}
+}
+
+// TestBuildOutputValidation checks 12.2, 12.3, D26 (3, 4): earlier outputs are
+// removed before each measured run, and a successful run requires a new,
+// non-empty executable and (for --emit-c) a non-empty regular C file.
+func TestBuildOutputValidation(t *testing.T) {
+	writeStandIn := func(t *testing.T, body string) string {
+		t.Helper()
+		p := filepath.Join(t.TempDir(), "chidoli")
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	src := []gen.File{{Name: "p.chi", Src: []byte("fn main() {}\n")}}
+
+	// Parses -o and --emit-c from args into $out and $cfile.
+	const parseArgs = `out=
+cfile=
+prev=
+for a in "$@"; do
+    if [ "$prev" = -o ]; then out=$a; fi
+    if [ "$prev" = --emit-c ]; then cfile=$a; fi
+    prev=$a
+done`
+
+	noopBin := writeStandIn(t, "exit 0")
+	emptyExeBin := writeStandIn(t, parseArgs+"\n: > \"$out\"\nchmod +x \"$out\"\n")
+	nonExecBin := writeStandIn(t, parseArgs+"\nprintf 'x' > \"$out\"\nchmod 0644 \"$out\"\n")
+	exeOnlyBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\n")
+	emptyCBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\n: > \"$cfile\"\n")
+	dirCBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\nmkdir -p \"$cfile\"\n")
+	goodBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\nif [ -n \"$cfile\" ]; then printf 'int main(void){return 0;}\\n' > \"$cfile\"; fi\n")
+
+	t.Run("build missing executable", func(t *testing.T) {
+		fn, err := makeBuildRunner(noopBin, t.TempDir(), src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err == nil {
+			t.Fatal("missing executable was accepted, want error")
+		}
+	})
+
+	t.Run("build empty executable", func(t *testing.T) {
+		fn, err := makeBuildRunner(emptyExeBin, t.TempDir(), src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err == nil {
+			t.Fatal("empty executable was accepted, want error")
+		}
+	})
+
+	t.Run("build non-executable output", func(t *testing.T) {
+		fn, err := makeBuildRunner(nonExecBin, t.TempDir(), src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err == nil {
+			t.Fatal("non-executable output was accepted, want error")
+		}
+	})
+
+	t.Run("build stale executable removed before run", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "p.out"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		fn, err := makeBuildRunner(noopBin, dir, src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err == nil {
+			t.Fatal("stale executable hid missing output, want error")
+		}
+	})
+
+	t.Run("emit-c missing executable", func(t *testing.T) {
+		cOnlyBin := writeStandIn(t, parseArgs+"\nprintf 'int main(void){return 0;}\\n' > \"$cfile\"\n")
+		if _, err := emitCSize(cOnlyBin, t.TempDir(), src, nil, ""); err == nil {
+			t.Fatal("emitCSize accepted missing executable, want error")
+		}
+	})
+
+	t.Run("emit-c missing C file", func(t *testing.T) {
+		if _, err := emitCSize(exeOnlyBin, t.TempDir(), src, nil, ""); err == nil {
+			t.Fatal("emitCSize accepted missing C file, want error")
+		}
+	})
+
+	t.Run("emit-c empty C file", func(t *testing.T) {
+		if _, err := emitCSize(emptyCBin, t.TempDir(), src, nil, ""); err == nil {
+			t.Fatal("emitCSize accepted empty C file, want error")
+		}
+	})
+
+	t.Run("emit-c non-regular C file", func(t *testing.T) {
+		if _, err := emitCSize(dirCBin, t.TempDir(), src, nil, ""); err == nil {
+			t.Fatal("emitCSize accepted directory as C file, want error")
+		}
+	})
+
+	t.Run("emit-c stale C file removed before run", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "p.c"), []byte("stale\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := emitCSize(exeOnlyBin, dir, src, nil, ""); err == nil {
+			t.Fatal("stale C file hid missing --emit-c output, want error")
+		}
+	})
+
+	t.Run("emit-c stale executable removed before run", func(t *testing.T) {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "p.out"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cOnlyBin := writeStandIn(t, parseArgs+"\nprintf 'int main(void){return 0;}\\n' > \"$cfile\"\n")
+		if _, err := emitCSize(cOnlyBin, dir, src, nil, ""); err == nil {
+			t.Fatal("stale executable hid missing -o output in emitCSize, want error")
+		}
+	})
+
+	t.Run("valid outputs succeed", func(t *testing.T) {
+		dir := t.TempDir()
+		fn, err := makeBuildRunner(goodBin, dir, src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err != nil {
+			t.Fatalf("makeBuildRunner with valid executable: %v", err)
+		}
+		sz, err := emitCSize(goodBin, dir, src, nil, "")
+		if err != nil {
+			t.Fatalf("emitCSize with valid outputs: %v", err)
+		}
+		if want := len("int main(void){return 0;}\n"); sz != want {
+			t.Fatalf("emitCSize = %d, want %d", sz, want)
+		}
+	})
 }

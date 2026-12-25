@@ -1,0 +1,138 @@
+struct Dot {
+    x: f32
+    y: f32
+    vx: f32
+    vy: f32
+}
+
+struct Post {
+    x: f32
+    y: f32
+    r: f32
+}
+
+let count: i64 = 500003
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+@noalloc
+fn advance_axis(pos: mut []f32, vel: ref []f32, dt: f32) {
+    let step8: f32x8 = filled(dt)
+    let step4: f32x4 = filled(dt)
+    let eight_end = pos.len - pos.len / 4
+    var i: i64 = 0
+    for i <= eight_end - 8 {
+        let next = load8(pos, i) + load8(vel, i) * step8
+        store8(mut pos, i, next)
+        i += 8
+    }
+    for i <= pos.len - 4 {
+        let next = load4(pos, i) + load4(vel, i) * step4
+        store4(mut pos, i, next)
+        i += 4
+    }
+    for i < pos.len {
+        pos[i] += vel[i] * dt
+        i += 1
+    }
+}
+
+@noalloc
+fn bounce_lanes(xs: ref []f32, ys: ref []f32, vxs: mut []f32, vys: mut []f32, posts: ref []Post) {
+    let eight_end = xs.len - xs.len / 4
+    var i: i64 = 0
+    for i <= eight_end - 8 {
+        let x = load8(xs, i)
+        let y = load8(ys, i)
+        let vx = load8(vxs, i)
+        let vy = load8(vys, i)
+        var hit: boolx8 = zeroed()
+        for k in 0..posts.len {
+            let px: f32x8 = filled(posts[k].x)
+            let py: f32x8 = filled(posts[k].y)
+            let rr: f32x8 = filled(posts[k].r * posts[k].r)
+            let dx = x - px
+            let dy = y - py
+            hit |= dx * dx + dy * dy < rr
+        }
+        store8(mut vxs, i, select(hit, -vx, vx))
+        store8(mut vys, i, select(hit, -vy, vy))
+        i += 8
+    }
+    for i <= xs.len - 4 {
+        let x = load4(xs, i)
+        let y = load4(ys, i)
+        let vx = load4(vxs, i)
+        let vy = load4(vys, i)
+        var hit: boolx4 = zeroed()
+        for k in 0..posts.len {
+            let px: f32x4 = filled(posts[k].x)
+            let py: f32x4 = filled(posts[k].y)
+            let rr: f32x4 = filled(posts[k].r * posts[k].r)
+            let dx = x - px
+            let dy = y - py
+            hit |= dx * dx + dy * dy < rr
+        }
+        store4(mut vxs, i, select(hit, -vx, vx))
+        store4(mut vys, i, select(hit, -vy, vy))
+        i += 4
+    }
+    for i < xs.len {
+        let x = xs[i]
+        let y = ys[i]
+        var hit = false
+        for k in 0..posts.len {
+            let dx = x - posts[k].x
+            let dy = y - posts[k].y
+            hit = hit or dx * dx + dy * dy < posts[k].r * posts[k].r
+        }
+        if hit {
+            vxs[i] = -vxs[i]
+            vys[i] = -vys[i]
+        }
+        i += 1
+    }
+}
+
+fn main() {
+    let posts: [2]Post = [
+        Post{x: 4.0, y: 2.0, r: 3.0},
+        Post{x: 12.0, y: 6.0, r: 4.0},
+    ]
+    let cap_bytes = count * 16 + 128
+    var times: [measured_frames]i64 = zeroed()
+    var sum: f64 = 0.0
+    arena mem(cap_bytes) {
+        var ps: soa []Dot = alloc_zeroed(mut mem, count)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        for i in 0..ps.len {
+            ps[i] = Dot{
+                x: f32(i % 16 + bias) * 1.0,
+                y: f32(i % 16 + bias) * 0.5,
+                vx: f32(i % 7 + 1 + bias) * 0.5,
+                vy: f32(i % 5 + 1 + bias) * 0.25,
+            }
+        }
+
+        let dt: f32 = 0.016
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            advance_axis(mut ps.x, ps.vx, dt)
+            advance_axis(mut ps.y, ps.vy, dt)
+            bounce_lanes(ps.x, ps.y, mut ps.vx, mut ps.vy, posts)
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        for i in 0..ps.len {
+            sum += f64(ps[i].x) + f64(ps[i].y) * 2.0 + f64(ps[i].vx) * 4.0 + f64(ps[i].vy) * 8.0
+        }
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(sum)
+}
