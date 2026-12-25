@@ -275,7 +275,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 28. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).
