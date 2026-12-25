@@ -6246,6 +6246,7 @@ v0.0.7/25/map_copy_explicit_e6003.chi
 v0.0.7/25/map_copy_let_e6003.chi
 v0.0.7/25/map_full_and_empty_run.chi
 v0.0.7/25/map_generic_handle_key_run.chi
+v0.0.7/25/map_handle_clear_remove_run.chi
 v0.0.7/25/map_handle_keys_two_pools_run.chi
 v0.0.7/25/map_in_array_e4020.chi
 v0.0.7/25/map_in_struct_field_e4020.chi
