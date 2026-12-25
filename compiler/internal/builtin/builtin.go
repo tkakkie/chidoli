@@ -1,19 +1,13 @@
-// Package builtin describes the built-in functions recognized by the compiler.
+// Package builtin describes the built-in types and functions recognized by the compiler.
 package builtin
 
-import "regexp"
+import (
+	"regexp"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
+)
 
 var SnakeName = regexp.MustCompile(`^[a-z][a-z0-9]*(_[a-z0-9]+)*$`)
-
-func Predeclared(name string) bool {
-	switch name {
-	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
-		"bool", "str", "Arena", "List", "Option", "Result", "None", "Pool", "Handle",
-		"Vec2", "Vec3", "Vec4", "Map":
-		return true
-	}
-	return Lookup(name).Op != Unknown
-}
 
 // Importable checks whether an import can bind a spelling in an empty scope.
 func Importable(name string) bool {
@@ -141,4 +135,41 @@ func (f Function) Param(i int) Param {
 		return Value
 	}
 	return f.Params[i]
+}
+
+type Type struct {
+	Primitive   bool
+	VectorWidth int
+	Arity       int  // Required type arguments.
+	StoresArgs  bool // Type arguments contribute to the enclosing layout.
+}
+
+var Types = map[string]Type{
+	"bool":         {Primitive: true},
+	"i8":           {Primitive: true},
+	"i16":          {Primitive: true},
+	"i32":          {Primitive: true},
+	"i64":          {Primitive: true},
+	"u8":           {Primitive: true},
+	"u16":          {Primitive: true},
+	"u32":          {Primitive: true},
+	"u64":          {Primitive: true},
+	"f32":          {Primitive: true},
+	"f64":          {Primitive: true},
+	"Vec2":         {VectorWidth: 2},
+	"Vec3":         {VectorWidth: 3},
+	"Vec4":         {VectorWidth: 4},
+	ast.StringName: {},
+	ast.ArenaName:  {},
+	ast.ListName:   {Arity: 1},
+	ast.OptionName: {Arity: 1, StoresArgs: true},
+	ast.ResultName: {Arity: 2, StoresArgs: true},
+	ast.PoolName:   {Arity: 1},
+	ast.HandleName: {Arity: 1},
+	ast.MapName:    {Arity: 2},
+}
+
+func Predeclared(name string) bool {
+	_, isType := Types[name]
+	return isType || name == "None" || Lookup(name).Op != Unknown
 }

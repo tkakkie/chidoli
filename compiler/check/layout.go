@@ -5,9 +5,9 @@ import (
 	"math"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -29,15 +29,25 @@ const viewAlignment = 8
 const sliceSize = 16 // Also the size of str.
 
 var primitives = func() map[string]*checkedType {
-	types := map[string]*checkedType{"bool": {kind: boolKind, size: 1, align: 1}}
-	for _, name := range strings.Fields("i8 i16 i32 i64 u8 u16 u32 u64 f32 f64") {
-		bits, _ := strconv.Atoi(name[1:])
+	types := make(map[string]*checkedType)
+	for name, info := range builtin.Types {
+		if !info.Primitive {
+			continue
+		}
+		if name == "bool" {
+			types[name] = &checkedType{kind: boolKind, declaredName: name, size: 1, align: 1}
+			continue
+		}
+		bits, err := strconv.Atoi(name[1:])
+		if err != nil {
+			panic(fmt.Sprintf("invalid primitive type name %q: %v", name, err))
+		}
 		size := int64(bits / 8)
 		kind := integerKind
 		if name[0] == 'f' {
 			kind = floatKind
 		}
-		types[name] = &checkedType{kind: kind, bits: bits, unsigned: name[0] == 'u', size: size, align: size}
+		types[name] = &checkedType{kind: kind, declaredName: name, bits: bits, unsigned: name[0] == 'u', size: size, align: size}
 	}
 	return types
 }()
