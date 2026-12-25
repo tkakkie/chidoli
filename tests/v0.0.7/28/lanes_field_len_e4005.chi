@@ -1,0 +1,6 @@
+// rule: 28.1, 6.11
+// expect: compile-error E4005 line 5 column 15
+fn main() {
+    let v: f32x8 = zeroed()
+    let a = v.len
+}

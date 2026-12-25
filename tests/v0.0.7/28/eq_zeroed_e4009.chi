@@ -1,0 +1,6 @@
+// rule: 28.2, 6.2, 10.2
+// expect: compile-error E4009 line 5 column 18
+fn main() {
+    let v: f32x4 = zeroed()
+    let r = v == zeroed()
+}

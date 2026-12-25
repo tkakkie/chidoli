@@ -1,0 +1,6 @@
+// rule: 28.4, 8.1
+// expect: compile-error E5001 line 5 column 19
+fn main() {
+    var xs: [4]f32
+    let v = load4(xs, 0)
+}

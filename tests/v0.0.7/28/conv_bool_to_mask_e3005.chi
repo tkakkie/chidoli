@@ -1,0 +1,5 @@
+// rule: 28.1, 4.6, 28.7
+// expect: compile-error E3005 line 4 column 13
+fn main() {
+    let m = boolx4(true)
+}

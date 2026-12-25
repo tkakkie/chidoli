@@ -1,0 +1,7 @@
+// rule: 28.4, 8.7
+// expect: compile-error E5009 line 6 column 12
+fn main() {
+    var xs: [4]f32 = zeroed()
+    let v: f32x4 = zeroed()
+    store4(mut xs, xs.len - 4, v)
+}

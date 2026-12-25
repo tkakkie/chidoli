@@ -1,0 +1,9 @@
+// rule: 28.1, 27.1
+// expect: compile-error E4020 line 7 column 32
+struct Pack {
+    v: f32x4
+}
+
+extern "c_pack" fn take(p: ref Pack)
+
+fn main() {}

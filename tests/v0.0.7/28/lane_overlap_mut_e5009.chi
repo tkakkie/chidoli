@@ -1,0 +1,10 @@
+// rule: 28.3, 8.7
+// expect: compile-error E5009 line 9 column 9
+fn add(v: mut f32x4, x: f32) {
+    v += filled(x)
+}
+
+fn main() {
+    var v: f32x4 = zeroed()
+    add(mut v, v[0])
+}

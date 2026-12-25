@@ -1,0 +1,6 @@
+// rule: 28.3, 8.1
+// expect: compile-error E5001 line 5 column 13
+fn main() {
+    var v: f32x8
+    let x = v[0]
+}
