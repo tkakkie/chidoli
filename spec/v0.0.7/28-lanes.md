@@ -45,8 +45,8 @@ value is read as a whole before any lane is written. The operators are allowed i
 
 The operands are typed as 6.2 says, with no exception for a single number: they are a pair, and the expected type of the whole
 is expected for both, but not for a comparison. Every other operator follows 6.4 as it stands, whose table has no lanes and no
-masks: `%`, `^`, `<<` and `>>`, the operators of the first two rows on masks, those of the last two on lanes, and `and`, `or` and `not` on
-either are **E4002**. A mask is no condition (E4003, 7.5).
+masks: `%`, `^`, the operators of the first two rows on masks, those of the last two on lanes, and `and`, `or` and `not` on
+either are **E4002**. So is a shift, `<<=` and `>>=` included, whose left operand is of such a type; as its right operand, that type is E4015. A mask is no condition (E4003, 7.5).
 
 Accepted, prints `5`, `-1.5` and `inf`:
 
@@ -64,7 +64,7 @@ fn main() {
 
 Rejected, with `v, w: f32x8`, `u: f32x4`, `x: f32` and `m: boolx8`: `v * 2.0` and `2.0 * v` (E4001 at `2.0`), `v * x` (E4001 at `x`),
 `x * v` (E4001 at `v`), `v + u` (E4001 at `u`), `v < filled(1.0)` (E4009 at `filled`), `v += 1.0` (E4001 at `1.0`),
-`v % w`, `v & w`, `m == m`, `m + m` and `m ^ m` (E4002 at the operator), `m and m` (E4002), `if v < w {` (E4003).
+`v % w`, `v << 1`, `v & w`, `m == m`, `m + m` and `m ^ m` (E4002 at the operator), `m and m` (E4002), `if v < w {` (E4003).
 
 **28.3** One lane. `v[k]` with `v` of a lanes or mask type is the value of the lane `k`, an `f32` or a `bool`. What 6.12 and 6.2 say of an
 array with as many elements as `v` has lanes holds for it: any integer type may be the index, `i64` is the default, another type is
@@ -132,10 +132,10 @@ fn main() {
 }
 ```
 
-Stops with R0201 at the name, in that `main`: `load4(xs, 3)`, `load8(xs, 0)`, `load4(xs, -1)`, and `store4(mut xs, 9223372036854775807, v)`,
+Stops with R0201 at the name, in that `main`: `let w = load4(xs, 3)`, the same with `load8(xs, 0)` and `load4(xs, -1)`, and `store4(mut xs, 9223372036854775807, v)`,
 which writes nothing.
-Rejected, in that `main`: `load4(xs)` (E4007), `load4(xs, 0.5)` (E4001 at `0.5`), `load4(xs, true)` (E4001 at `true`), `load4(1.0, 0)` (E4001 at `1.0`),
-`store8(mut xs, 0, v)` (E4001 at `v`), `store4(xs, 0, v)` (E4021), `let s = store4(mut xs, 0, v)` and `load4(xs, 0)` as a statement (E4017).
+Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4(xs, 0.5)` (E4001 at `0.5`), `load4(xs, true)` (E4001 at `true`), `load4(1.0, 0)` (E4001 at `1.0`),
+`store8(mut xs, 0, v)` (E4001 at `v`), `store4(xs, 0, v)` (E4021), `let s = store4(mut xs, 0, v)` and `load4(xs, 0)` alone as a statement (E4017).
 
 **28.5** Functions of lanes and masks.
 
@@ -193,9 +193,11 @@ expected type (E4009 at `filled`), `any_of(v)` and `any_of(true)` (E4001 at the 
   result. For `op=` the result is stored after all its lanes are computed. The C may compute four lanes at once, in a local type
   `float` or `int32_t` with `__attribute__((vector_size(16)))`, which Clang and GCC define on every platform of 1.3 and whose operators work lane by
   lane. A type with 8 lanes is then two of these, and the values go between this form and the stored one through `memcpy`. No address of a value of such a type is
-  made from another address, so nothing needs a larger alignment than 4. No other form of vectors, no option for a certain processor and
+  made from another address. So only the local variables of such a type have a larger alignment than 4, which the C compiler gives them; what is stored, loaded or written needs 4. No other form of vectors, no option for a certain processor and
   no function of a processor's own header is used.
-- `sqrt` is `sqrtf` of each lane. A comparison gives 0 or -1 in each lane, `~` and `&` and `|` are the operators of C on `int32_t`.
+- `select` with a mask is not `c ? a : b` (14.5): each lane of the result is `m.e[k] != 0 ? a.e[k] : b.e[k]`, computed from the temporaries, or the same through `&`, `|` and `~` on the bits.
+- `sqrt` is `sqrtf` of each lane. A comparison of two `float` or a `bool` gives 0 or 1 in C, so a lane that is made from one, `c`, is `-(int32_t)c`, also for `filled`; a comparison of
+  the local vectors gives 0 or -1 itself. On such lanes, `~` and `&` and `|` are the operators of C on `int32_t`.
 - `v[k]` is checked as 14.5 says for an array with as many elements, then `e[k]`, for a mask compared with 0.
 - A load or a store evaluates its arguments into temporaries. Then it stops with R0201 if `i` is negative, `len < N`, or `i > len - N`, compared as
   unsigned 64-bit numbers after the sign check, as 14.5 does; so nothing overflows, and the address is made only after the check. Then it copies `4 * N` bytes with one or two calls of
