@@ -108,7 +108,7 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
 call has no other shape error), the field list of a struct literal (E4008), an expected type that
-is not an array type for an array literal (21.5) or `filled`, or not a value type for `zeroed` (E4001), no expected
+is not an array type for an array literal (21.5) or `filled` (but 28.1), or not a value type for `zeroed` (E4001), no expected
 type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
