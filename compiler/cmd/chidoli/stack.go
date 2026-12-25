@@ -84,9 +84,9 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 		_ = os.RemoveAll(inlineDir)
 		if err != nil || stackErr != nil || output.Len() != 0 {
 			// The next build may not have this failure, so this one stores
-			// no result (12.9). An empty write says so.
-			if _, err := stderr.Write(nil); err != nil {
-				return 0, err, nil
+			// no result (12.9), as after a diagnostic.
+			if diagnostics, ok := stderr.(*compilerDiagnostics); ok {
+				diagnostics.written = true
 			}
 		}
 	}

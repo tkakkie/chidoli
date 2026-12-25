@@ -54,6 +54,15 @@ fn leaf(x: i64) -> i64 {
 			if strings.Contains(code, "always_inline)) inline void chdu_") {
 				t.Error("the translation has a mark for inlining")
 			}
+			definitions := 0
+			for _, line := range strings.SplitAfter(code, "\n") {
+				if name, _ := cgen.InlineDefinition(line); frames.Inline[name] {
+					definitions++
+				}
+			}
+			if definitions != len(frames.Inline) {
+				t.Errorf("found %d definitions to mark, want %d", definitions, len(frames.Inline))
+			}
 		})
 	}
 }
@@ -63,28 +72,41 @@ fn leaf(x: i64) -> i64 {
 const inlineCC = `#!/bin/sh
 set -eu
 if [ "$1" = --version ]; then exec "$REAL_CC" "$@"; fi
-source=
+source= output= flags= last=
 for arg do
-    case "$arg" in */program.c) source=$arg ;; esac
+    case "$last/$arg" in
+        -o/*) output=$arg ;;
+        */program.c) source=$arg ;;
+        *) flags="$flags $arg" ;;
+    esac
+    last=$arg
 done
 if [ -z "$source" ]; then exec "$REAL_CC" "$@"; fi
-name=${TMPDIR##*/}
-case "$TMPDIR" in */retry/retry) name=retry2 ;; esac
-case "$name" in inline|retry|retry2) ;; *) name=plain ;; esac
+case "$TMPDIR" in
+    */inline) name=inline ;;
+    */retry/retry) name=retry2 ;;
+    */retry) name=retry ;;
+    *) name=plain ;;
+esac
 echo "$name" >> "$KEEP/calls"
+echo "$flags" > "$KEEP/$name.flags"
 cp "$source" "$KEEP/$name.c"
-if [ "$name" != inline ]; then exec "$REAL_CC" "$@"; fi
-case "$INLINE" in
+case "$INLINE/$name" in
+    third/retry2) fault=good ;;
+    never/*|third/*) fault=large ;;
+    */inline) fault=$INLINE ;;
+    *) fault=good ;;
+esac
+case "$fault" in
     error) echo "inline diagnostic" >&2; exit 1 ;;
     crash) kill -KILL $$ ;;
     signal) kill -TERM "$PPID"; while :; do :; done ;;
     warning) echo "inline warning" >&2 ;;
 esac
 "$REAL_CC" "$@"
-while [ "$1" != -o ]; do shift; done
-report="${2%.o}.su"
-if [ ! -e "$report" ]; then report="$2-program.su"; fi
-case "$INLINE" in
+report="${output%.o}.su"
+if [ ! -e "$report" ]; then report="$output-program.su"; fi
+case "$fault" in
     large) printf 'p.chi:1:chdu_mid\t99999999\tstatic\n' >> "$report" ;;
     unbounded) printf 'p.chi:1:chdu_leaf.cold\t16\tdynamic\n' >> "$report" ;;
     unknown) printf 'p.chi:1:chd_fake\t16\tstatic\n' >> "$report" ;;
@@ -94,7 +116,7 @@ case "$INLINE" in
     *) exit 0 ;;
 esac
 # A rejected result must not be used.
-echo rejected > "$2"
+echo rejected > "$output"
 `
 
 const inlineSource = `extern "twice" fn twice(x: i32) -> i32
@@ -168,6 +190,7 @@ func TestInlinedBuilds(t *testing.T) {
 		{"external", "", "inline plain"},
 		{"missing", "", "inline plain"},
 		{"unreadable", "", "inline plain"},
+		{"third", "", "inline plain retry retry2"},
 	} {
 		for _, mode := range []struct {
 			name  string
@@ -201,6 +224,13 @@ func TestInlinedBuilds(t *testing.T) {
 				if tc.calls != "inline" {
 					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), "plain.c"), unmarked)
 				}
+				flags, err := os.ReadFile(filepath.Join(os.Getenv("KEEP"), "inline.flags"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, name := range strings.Fields(tc.calls) {
+					requireFileContents(t, filepath.Join(os.Getenv("KEEP"), name+".flags"), string(flags))
+				}
 			})
 		}
 	}
@@ -223,6 +253,15 @@ func TestInlinedBuildUnprepared(t *testing.T) {
 	if !written.written {
 		t.Error("the result can be stored")
 	}
+}
+
+// Rule 11.8. After the marked compilation there are three, and no more.
+func TestInlinedBuildFails(t *testing.T) {
+	code, stderr, calls := buildInline(t, "never", false)
+	if want := "inline plain retry retry2"; code != 3 || calls != want || strings.Count(stderr, "internal error: C stack frames for chdu_mid exceed") != 1 {
+		t.Errorf("exit %d, stderr %q, compilations %q, want 3 after %q", code, stderr, calls, want)
+	}
+	checkAbsent(t, "out")
 }
 
 // Rule 11.8. A signal during the marked compilation ends the build.
