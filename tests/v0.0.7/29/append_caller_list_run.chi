@@ -1,0 +1,38 @@
+// rule: 29.2, 29.3
+// expect: run
+// stdout:
+// 6
+// 0
+// 8
+// end
+@noalloc
+fn fill(xs: mut List[i64], n: i64) {
+    for i in 0..n {
+        append(mut xs, twice(i))
+    }
+}
+
+fn twice(n: i64) -> i64 {
+    return n * 2
+}
+
+@noalloc
+fn reset_and_push(xs: mut List[i64], a: mut Arena) {
+    clear(mut xs)
+    pass_arena(mut a)
+    append(mut xs, 8)
+}
+
+fn pass_arena(a: mut Arena) {}
+
+fn main() {
+    arena storage(256) {
+        var xs: List[i64] = alloc_list(mut storage, 4)
+        fill(mut xs, 4)
+        print(xs[3])
+        clear(mut xs)
+        print(xs.len)
+        reset_and_push(mut xs, mut storage)
+        print(xs[0])
+    }
+}

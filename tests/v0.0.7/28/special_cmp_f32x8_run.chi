@@ -1,0 +1,73 @@
+// rule: 28.2, 22.1
+// expect: run
+// stdout:
+// false
+// false
+// false
+// true
+// true
+// false
+// false
+// true
+// true
+// true
+// true
+// false
+// false
+// true
+// true
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// true
+// false
+// false
+// false
+// false
+// true
+// true
+// false
+// true
+// true
+// false
+// false
+// false
+// false
+// false
+// true
+// false
+// false
+// false
+// false
+// false
+// true
+// true
+// true
+// false
+// true
+// end
+fn show_mask8(m: boolx8) {
+    for k in 0..8 {
+        print(m[k])
+    }
+}
+
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let inf: f32 = 1.0 / z
+    let ninf: f32 = -1.0 / z
+    let nan: f32 = z / z
+    let a = load8([nan, 1.0, nan, nz, inf, inf, ninf, ninf], 0)
+    let b = load8([1.0, nan, nan, z, inf, ninf, inf, ninf], 0)
+    show_mask8(a == b)
+    show_mask8(a != b)
+    show_mask8(a < b)
+    show_mask8(a <= b)
+    show_mask8(a > b)
+    show_mask8(a >= b)
+}

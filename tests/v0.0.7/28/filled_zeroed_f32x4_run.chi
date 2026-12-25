@@ -1,0 +1,57 @@
+// rule: 28.1, 6.2, 7.2, 10.1
+// expect: run
+// stdout:
+// 2.5
+// 2.5
+// 0
+// 0
+// -1.5
+// 0
+// 3.5
+// 0
+// 4.5
+// 0
+// 1
+// 5.5
+// 5.5
+// end
+struct Box {
+    a: f32x4
+    b: f32x4
+}
+
+fn take(x: f32x4, y: f32x4) {
+    print(x[2])
+    print(y[3])
+}
+
+fn once(counter: mut i64) -> f32 {
+    counter += 1
+    print(counter)
+    return 5.5
+}
+
+fn main() {
+    let lf: f32x4 = filled(2.5)
+    let lz: f32x4 = zeroed()
+    print(lf[0])
+    print(lf[3])
+    print(lz[0])
+    print(lz[3])
+
+    var vf: f32x4 = filled(-1.5)
+    var vz: f32x4 = zeroed()
+    print(vf[1])
+    print(vz[2])
+
+    take(filled(3.5), zeroed())
+
+    let box = Box{a: filled(4.5), b: zeroed()}
+    print(box.a[3])
+    print(box.b[0])
+
+    var count: i64 = 0
+    let arr: [2]f32x4 = [filled(once(mut count)), zeroed()]
+    print(arr[0][0])
+    print(arr[0][3])
+}

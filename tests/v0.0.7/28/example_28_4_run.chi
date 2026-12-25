@@ -1,0 +1,17 @@
+// rule: 28.4
+// expect: run
+// stdout:
+// 2
+// 6
+// 0.5
+// end
+fn main() {
+    var xs: [6]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let v = load4(xs, 1)
+    print(v[0])
+    let twice = v + v
+    store4(mut xs, 2, twice)
+    print(xs[3])
+    store4(mut xs, 0, filled(0.5))
+    print(xs[3])
+}

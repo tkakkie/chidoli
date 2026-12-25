@@ -1,0 +1,86 @@
+// rule: 28.2, 22.1
+// expect: run
+// stdout:
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// true
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// true
+// false
+// true
+// true
+// false
+// true
+// true
+// false
+// false
+// true
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// true
+// true
+// false
+// true
+// true
+// true
+// false
+// false
+// true
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// true
+// true
+// false
+// true
+// true
+// true
+// end
+fn show_mask8(m: boolx8) {
+    for k in 0..8 {
+        print(m[k])
+    }
+}
+
+fn main() {
+    let a = load8([1.0, 2.0, 5.0, -0.0, -4.0, 7.5, -3.0, 0.0], 0)
+    let b = load8([3.0, 2.0, 4.0, 0.0, -1.0, 7.25, -3.0, -0.0], 0)
+    show_mask8(a == b)
+    show_mask8(a != b)
+    show_mask8(a < b)
+    show_mask8(a <= b)
+    show_mask8(a > b)
+    show_mask8(a >= b)
+    show_mask8(b < a)
+    show_mask8(b <= a)
+}

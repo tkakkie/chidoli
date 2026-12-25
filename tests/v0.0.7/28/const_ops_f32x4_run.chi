@@ -1,0 +1,33 @@
+// rule: 28.1, 28.2, 6.9
+// expect: run
+// stdout:
+// 0
+// 0
+// 4.5
+// -4.5
+// true
+// false
+// true
+// false
+// end
+let c_zero: f32x4 = zeroed()
+let c_a: f32x4 = filled(1.5)
+let c_b: f32x4 = filled(3.0)
+let c_sum: f32x4 = c_a + c_b
+let c_neg: f32x4 = -c_sum
+let c_lt: boolx4 = c_a < c_b
+let c_none: boolx4 = zeroed()
+let c_or: boolx4 = c_lt | c_none
+let c_and: boolx4 = c_lt & c_none
+let c_inv: boolx4 = ~c_none
+
+fn main() {
+    print(c_zero[0])
+    print(c_zero[3])
+    print(c_sum[2])
+    print(c_neg[1])
+    print(c_or[0])
+    print(c_and[3])
+    print(c_inv[2])
+    print(c_none[1])
+}

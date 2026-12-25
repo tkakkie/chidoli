@@ -1,0 +1,56 @@
+// rule: 28.2, 22.1, 6.7, 12.4
+// expect: run
+// stdout:
+// inf
+// inf
+// nan
+// nan
+// nan
+// nan
+// nan
+// -0
+// 1
+// -1
+// 0
+// -0
+// nan
+// nan
+// nan
+// 2
+// 0
+// 0
+// 0
+// 0
+// -inf
+// -inf
+// nan
+// -2.80259693e-45
+// -1
+// 1
+// -0
+// 0
+// -inf
+// inf
+// nan
+// 1.40129846e-45
+// end
+fn show8(v: f32x8) {
+    for k in 0..8 {
+        print(v[k])
+    }
+}
+
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let inf: f32 = 1.0 / z
+    let ninf: f32 = -1.0 / z
+    let nan: f32 = z / z
+    let sub: f32 = 1.401298464324817e-45
+    let a = load8([1.0, -1.0, 0.0, nz, inf, ninf, nan, -sub], 0)
+    let b = load8([0.0, nz, 0.0, nz, ninf, inf, 1.0, 2.0], 0)
+    show8(a / b)
+    show8(a + b)
+    show8(a * b)
+    show8(-a)
+}
