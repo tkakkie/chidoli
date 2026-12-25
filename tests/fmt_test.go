@@ -70,10 +70,7 @@ var fmtExtraModuleErrors = map[string]expectedError{
 	"23/order_phase3_first_module_e2001/c.chi":   {code: "E2001", line: 1, column: 7},
 }
 
-var (
-	e9001GlobalLetRe = regexp.MustCompile(`^(?:pub )?let ([A-Za-z_]\w*)`)
-	e9001ImportRe    = regexp.MustCompile(`^import ([A-Za-z_]\w*)`)
-)
+var e9001ImportRe = regexp.MustCompile(`^import ([A-Za-z_]\w*)`)
 
 func anchorLine(src []byte, line, col int) (string, error) {
 	if line < 1 || col < 1 {
@@ -109,7 +106,7 @@ func isWordByte(b byte) bool {
 }
 
 func hasTargetFollow(s string) bool {
-	s = strings.TrimLeft(s, " ")
+	s = strings.TrimLeft(s, " \t")
 	if s == "" {
 		return false
 	}
@@ -210,15 +207,38 @@ func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	hasPhase5Step := false
 path:
 	for i < len(s) {
+		// An identifier or ']' ends a line with NL (2.12), so only spaces and
+		// tabs may stand before the next '.' or '[' on the same line.
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
 		switch s[i] {
 		case '.':
 			i++
+			// '.' does not insert NL (2.12), so whitespace, line breaks, and
+			// comments may stand between '.' and the field name.
+			for i < len(s) {
+				if s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n' {
+					i++
+					continue
+				}
+				if s[i] == '/' && i+1 < len(s) && s[i+1] == '/' {
+					for i < len(s) && s[i] != '\n' {
+						i++
+					}
+					continue
+				}
+				break
+			}
+			if i >= len(s) || !((s[i] >= 'a' && s[i] <= 'z') || (s[i] >= 'A' && s[i] <= 'Z') || s[i] == '_') {
+				return false, nil
+			}
 			start := i
 			for i < len(s) && isWordByte(s[i]) {
 				i++
-			}
-			if i == start {
-				return false, nil
 			}
 			field := s[start:i]
 			if field == "len" || isSwizzleName(field) {
@@ -278,25 +298,83 @@ path:
 
 // isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
 // (line, col) in src is the phase 4 global constant size limit (12.6, 13.3):
-// a top-level let declaration at column 1 whose name is within the limit and
-// whose file does not itself exceed phase 1 size or token limits.
+// a top-level let declaration whose name is within the limit and whose file
+// does not itself exceed phase 1 size or token limits.
 func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
-	text, err := anchorLine(src, line, col)
+	startOff, err := lineColByteOffset(src, line, col)
 	if err != nil {
 		return false, err
 	}
-	wantCol := 5
-	if strings.HasPrefix(text, "pub ") {
-		wantCol = 9
-	}
-	if col != wantCol {
+	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
 		return false, nil
 	}
-	m := e9001GlobalLetRe.FindStringSubmatch(text)
-	if m == nil || len(m[1]) > maxIdentLimit {
-		return false, nil
+	depth := 0
+	prevTok := ""
+	n := len(src)
+	for i := 0; i < n; {
+		b := src[i]
+		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+			i++
+			continue
+		}
+		if b == '/' && i+1 < n && src[i+1] == '/' {
+			for i < n && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if i > startOff {
+			return false, nil
+		}
+		if i == startOff {
+			if depth != 0 || prevTok != "let" {
+				return false, nil
+			}
+			if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_') {
+				return false, nil
+			}
+			end := i + 1
+			for end < n && isWordByte(src[end]) {
+				end++
+			}
+			return end-i <= maxIdentLimit, nil
+		}
+		if b == '"' {
+			prevTok = `"`
+			i++
+			for i < n && src[i] != '\n' {
+				if src[i] == '\\' && i+1 < n && src[i+1] != '\n' {
+					i += 2
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if isWordByte(b) {
+			start := i
+			for i < n && isWordByte(src[i]) {
+				i++
+			}
+			prevTok = string(src[start:i])
+			continue
+		}
+		switch b {
+		case '(', '[', '{':
+			depth++
+		case ')', ']', '}':
+			if depth > 0 {
+				depth--
+			}
+		}
+		prevTok = string(b)
+		i++
 	}
-	return len(src) <= limitFileSize && countLexTokens(src) <= limitTokens, nil
+	return false, nil
 }
 
 // isPhase3ModuleLimitE9001 reports whether the E9001 error at 1-based (line, col)
@@ -404,6 +482,15 @@ func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 			for i < n && isWordByte(src[i]) {
 				i++
 			}
+			continue
+		}
+		// 29.1: @noalloc is one token unless followed by a word byte.
+		if b == '@' && i+8 <= n && string(src[i:i+8]) == "@noalloc" && (i+8 == n || !isWordByte(src[i+8])) {
+			count++
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
+			i += 8
 			continue
 		}
 		if i+2 < n {
@@ -538,6 +625,96 @@ func isArrayElementLimitAnchor(src []byte, line, col int) bool {
 	return len(stack) > 0 && stack[len(stack)-1].kind == '[' && stack[len(stack)-1].commas >= limitArrayElements
 }
 
+// isMatchArmPatternAnchor reports whether 1-based (line, col) in src is
+// directly inside the body of a `match` statement (an arm pattern, 3.1, 24.6),
+// which never names a generic declaration and whose 65,537th arm is a phase 3
+// limit error (12.6, 16.3).
+func isMatchArmPatternAnchor(src []byte, line, col int) bool {
+	target := 0
+	for curLine := 1; curLine < line && target < len(src); target++ {
+		if src[target] == '\n' {
+			curLine++
+		}
+	}
+	target += col - 1
+	if target > len(src) {
+		target = len(src)
+	}
+	type frame struct {
+		kind         byte
+		isMatchBody  bool
+		pendingMatch bool
+	}
+	var stack []frame
+	topPendingMatch := false
+	prevWasDot := false
+	for i := 0; i < target; {
+		b := src[i]
+		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+			i++
+			continue
+		}
+		if b == '/' && i+1 < len(src) && src[i+1] == '/' {
+			for i < target && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if b == '"' {
+			prevWasDot = false
+			i++
+			for i < target && src[i] != '\n' {
+				if src[i] == '\\' && i+1 < target && src[i+1] != '\n' {
+					i += 2
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if isWordByte(b) {
+			start := i
+			for i < target && isWordByte(src[i]) {
+				i++
+			}
+			if !prevWasDot && string(src[start:i]) == "match" {
+				if len(stack) > 0 {
+					stack[len(stack)-1].pendingMatch = true
+				} else {
+					topPendingMatch = true
+				}
+			}
+			prevWasDot = false
+			continue
+		}
+		switch b {
+		case '(', '[':
+			stack = append(stack, frame{kind: b})
+		case '{':
+			isMatch := false
+			if len(stack) > 0 {
+				isMatch = stack[len(stack)-1].pendingMatch
+				stack[len(stack)-1].pendingMatch = false
+			} else {
+				isMatch = topPendingMatch
+				topPendingMatch = false
+			}
+			stack = append(stack, frame{kind: '{', isMatchBody: isMatch})
+		case ')', ']', '}':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+		}
+		prevWasDot = b == '.'
+		i++
+	}
+	return len(stack) > 0 && stack[len(stack)-1].isMatchBody
+}
+
 // genericE9001Anchor checks the file-size and token limits and extracts the
 // identifier at 1-based (line, col) in src, along with the text before and
 // after it on that line. ok is false when a limit is exceeded or the anchor is
@@ -574,7 +751,7 @@ func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (boo
 	if err != nil || !ok || after == "" {
 		return false, err
 	}
-	if isArrayElementLimitAnchor(src, line, col) {
+	if isArrayElementLimitAnchor(src, line, col) || isMatchArmPatternAnchor(src, line, col) {
 		return false, nil
 	}
 	switch after[0] {
@@ -2074,6 +2251,12 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"assign_lane_array_elem", "fn main() {\n    xs[1][0] = 1.0\n}\n", 2, 5, true, ""},
 		{"assign_lane_then_field", "fn main() {\n    v[0].x = 1.0\n}\n", 2, 5, true, ""},
 		{"assign_lane_multiline_index", "fn main() {\n    v[0 +\n        1] = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_multiline_dot", "fn main() {\n    s.\n        v[0] = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_multiline_dot_comment", "fn main() {\n    s. // field\n        // next\n        v[0] = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_len_multiline_dot", "fn main() {\n    a.\n        len = 3\n}\n", 2, 5, true, ""},
+		{"assign_nl_before_dot", "fn main() {\n    s\n        .v[0] = 1.0\n}\n", 2, 5, false, ""},
+		{"assign_dot_missing_field", "fn main() {\n    s.\n        = 1.0\n}\n", 2, 5, false, ""},
+		{"assign_nl_before_eq", "fn main() {\n    s.v[0]\n        = 1.0\n}\n", 2, 5, false, ""},
 		{"mut_arg_lane", "fn main() {\n    raise(mut v[0])\n}\n", 2, 15, true, ""},
 		{"assign_paren", "fn main() {\n    (a)[0] = 3\n}\n", 2, 5, false, ""},
 		{"assign_paren_len", "fn main() {\n    (a.len) = 3\n}\n", 2, 5, false, ""},
@@ -2149,6 +2332,11 @@ func TestIsPhase4GlobalConstE9001(t *testing.T) {
 		wantErr string
 	}{
 		{"global_const_short", "let e: u8 = 0\n", 1, 5, true, ""},
+		{"global_const_pub_short", "pub let e: u8 = 0\n", 1, 9, true, ""},
+		{"global_const_multiline", "let\n    e: u8 = 0\n", 2, 5, true, ""},
+		{"global_const_multiline_comment", "let // comment\n    // another\n    e: u8 = 0\n", 3, 5, true, ""},
+		{"global_const_pub_multiline", "pub\n    let\n    e: u8 = 0\n", 3, 5, true, ""},
+		{"global_const_multiline_256_bytes", "let\n    " + id256 + ": u8 = 0\n", 2, 5, false, ""},
 		{"global_const_255_bytes", "let " + id255 + ": u8 = 0\n", 1, 5, true, ""},
 		{"global_const_256_bytes", "let " + id256 + ": u8 = 0\n", 1, 5, false, ""},
 		{"local_let_short", "fn main() {\n    let x = 1\n}\n", 2, 9, false, ""},
@@ -2205,6 +2393,9 @@ func TestIsPhase1To3Error(t *testing.T) {
 		{"e9001_phase1_pub_let_long_ident", "pub let " + strings.Repeat("a", 256) + ": u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, true, ""},
 		// Rules 12.6, 13.3: > 1,000,000 tokens with the 1,000,001st token at a global name.
 		{"e9001_phase1_over_tokens_global_name", "let a = -" + strings.Repeat("1+", 499_997) + "1\nlet x = 1\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 5}, true, ""},
+		// Rules 12.6, 29.1: @noalloc is one token, so 1,000,000 tokens with a mark stays at the limit.
+		{"e9001_phase4_at_tokens_with_noalloc", "@noalloc\nfn f() {}\nlet a = -" + strings.Repeat("1+", 499_992) + "1\nlet x = 1\n", testHeader{kind: expectCompileError, code: "E9001", line: 4, column: 5}, false, ""},
+		{"e9001_phase1_over_tokens_with_noalloc", "@noalloc\nfn f() {}\nlet a = - -" + strings.Repeat("1+", 499_993) + "1\nlet x = 1\n", testHeader{kind: expectCompileError, code: "E9001", line: 4, column: 5}, true, ""},
 		{"e9001_phase7_column_limit", "fn main() {\n    let a: soa [5]Wide = zeroed()\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 12}, false, ""},
 		{"multi_error_keeps_first_code", "fn main() {\n    let x: bool = e\n}\nlet e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E4001", line: 2, column: 19, errors: []expectedError{{code: "E4001", line: 2, column: 19}, {code: "E9001", line: 4, column: 5}}}, false, ""},
 		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len, swizzle, or index"},
@@ -2386,6 +2577,10 @@ func TestCountLexTokens(t *testing.T) {
 		{"ops_2char_error_12_6", "&& || ++ -- := ?. ?? /*a", 9},
 		{"ops_1char_valid", "+ - * / % & | ^ ~ < > = ( ) [ ] { } , : . ?", 22},
 		{"ops_1char_error_12_6", "! ; ' @ # $ \\ `", 8},
+		{"noalloc_mark_29_1", "@noalloc", 1},
+		{"noalloc_space_29_1", "@ noalloc", 2},
+		{"noalloc_suffix_29_1", "@noallocs", 2},
+		{"noalloc_underscore_29_1", "@noalloc_", 2},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -2396,6 +2591,28 @@ func TestCountLexTokens(t *testing.T) {
 			}
 		})
 	}
+	t.Run("noalloc_token_limit_both_sides", func(t *testing.T) {
+		t.Parallel()
+		atLimit := []byte("@noalloc\nfn f() {}\nlet a = -" + strings.Repeat("1+", 499_992) + "1\nlet x = 1\n")
+		if got := countLexTokens(atLimit); got != limitTokens {
+			t.Fatalf("countLexTokens(atLimit) = %d, want %d", got, limitTokens)
+		}
+		if _, ok := nthLexTokenOffset(atLimit, limitTokens+1); ok {
+			t.Fatalf("nthLexTokenOffset(atLimit, %d) reached, want false", limitTokens+1)
+		}
+		overLimit := []byte("@noalloc\nfn f() {}\nlet a = - -" + strings.Repeat("1+", 499_993) + "1\nlet x = 1\n")
+		if got := countLexTokens(overLimit); got != limitTokens+3 {
+			t.Fatalf("countLexTokens(overLimit) = %d, want %d", got, limitTokens+3)
+		}
+		off, ok := nthLexTokenOffset(overLimit, limitTokens+1)
+		if !ok {
+			t.Fatalf("nthLexTokenOffset(overLimit, %d) = false, want true", limitTokens+1)
+		}
+		line, col := lineColAt(overLimit, off)
+		if line != 4 || col != 5 {
+			t.Fatalf("1,000,001st token at %d:%d, want 4:5 (x)", line, col)
+		}
+	})
 }
 
 func TestFmtPhase7GenericUseE9001(t *testing.T) {
@@ -2445,6 +2662,25 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 	afterFullArrayCall := "fn f[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    let a = [" + strings.Repeat("0,", limitArrayElements) + "]\n    let b = f(1)\n}\n"
 	arr65537StringsCall := "fn f[T](x: T) -> str {\n    return \"\"\n}\nfn main() {\n    let a = [ // ]\n" + strings.Repeat("\"]\",", limitArrayElements) + "f(1)]\n}\n"
 
+	makeGenericMatch := func(n int) (string, int) {
+		raw, _ := genMatchArms(n)
+		s := string(raw)
+		s = strings.Replace(s, "union Big {", "union Big[T] {", 1)
+		s = strings.Replace(s, "    C1\n", "    C1(T)\n", 1)
+		s = strings.Replace(s, "    let b: Big = Big.C1\n", "    let b: Big[i32] = Big.C1(0)\n", 1)
+		s = strings.ReplaceAll(s, "        Big.C1 {}\n", "        Big.C1(_) {}\n")
+		lastArm := strings.LastIndex(s, "        Big.C")
+		return s, lastArm + 8
+	}
+	match65537Src, match65537Off := makeGenericMatch(limitMatchArms + 1)
+	match65537Line, match65537Col := lineColAt([]byte(match65537Src), match65537Off)
+	match65536Base, _ := makeGenericMatch(limitMatchArms)
+	match65536CaseOff := strings.Index(match65536Base, "Big.C1(0)")
+	match65536CaseLine, match65536CaseCol := lineColAt([]byte(match65536Base), match65536CaseOff)
+	match65536InArm := strings.Replace(match65536Base, " {}\n    }\n", " {\n            let x = Big.C1(0)\n        }\n    }\n", 1)
+	match65536InArmOff := strings.LastIndex(match65536InArm, "Big.C1(0)")
+	match65536InArmLine, match65536InArmCol := lineColAt([]byte(match65536InArm), match65536InArmOff)
+
 	cases := []struct {
 		name        string
 		src         string
@@ -2463,6 +2699,9 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		{"accept_array_at_element_limit_lit", arr65536ElemsLit, "", 5, 14 + 2*(limitArrayElements-1), true},
 		{"accept_many_call_args", manyArgsCall, "", 5, 15 + 2*limitArrayElements, true},
 		{"accept_after_full_array", afterFullArrayCall, "", 6, 13, true},
+		{"accept_match_65536_arms_case_value", match65536Base, "", match65536CaseLine, match65536CaseCol, true},
+		{"accept_match_65536_arms_in_arm_body", match65536InArm, "", match65536InArmLine, match65536InArmCol, true},
+		{"accept_match_scrutinee_case_value", "union Big[T] {\n    C1(T)\n}\nfn main() {\n    match Big.C1(0) {\n        Big.C1(_) {}\n    }\n}\n", "", 5, 11, true},
 
 		// Refusals: limits, anchor shape, declarations, module lookup, non-generic, array element limit.
 		{"refuse_over_bytes", overBytesSrc, "", 3, 5, false},
@@ -2485,6 +2724,7 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		{"refuse_array_over_element_limit_call", arr65537ElemsCall, "", 5, 14 + 2*limitArrayElements, false},
 		{"refuse_array_over_element_limit_strings", arr65537StringsCall, "", 6, 1 + 4*limitArrayElements, false},
 		{"refuse_array_over_element_limit_lit", arr65537ElemsLit, "", 5, 14 + 2*limitArrayElements, false},
+		{"refuse_match_over_arms_limit_generic_union", match65537Src, "", match65537Line, match65537Col, false},
 	}
 	for _, tc := range cases {
 		tc := tc
