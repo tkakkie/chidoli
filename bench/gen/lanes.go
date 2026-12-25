@@ -149,10 +149,8 @@ func emitLaneWorker(b *bytes.Buffer, name string, target int, leafPool []string,
 	b.WriteString("@noalloc\n")
 	fmt.Fprintf(b, "fn %s(ps: mut soa []Dot, gate: ref Gate, seed: i64) -> i64 {\n", name)
 	b.WriteString("    let dt: f32 = step_dt * f32((seed & 3) + 1)\n")
-	b.WriteString("    let gx: f32x8 = filled(gate.cx)\n")
-	b.WriteString("    let gy: f32x8 = filled(gate.cy)\n")
 	b.WriteString("    var score: i64 = seed & 255\n")
-	rem := target - 8
+	rem := target - 6
 	for id := 1; rem > 0; id++ {
 		rem -= emitLaneChunk(b, rem, id, leafPool, r)
 	}
@@ -172,7 +170,9 @@ func emitLaneChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng) int 
 			return 5
 		}
 	case 1:
-		if rem >= 16 {
+		if rem >= 18 {
+			fmt.Fprintf(b, "    let gx%d: f32x8 = filled(gate.cx)\n", id)
+			fmt.Fprintf(b, "    let gy%d: f32x8 = filled(gate.cy)\n", id)
 			fmt.Fprintf(b, "    let lim%d: f32x8 = filled(gate.limit)\n", id)
 			fmt.Fprintf(b, "    let z%d: f32x8 = zeroed()\n", id)
 			fmt.Fprintf(b, "    let half%d: f32x8 = filled(0.5)\n", id)
@@ -180,16 +180,16 @@ func emitLaneChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng) int 
 			fmt.Fprintf(b, "    for j%d <= ps.len - 8 {\n", id)
 			fmt.Fprintf(b, "        let x%d = load8(ps.x, j%d)\n", id, id)
 			fmt.Fprintf(b, "        let y%d = load8(ps.y, j%d)\n", id, id)
-			fmt.Fprintf(b, "        let d%d = sqrt((x%d - gx) * (x%d - gx) + (y%d - gy) * (y%d - gy))\n", id, id, id, id, id)
+			fmt.Fprintf(b, "        let d%d = sqrt((x%d - gx%d) * (x%d - gx%d) + (y%d - gy%d) * (y%d - gy%d))\n", id, id, id, id, id, id, id, id, id)
 			fmt.Fprintf(b, "        let near%d = d%d < lim%d\n", id, id, id)
-			fmt.Fprintf(b, "        let m%d = near%d & (~(x%d < z%d) | near%d)\n", id, id, id, id, id)
+			fmt.Fprintf(b, "        let m%d = near%d & ~(x%d < z%d)\n", id, id, id, id)
 			fmt.Fprintf(b, "        if any_of(m%d) {\n", id)
 			fmt.Fprintf(b, "            score = wrapping_add(score, count_of(m%d))\n", id)
 			b.WriteString("        }\n")
 			fmt.Fprintf(b, "        store8(mut ps.x, j%d, select(m%d, x%d * half%d, x%d))\n", id, id, id, id, id)
 			fmt.Fprintf(b, "        j%d += 8\n", id)
 			b.WriteString("    }\n")
-			return 16
+			return 18
 		}
 	case 2:
 		if rem >= 14 {
@@ -236,6 +236,7 @@ func emitLaneChunk(b *bytes.Buffer, rem, id int, leafPool []string, r *rng) int 
 			return 2
 		}
 	}
+	// Case 6, or a chunk that does not fit into the lines that are left.
 	fmt.Fprintf(b, "    score = wrapping_add(score, %d)\n", k)
 	return 1
 }

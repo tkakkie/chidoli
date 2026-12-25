@@ -663,8 +663,10 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		if err != nil {
 			t.Fatalf("running lanes_1k failed: %v\n%s", err, out)
 		}
-		if len(bytes.TrimSpace(out)) == 0 {
-			t.Fatal("running lanes_1k produced empty stdout")
+		// The compiler and the interpreter gave the same; floats are the same on
+		// every target (22.1, 28.2).
+		if want := "5580\n191.28125\n"; string(out) != want {
+			t.Fatalf("lanes_1k printed %q, want %q", out, want)
 		}
 	})
 
