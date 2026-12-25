@@ -629,6 +629,30 @@ func (g *rrGen) stepEarlyExitDefer() {
 		"    match try_with_defer(%d, %d) {\n        Some(%s) {\n            print(%s)\n        }\n        None {\n            print(-1)\n        }\n    }\n"+
 			"    match ret_with_defer(%d, %d, true) {\n        Some(%s) {\n            print(%s)\n        }\n        None {\n            print(-1)\n        }\n    }",
 		id1, neg, v1, v1, id2, d, v2, v2)
+
+	// The same two calls without the early exit: the registered calls still
+	// run once, at the end.
+	v3, v4, t3, t4, t5 := g.fresh("v"), g.fresh("v"), g.fresh("t"), g.fresh("t"), g.fresh("t")
+	g.openModel(t3, id2)
+	g.deferModel(t3)
+	g.openModel(t4, id1)
+	sum := g.getModel(t3)
+	sum += g.getModel(t4)
+	g.closeModel(t4, rrStateHas)
+	g.closeModel(t3, rrStateDeferred)
+	g.printOpenCount()
+	g.printInt(sum)
+	g.openModel(t5, id1)
+	g.deferModel(t5)
+	g.addModel(t5, d)
+	late := g.getModel(t5) + 1
+	g.closeModel(t5, rrStateDeferred)
+	g.printOpenCount()
+	g.printInt(late)
+	g.emitBlock(
+		"    match try_with_defer(%d, %d) {\n        Some(%s) {\n            print(%s)\n        }\n        None {\n            print(-1)\n        }\n    }\n"+
+			"    match ret_with_defer(%d, %d, false) {\n        Some(%s) {\n            print(%s)\n        }\n        None {\n            print(-1)\n        }\n    }",
+		id2, id1, v3, v3, id1, d, v4, v4)
 }
 
 func (g *rrGen) stepLoopOpenClose() {
