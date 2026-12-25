@@ -224,6 +224,8 @@ func boolNumber(b bool) int {
 type checker struct {
 	transfers
 	shortCircuit bool
+	ranges       []integerRange
+	rangeMath    rangeArithmetic
 	columnLoop   *columnRange
 	plainColumns map[*checkedType]bool // Results of plainColumnType for structs.
 

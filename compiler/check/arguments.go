@@ -98,7 +98,13 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows b
 	if field, ok := ungroup(node).(*ast.Field); ok && field.Name.Text == "keys" {
 		allowRows = true
 	}
-	return c.accessBase(node, &at, allowRows, columnWant)
+	place := c.accessBase(node, &at, allowRows, columnWant)
+	// A mutable borrow of the entire list invalidates each enclosing proof
+	// that captured its length, even if it is borrowed as a slice.
+	if _, named := ungroup(node).(*ast.Name); named && place.local != nil && place.typ.kind == listKind {
+		place.local.mutUses++
+	}
+	return place
 }
 
 func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
@@ -108,7 +114,6 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	node := arg.Value
 	if mutable {
 		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind && !want.columns || want == unknown, want)
-		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		if !c.mutableArgument(node, place) {
 			return invalid()
@@ -196,11 +201,9 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 		}
 		return c.requireMatch(node, e, match, want)
 	}
-	if want.kind == sliceKind && e.typ == primitives["i64"] {
-		if help := c.columnLengthHelp(node); help != "" {
-			c.error(anchor(node), "E4001", "type mismatch", help)
-			return invalid()
-		}
+	if help := c.columnLengthHelp(node, e.typ, want); help != "" {
+		c.error(anchor(node), "E4001", "type mismatch", help)
+		return invalid()
 	}
 	return c.require(node, e, want)
 }
@@ -235,9 +238,12 @@ func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, want
 	return invalid()
 }
 
-func (c *checker) columnLengthHelp(node ast.Expr) string {
+func (c *checker) columnLengthHelp(node ast.Expr, actual, want *checkedType) string {
+	if want.kind != sliceKind || want.columns || actual != primitives["i64"] || c.constantContext() {
+		return ""
+	}
 	field, ok := ungroup(node).(*ast.Field)
-	if !ok || field.Name.Text != "len" || c.constantContext() {
+	if !ok || field.Name.Text != "len" {
 		return ""
 	}
 	base := c.body.expression(ungroup(field.Base))
