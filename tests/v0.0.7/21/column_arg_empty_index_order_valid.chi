@@ -21,12 +21,12 @@ fn show(xs: ref []f32, mark: i32) {
     print(xs.len)
 }
 
-fn clear(xs: mut []f32) {
+fn count_all(xs: mut []f32) {
     print(xs.len)
 }
 
 fn main() {
     var grid: [2]soa [0]Dot = zeroed()
     show(grid[pick(1, 1)].x, i32(pick(2, 7)))
-    clear(mut grid[pick(3, 0)].vx)
+    count_all(mut grid[pick(3, 0)].vx)
 }
