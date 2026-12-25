@@ -38,8 +38,10 @@ type checkProbe struct {
 	item, key, group, ctx, stop string
 	seq                         int
 	omitted, kept               []string
-	out                         []string // predicted output lines when stop == ""
-	forbidOut                   string   // line that must not appear when stop != ""
+	out                         []string // predicted output lines before stopping (or full output when stop == "")
+	stopExpr, stopTok           string   // unique expression and 11.2 token where stop occurs
+	stopInFn                    bool     // whether the stopping statement is inside fn pf_<seq>
+	stopLine, stopCol           int      // 1-based location of stopTok in the generated program (11.2, 13.2)
 }
 
 // code records that a check with stop code c is at the probe's place.
@@ -297,7 +299,47 @@ func generateChecksModel(seed uint64, index int) (string, []checkProbe) {
 	}
 	mainBuf.WriteString("    }\n    print(\"end\")\n}")
 	sections = append(sections, mainBuf.String())
-	return strings.Join(sections, "\n\n") + "\n", g.probes
+	src := strings.Join(sections, "\n\n") + "\n"
+	if len(g.probes) > 0 {
+		last := &g.probes[len(g.probes)-1]
+		if last.stop != "" {
+			last.stopLine, last.stopCol = locateCheckStop(src, *last)
+		}
+	}
+	return src, g.probes
+}
+
+// locateCheckStop finds the 1-based line and column of p.stopTok inside
+// p.stopExpr within probe p's region of src (rule 11.2).
+func locateCheckStop(src string, p checkProbe) (int, int) {
+	anchor := fmt.Sprintf("print(\"p%d\")", p.seq)
+	if p.stopInFn {
+		anchor = fmt.Sprintf("fn pf_%d(", p.seq)
+	}
+	lines := strings.Split(src, "\n")
+	started := false
+	for i, line := range lines {
+		if !started {
+			if strings.Contains(line, anchor) {
+				started = true
+			}
+			continue
+		}
+		exprIdx := strings.Index(line, p.stopExpr)
+		if exprIdx < 0 {
+			continue
+		}
+		tokOff := strings.Index(p.stopExpr, p.stopTok)
+		if p.stopTok != "[" && p.stopTok != "wrapping_shl" {
+			if sp := strings.Index(p.stopExpr, " "+p.stopTok+" "); sp >= 0 {
+				tokOff = sp + 1
+			}
+		}
+		if tokOff >= 0 {
+			return i + 1, exprIdx + tokOff + 1
+		}
+	}
+	return 0, 0
 }
 
 // name gives prefix_<probe number>: with the underscore no name can spell a
@@ -468,6 +510,13 @@ func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 		} else {
 			p.probe.out = []string{seqElemStr("a", n, k)}
 		}
+	} else {
+		p.probe.stopTok = "["
+		if assign {
+			p.probe.stopExpr = fmt.Sprintf("%s[%s] = 7", a, idx)
+		} else {
+			p.probe.stopExpr = p.expr
+		}
 	}
 	return p
 }
@@ -497,6 +546,8 @@ func (g *checksGen) probeViewIndex(kind string, n, k int, f form) probeCode {
 	p.probe = boundsProbe("1-view", fmt.Sprintf("1v/%s/%s/%s", kind, relLabel(k, n), formNames[f]), false, k < 0 || k >= n)
 	if p.probe.stop == "" {
 		p.probe.out = []string{seqElemStr(kind, n, k)}
+	} else {
+		p.probe.stopExpr, p.probe.stopTok = p.expr, "["
 	}
 	return p
 }
@@ -600,8 +651,13 @@ func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) pr
 		} else {
 			p.probe.out = []string{colElemAStr(kind, k), seqElemStr(kind, n, k)}
 		}
-	} else if store {
-		p.probe.forbidOut = "eval_rhs"
+	} else {
+		p.probe.stopTok = "["
+		if store {
+			p.probe.stopExpr = fmt.Sprintf("%s[%s] = make_row(77)", c.name, idx)
+		} else {
+			p.probe.stopExpr = fmt.Sprintf("print(%s[%s].a)", c.name, idx)
+		}
 	}
 	return p
 }
@@ -642,6 +698,13 @@ func (g *checksGen) probeColLoop(isSlice bool, n, kv int, kf form, mode, ev int,
 	if p.probe.stop == "" {
 		for idx := kv; idx < ev; idx++ {
 			p.probe.out = append(p.probe.out, colElemAStr(kind, idx), seqElemStr(kind, n, idx))
+		}
+	} else {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s].a)", c.name, i), "["
+		if kv >= 0 {
+			for idx := kv; idx < n; idx++ {
+				p.probe.out = append(p.probe.out, colElemAStr(kind, idx), seqElemStr(kind, n, idx))
+			}
 		}
 	}
 	return p
@@ -719,6 +782,13 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 		for idx := kv; idx < ev; idx++ {
 			p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx))
 		}
+	} else {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s])", a.name, i), "["
+		if kv >= 0 {
+			for idx := kv; idx < n; idx++ {
+				p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx))
+			}
+		}
 	}
 	return p
 }
@@ -731,6 +801,14 @@ func (g *checksGen) probeDerived(kind string, n, off int) probeCode {
 	sign := map[bool]string{true: "+", false: "-"}[off > 0]
 	p.pre = append(p.pre, fmt.Sprintf("for %s in 0..%s.len {\n    print(%s[%s %s 1])\n}", i, a.name, a.name, i, sign))
 	p.probe = boundsProbe("2-derived", fmt.Sprintf("2d/%s/%s1", kind, sign), false, n > 0)
+	if p.probe.stop != "" {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s %s 1])", a.name, i, sign), "["
+		if off > 0 {
+			for idx := 0; idx < n-1; idx++ {
+				p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx+1))
+			}
+		}
+	}
 	return p
 }
 
@@ -782,6 +860,15 @@ func (g *checksGen) probeList(variant, n, at int) probeCode {
 				p.probe.out = append(p.probe.out, seqElemStr("l", n, idx))
 			}
 		}
+	} else {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s])", l, i), "["
+		if at < 0 {
+			p.probe.out = []string{"true"}
+		} else {
+			for idx := 0; idx <= at; idx++ {
+				p.probe.out = append(p.probe.out, seqElemStr("l", n, idx))
+			}
+		}
 	}
 	return p
 }
@@ -801,6 +888,12 @@ func (g *checksGen) probeOtherLoop(kind string, n, m int) probeCode {
 			for jdx := 0; jdx < m; jdx++ {
 				p.probe.out = append(p.probe.out, seqElemStr(kind, n, jdx))
 			}
+		}
+	} else if n > 0 {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s])", a.name, j), "["
+		p.probe.out = append(p.probe.out, seqElemStr(kind, n, 0))
+		for jdx := 0; jdx < n; jdx++ {
+			p.probe.out = append(p.probe.out, seqElemStr(kind, n, jdx))
 		}
 	}
 	return p
@@ -833,8 +926,10 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 	p.probe.code("R0102", known && kv != 0)
 	if kv == 0 {
 		p.probe.stop = "R0102"
+		p.probe.stopExpr, p.probe.stopTok = v+" "+op+" "+k, op
 	} else if kv == -1 && xl == "min" {
 		p.probe.stop = "R0101"
+		p.probe.stopExpr, p.probe.stopTok = v+" "+op+" "+k, op
 	} else {
 		xv, _ := new(big.Int).SetString(x, 10)
 		bv := big.NewInt(int64(kv))
@@ -883,6 +978,14 @@ func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeC
 		p.probe.stop = "R0101"
 	} else {
 		p.probe.out = []string{shiftResultStr(x, av, op, pi)}
+	}
+	if p.probe.stop != "" {
+		p.probe.stopTok = op
+		if op == "wrapping_shl" {
+			p.probe.stopExpr = p.expr
+		} else {
+			p.probe.stopExpr = v + " " + op + " " + amt
+		}
 	}
 	return p
 }
@@ -936,10 +1039,6 @@ func (g *checksGen) emitProbe(p probeCode, ctx int) {
 		ctx = g.rng.intn(n)
 	}
 	p.probe.ctx, p.probe.seq = ctxNames[ctx%n], g.seq
-	if p.probe.stop == "" && p.probe.ctx == "defer" {
-		p.probe.out = append([]string{fmt.Sprintf("d%d", g.seq)}, p.probe.out...)
-	}
-	g.probes = append(g.probes, p.probe)
 	g.mainB = append(g.mainB, fmt.Sprintf("print(\"p%d\")", g.seq))
 	g.mainB = append(g.mainB, p.setup...)
 	stmts := p.pre
@@ -955,20 +1054,28 @@ func (g *checksGen) emitProbe(p probeCode, ctx int) {
 		g.mainB = append(g.mainB, indent(stmts, "    ")...)
 		g.mainB = append(g.mainB, "}")
 	case "fn":
+		p.probe.stopInFn = true
 		g.addFn(p, stmts)
 		g.mainB = append(g.mainB, fmt.Sprintf("%s(%s)", g.name("pf"), strings.Join(p.args, ", ")))
 	default:
 		g.mainB = append(g.mainB, fmt.Sprintf("for %s in 0..1 {", o))
 		mutArg := strings.Contains(strings.Join(p.args, ","), "mut ")
 		if p.expr != "" && !p.opInPre && (mutArg || g.rng.chance(1, 2)) {
+			// defer print(expr): arguments evaluate when the block is left (7.12),
+			// so print("d<seq>") runs first whether or not expr stops.
+			p.probe.out = append([]string{fmt.Sprintf("d%d", g.seq)}, p.probe.out...)
 			g.mainB = append(g.mainB, indent(p.pre, "    ")...)
 			g.mainB = append(g.mainB, "    defer print("+p.expr+")")
 		} else {
+			// defer pf(...): print("d<seq>") runs before pf(...) runs at block exit.
+			p.probe.out = append([]string{fmt.Sprintf("d%d", g.seq)}, p.probe.out...)
+			p.probe.stopInFn = true
 			g.addFn(p, stmts)
 			g.mainB = append(g.mainB, fmt.Sprintf("    defer %s(%s)", g.name("pf"), strings.Join(p.args, ", ")))
 		}
 		g.mainB = append(g.mainB, fmt.Sprintf("    print(\"d%d\")", g.seq), "}")
 	}
+	g.probes = append(g.probes, p.probe)
 }
 
 func (g *checksGen) addFn(p probeCode, stmts []string) {
@@ -1168,13 +1275,20 @@ func TestChecksGeneratorModel(t *testing.T) {
 				}
 				pos++
 				if p.stop != "" {
-					if p.forbidOut != "" {
-						for _, rem := range lines[pos:] {
-							if rem == p.forbidOut {
-								t.Fatalf("index %d: stopping probe %s printed forbidden %q before stopping\nstdout:\n%s\nprogram:\n%s",
-									i, p.key, p.forbidOut, res.stdout, srcs[i])
-							}
-						}
+					// Rules 11.1, 11.2, 13.2: check exact stop code and position,
+					// exact output before the stop, and that no output comes after it.
+					if p.stopLine == 0 || p.stopCol == 0 {
+						t.Fatalf("index %d: stopping probe %s has no located stop position (expr=%q tok=%q)\nprogram:\n%s",
+							i, p.key, p.stopExpr, p.stopTok, srcs[i])
+					}
+					wantPrefix := fmt.Sprintf("stop[%s] %s:%d:%d:", p.stop, fn, p.stopLine, p.stopCol)
+					if gotLine := firstLine(res.stderr); !strings.HasPrefix(gotLine, wantPrefix) {
+						t.Fatalf("index %d: stopping probe %s (%s): stderr = %q, want prefix %q\nprogram:\n%s",
+							i, p.key, p.ctx, gotLine, wantPrefix, srcs[i])
+					}
+					if !slices.Equal(lines[pos:], p.out) {
+						t.Fatalf("index %d: stopping probe %s (%s): stdout after marker = %q, want %q (no output after stop)\nfull stdout:\n%s\nprogram:\n%s",
+							i, p.key, p.ctx, lines[pos:], p.out, res.stdout, srcs[i])
 					}
 					break
 				}

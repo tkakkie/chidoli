@@ -124,15 +124,28 @@ func hasTargetFollow(s string) bool {
 	return s[0] == '=' && (len(s) == 1 || s[1] != '=')
 }
 
+func lineColByteOffset(src []byte, line, col int) (int, error) {
+	if _, err := anchorLine(src, line, col); err != nil {
+		return 0, err
+	}
+	off := 0
+	for cur := 1; cur < line && off < len(src); off++ {
+		if src[off] == '\n' {
+			cur++
+		}
+	}
+	return off + col - 1, nil
+}
+
 // isPhase5E5008 reports whether the E5008 error at 1-based (line, col) in src
 // is a phase 5 .len or swizzle error (3.7, 3.14, 13.3, 22.6) rather than a
 // phase 3 shape error.
 func isPhase5E5008(src []byte, line, col int) (bool, error) {
-	text, err := anchorLine(src, line, col)
+	startOff, err := lineColByteOffset(src, line, col)
 	if err != nil {
 		return false, err
 	}
-	s := text[col-1:]
+	s := string(src[startOff:])
 	if len(s) == 0 || s[0] < 'a' || s[0] > 'z' {
 		return false, nil
 	}
@@ -159,12 +172,34 @@ path:
 			}
 		case '[':
 			depth := 1
-			for i++; i < len(s) && depth > 0; i++ {
+			for i++; i < len(s) && depth > 0; {
+				if s[i] == '/' && i+1 < len(s) && s[i+1] == '/' {
+					for i < len(s) && s[i] != '\n' {
+						i++
+					}
+					continue
+				}
+				if s[i] == '"' {
+					i++
+					for i < len(s) && s[i] != '\n' {
+						if s[i] == '\\' && i+1 < len(s) && s[i+1] != '\n' {
+							i += 2
+							continue
+						}
+						if s[i] == '"' {
+							i++
+							break
+						}
+						i++
+					}
+					continue
+				}
 				if s[i] == '[' {
 					depth++
 				} else if s[i] == ']' {
 					depth--
 				}
+				i++
 			}
 			if depth != 0 {
 				return false, fmt.Errorf("E5008 anchor at line %d column %d has unclosed index bracket", line, col)
@@ -173,7 +208,11 @@ path:
 			break path
 		}
 	}
-	if !hasTargetFollow(s[i:]) {
+	rest := s[i:]
+	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+		rest = strings.TrimSuffix(rest[:nl], "\r")
+	}
+	if !hasTargetFollow(rest) {
 		return false, nil
 	}
 	if hasLenOrSwizzle {
@@ -184,7 +223,8 @@ path:
 
 // isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
 // (line, col) in src is the phase 4 global constant size limit (12.6, 13.3):
-// a top-level let declaration at column 1 whose name is within the limit.
+// a top-level let declaration at column 1 whose name is within the limit and
+// whose file does not itself exceed phase 1 size or token limits.
 func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
 	text, err := anchorLine(src, line, col)
 	if err != nil {
@@ -198,7 +238,10 @@ func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
 		return false, nil
 	}
 	m := e9001GlobalLetRe.FindStringSubmatch(text)
-	return m != nil && len(m[1]) <= maxIdentLimit, nil
+	if m == nil || len(m[1]) > maxIdentLimit {
+		return false, nil
+	}
+	return len(src) <= limitFileSize && countLexTokens(src) <= limitTokens, nil
 }
 
 // isPhase3ModuleLimitE9001 reports whether the E9001 error at 1-based (line, col)
@@ -230,11 +273,14 @@ func isPhase7ColumnLimitE9001(src []byte, line, col int) (bool, error) {
 	return len(rest) == 3 || !isWordByte(rest[3]), nil
 }
 
-// countLexTokens counts the tokens in src according to 12.6 (excluding NL and
-// EOF, and skipping E1001 bytes/characters other than '_').
-func countLexTokens(src []byte) int {
+// scanLexTokens counts tokens in src according to 12.6 (excluding NL and EOF,
+// and skipping E1001 bytes/characters other than '_'). When target > 0, it
+// stops at the target-th token (1-based) and returns its byte offset.
+func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 	n := len(src)
-	count := 0
+	if target > 0 && n < target {
+		return 0, 0, false
+	}
 	for i := 0; i < n; {
 		b := src[i]
 		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
@@ -247,8 +293,12 @@ func countLexTokens(src []byte) int {
 			}
 			continue
 		}
+		tokStart := i
 		if b == '"' {
 			count++
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
 			i++
 			for i < n && src[i] != '\n' {
 				if src[i] == '\\' && i+1 < n && src[i+1] != '\n' {
@@ -265,6 +315,9 @@ func countLexTokens(src []byte) int {
 		}
 		if (b >= '0' && b <= '9') || (b == '.' && i+1 < n && src[i+1] >= '0' && src[i+1] <= '9') {
 			count++
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
 			isHex := b == '0' && i+1 < n && src[i+1] == 'x'
 			i++
 			for i < n {
@@ -290,6 +343,9 @@ func countLexTokens(src []byte) int {
 		}
 		if isWordByte(b) {
 			count++
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
 			for i < n && isWordByte(src[i]) {
 				i++
 			}
@@ -300,6 +356,9 @@ func countLexTokens(src []byte) int {
 			// 2.9 operators plus 2.10 error sequence "..=" (12.6 counts each as one token).
 			if s3 == "<<=" || s3 == ">>=" || s3 == "..=" {
 				count++
+				if target > 0 && count == target {
+					return count, tokStart, true
+				}
 				i += 3
 				continue
 			}
@@ -312,6 +371,9 @@ func countLexTokens(src []byte) int {
 				// 2.10 error sequences and 2.2 "/*" (12.6 counts each as one token).
 				"&&", "||", "++", "--", ":=", "?.", "??", "/*":
 				count++
+				if target > 0 && count == target {
+					return count, tokStart, true
+				}
 				i += 2
 				continue
 			}
@@ -322,10 +384,27 @@ func countLexTokens(src []byte) int {
 			// 2.10 error characters and 2.11 ";" (12.6 counts each as one token).
 			'!', ';', '\'', '@', '#', '$', '\\', '`':
 			count++
+			if target > 0 && count == target {
+				return count, tokStart, true
+			}
 		}
 		i++
 	}
-	return count
+	return count, 0, false
+}
+
+// countLexTokens counts the tokens in src according to 12.6 (excluding NL and
+// EOF, and skipping E1001 bytes/characters other than '_').
+func countLexTokens(src []byte) int {
+	n, _, _ := scanLexTokens(src, 0)
+	return n
+}
+
+// nthLexTokenOffset returns the byte offset of the 1-based n-th token in src
+// according to 12.6.
+func nthLexTokenOffset(src []byte, n int) (int, bool) {
+	_, off, ok := scanLexTokens(src, n)
+	return off, ok
 }
 
 // hasGenericDecl reports whether src contains a top-level generic fn, struct,
@@ -486,12 +565,38 @@ func hasAnyGenericDecl(src []byte, kind string) bool {
 	return false
 }
 
+// hasAnyGenericDeclInProgram reports whether src or any reachable module of
+// the program at testRelPath contains a top-level generic declaration of the
+// given kind ("struct" or "union") (24.1, 24.6).
+func hasAnyGenericDeclInProgram(src []byte, testRelPath, kind string) bool {
+	if hasAnyGenericDecl(src, kind) {
+		return true
+	}
+	if testRelPath == "" || !isMultiModuleTest(testRelPath) {
+		return false
+	}
+	mainRaw, err := os.ReadFile(filepath.FromSlash(testRelPath))
+	if err != nil {
+		return false
+	}
+	modules, err := loadProgramModules(testRelPath, mainRaw)
+	if err != nil {
+		return false
+	}
+	for _, m := range modules {
+		if hasAnyGenericDecl(m.src, kind) {
+			return true
+		}
+	}
+	return false
+}
+
 // isPhase5GenericBodyE9001 reports whether the E9001 error at 1-based
 // (line, col) in src is the phase 5 body limit of 24.6 anchored at a field
 // access (after ".") on a generic struct or at a "match" keyword on a generic
 // union. Calls, struct literals, and case values are handled by
 // isPhase7GenericUseE9001.
-func isPhase5GenericBodyE9001(src []byte, line, col int) (bool, error) {
+func isPhase5GenericBodyE9001(src []byte, testRelPath string, line, col int) (bool, error) {
 	before, ident, after, ok, err := genericE9001Anchor(src, line, col)
 	if err != nil || !ok {
 		return false, err
@@ -499,11 +604,11 @@ func isPhase5GenericBodyE9001(src []byte, line, col int) (bool, error) {
 	if strings.HasSuffix(before, ".") && len(before) >= 2 {
 		prev := before[len(before)-2]
 		if isWordByte(prev) || prev == ']' || prev == ')' {
-			return hasAnyGenericDecl(src, "struct"), nil
+			return hasAnyGenericDeclInProgram(src, testRelPath, "struct"), nil
 		}
 	}
 	if ident == "match" && !strings.HasSuffix(before, ".") && strings.HasPrefix(after, " ") {
-		return hasAnyGenericDecl(src, "union"), nil
+		return hasAnyGenericDeclInProgram(src, testRelPath, "union"), nil
 	}
 	return false, nil
 }
@@ -563,6 +668,22 @@ func classifyPhase1To3Error(src []byte, testRelPath, fileName string, isMulti bo
 		}
 		return want, !isPhase5, nil
 	case want.code == "E9001":
+		// A file over the 4 MiB or 1,000,000-token limit itself is always a phase 1
+		// error (12.6, 13.3); for an imported file, fmt sees only that file so the
+		// anchor is its own limit position rather than the program-total offset
+		// shifted by earlier modules (23.3, 23.14).
+		if len(src) > limitFileSize {
+			if isMulti && fileName != "main.chi" {
+				want.line, want.column = lineColAt(src, limitFileSize)
+			}
+			return want, true, nil
+		}
+		if off, ok := nthLexTokenOffset(src, limitTokens+1); ok {
+			if isMulti && fileName != "main.chi" {
+				want.line, want.column = lineColAt(src, off)
+			}
+			return want, true, nil
+		}
 		isGlobalConst, err := isPhase4GlobalConstE9001(src, want.line, want.column)
 		if err != nil {
 			return expectedError{}, false, err
@@ -591,7 +712,7 @@ func classifyPhase1To3Error(src []byte, testRelPath, fileName string, isMulti bo
 		if isGenUse {
 			return expectedError{}, false, nil
 		}
-		isGenBody, err := isPhase5GenericBodyE9001(src, want.line, want.column)
+		isGenBody, err := isPhase5GenericBodyE9001(src, testRelPath, want.line, want.column)
 		if err != nil {
 			return expectedError{}, false, err
 		}
@@ -656,6 +777,28 @@ func isPhase1To3ErrorForFileWithExtra(src []byte, testRelPath, fileRelPath strin
 				ent.file = ""
 			}
 			return classifyPhase1To3Error(src, testRelPath, fileName, false, ent)
+		}
+	}
+	if isMulti && len(src) > limitFileSize {
+		// An imported file that exceeds 4 MiB on its own always fails `fmt`
+		// with E9001 at its own byte limitFileSize (12.6, 13.3, 23.14).
+		line, col := lineColAt(src, limitFileSize)
+		f := fileName
+		if fileName == "main.chi" {
+			f = ""
+		}
+		return expectedError{file: f, code: "E9001", line: line, column: col}, true, nil
+	}
+	if isMulti {
+		if off, ok := nthLexTokenOffset(src, limitTokens+1); ok {
+			// An imported file that exceeds 1,000,000 tokens on its own fails `fmt`
+			// with E9001 at its own 1,000,001st token (12.6, 13.3, 23.14).
+			line, col := lineColAt(src, off)
+			f := fileName
+			if fileName == "main.chi" {
+				f = ""
+			}
+			return expectedError{file: f, code: "E9001", line: line, column: col}, true, nil
 		}
 	}
 	return expectedError{}, false, nil
@@ -1894,6 +2037,12 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"nested_index_brackets_mut_arg", "fn main() {\n    f(mut a[b[0]].len)\n}\n", 2, 11, true, ""},
 		{"nested_index_brackets_no_len", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, false, "without .len or swizzle"},
 		{"nested_index_brackets_unclosed", "fn main() {\n    a[b[0] = 1\n}\n", 2, 5, false, "unclosed index bracket"},
+		// Rules 3.7, 13.3: ']' inside a string literal and multi-line index expressions.
+		{"index_rbracket_in_string", "fn main() {\n    a[f(\"]\")].len = 1\n}\n", 2, 5, true, ""},
+		{"index_escaped_quote_rbracket_in_string", "fn main() {\n    a[f(\"\\\"]\")].len = 1\n}\n", 2, 5, true, ""},
+		{"index_multiline_len", "fn main() {\n    a[\n        0\n    ].len = 1\n}\n", 2, 5, true, ""},
+		{"index_multiline_mut_arg", "fn main() {\n    f(mut a[\n        0\n    ].len)\n}\n", 2, 11, true, ""},
+		{"index_multiline_comment_rbracket", "fn main() {\n    a[ // ]\n        0\n    ].len = 1\n}\n", 2, 5, true, ""},
 		{"out_of_range_line", "fn main() {}\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "fn main() {}\n", 1, 20, false, "out of range"},
 	}
@@ -1937,6 +2086,8 @@ func TestIsPhase4GlobalConstE9001(t *testing.T) {
 		{"brackets_over_limit", "fn main() {\n    let x = (((1)))\n}\n", 2, 15, false, ""},
 		{"unary_minus_over_limit", "fn main() {\n    let x = - - a\n}\n", 2, 15, false, ""},
 		{"struct_ident_256", "struct A" + id255 + " {\n    x: i32\n}\n", 1, 8, false, ""},
+		// Rules 12.6, 13.3: file over 1,000,000 tokens whose 1,000,001st token is a global name.
+		{"over_tokens_global_name", "let a = -" + strings.Repeat("1+", 499_997) + "1\nlet x = 1\n", 2, 5, false, ""},
 		{"out_of_range_line", "let e: u8 = 0\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "let e: u8 = 0\n", 1, 20, false, "out of range"},
 	}
@@ -1981,6 +2132,8 @@ func TestIsPhase1To3Error(t *testing.T) {
 		{"e9001_phase4_pub_let", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, false, ""},
 		{"e9001_phase4_pub_let_wrong_col", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, true, ""},
 		{"e9001_phase1_pub_let_long_ident", "pub let " + strings.Repeat("a", 256) + ": u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, true, ""},
+		// Rules 12.6, 13.3: > 1,000,000 tokens with the 1,000,001st token at a global name.
+		{"e9001_phase1_over_tokens_global_name", "let a = -" + strings.Repeat("1+", 499_997) + "1\nlet x = 1\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 5}, true, ""},
 		{"e9001_phase7_column_limit", "fn main() {\n    let a: soa [5]Wide = zeroed()\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 12}, false, ""},
 		{"multi_error_keeps_first_code", "fn main() {\n    let x: bool = e\n}\nlet e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E4001", line: 2, column: 19, errors: []expectedError{{code: "E4001", line: 2, column: 19}, {code: "E9001", line: 4, column: 5}}}, false, ""},
 		{"e5008_bad_anchor", "fn main() {\n    a = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, "without .len or swizzle"},
@@ -2003,6 +2156,65 @@ func TestIsPhase1To3Error(t *testing.T) {
 			}
 		})
 	}
+	// Rules 12.6, 13.3, 23.3, 23.14: an imported file that is itself over
+	// 4 MiB fails `fmt` at its own byte limitFileSize, not at the earlier
+	// program-total offset shifted by main.chi.
+	t.Run("e9001_imported_file_itself_too_large", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		mainSrc := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 2 column 100\nimport b\n\nfn main() {}\n"
+		bSrc := "pub let x = 1\n// " + strings.Repeat("y", limitFileSize) + "\n"
+		writeFiles(t, root, map[string]string{
+			"23/big_imp/main.chi": mainSrc,
+			"23/big_imp/b.chi":    bSrc,
+		})
+		mainPath := filepath.ToSlash(filepath.Join(root, "23/big_imp/main.chi"))
+		bPath := filepath.ToSlash(filepath.Join(root, "23/big_imp/b.chi"))
+		hdr, _ := parseTestHeader([]byte(mainSrc))
+		wantErr, got, err := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdr, nil)
+		if err != nil || !got {
+			t.Fatalf("isPhase1To3ErrorForFileWithExtra(big b.chi) = (%+v, %v, %v), want phase1To3=true", wantErr, got, err)
+		}
+		wantLine, wantCol := lineColAt([]byte(bSrc), limitFileSize)
+		if wantErr.line != wantLine || wantErr.column != wantCol {
+			t.Fatalf("big imported file anchor = %d:%d, want %d:%d (own limitFileSize)", wantErr.line, wantErr.column, wantLine, wantCol)
+		}
+		// Even when main.chi has an earlier error, an oversized imported file still fails fmt on its own.
+		hdrMainErr := testHeader{kind: expectCompileError, code: "E2001", line: 3, column: 1}
+		wantErr2, got2, err2 := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdrMainErr, nil)
+		if err2 != nil || !got2 || wantErr2.code != "E9001" || wantErr2.line != wantLine || wantErr2.column != wantCol {
+			t.Fatalf("big imported file with main.chi error = (%+v, %v, %v), want E9001 at %d:%d", wantErr2, got2, err2, wantLine, wantCol)
+		}
+	})
+	// Rules 12.6, 13.3, 23.3, 23.14: an imported file that alone exceeds
+	// 1,000,000 tokens fails `fmt` at its own 1,000,001st token, not at the
+	// earlier program-total offset shifted by main.chi.
+	t.Run("e9001_imported_file_itself_over_tokens", func(t *testing.T) {
+		t.Parallel()
+		root := filepath.Join(t.TempDir(), "v0.0.6")
+		mainSrc := "// rule: 23.3\n// expect: compile-error E9001 b.chi line 1 column 100\nimport b\n\nfn main() {}\n"
+		bSrc := "pub let a = -" + strings.Repeat("1+", 499_996) + "1\npub let x = 1\n"
+		writeFiles(t, root, map[string]string{
+			"23/tok_imp/main.chi": mainSrc,
+			"23/tok_imp/b.chi":    bSrc,
+		})
+		mainPath := filepath.ToSlash(filepath.Join(root, "23/tok_imp/main.chi"))
+		bPath := filepath.ToSlash(filepath.Join(root, "23/tok_imp/b.chi"))
+		hdr, _ := parseTestHeader([]byte(mainSrc))
+		wantErr, got, err := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdr, nil)
+		if err != nil || !got {
+			t.Fatalf("isPhase1To3ErrorForFileWithExtra(over-tokens b.chi) = (%+v, %v, %v), want phase1To3=true", wantErr, got, err)
+		}
+		if wantErr.line != 2 || wantErr.column != 9 {
+			t.Fatalf("over-tokens imported file anchor = %d:%d, want 2:9 (own 1,000,001st token)", wantErr.line, wantErr.column)
+		}
+		// Even when main.chi has an earlier error, an over-tokens imported file still fails fmt on its own.
+		hdrMainErr := testHeader{kind: expectCompileError, code: "E2001", line: 3, column: 1}
+		wantErr2, got2, err2 := isPhase1To3ErrorForFileWithExtra([]byte(bSrc), mainPath, bPath, true, hdrMainErr, nil)
+		if err2 != nil || !got2 || wantErr2.code != "E9001" || wantErr2.line != 2 || wantErr2.column != 9 {
+			t.Fatalf("over-tokens imported file with main.chi error = (%+v, %v, %v), want E9001 at 2:9", wantErr2, got2, err2)
+		}
+	})
 }
 
 func TestFmtPhase7ColumnLimitE9001(t *testing.T) {
@@ -2254,48 +2466,62 @@ func TestFmtPhase5GenericBodyE9001(t *testing.T) {
 		}
 	}
 
+	root := filepath.Join(t.TempDir(), "v0.0.6")
+	writeFiles(t, root, map[string]string{
+		"24/mod_body_struct/main.chi": "import g\nfn main() {\n    let x = a.f\n}\n",
+		"24/mod_body_struct/g.chi":    "pub struct Box[T] {\n    f: T\n}\n",
+		"24/mod_body_union/main.chi":  "import g\nfn main() {\n    match u {\n        g.U.A(x) {}\n    }\n}\n",
+		"24/mod_body_union/g.chi":     "pub union U[T] {\n    A(T)\n}\n",
+	})
+	modStructPath := filepath.ToSlash(filepath.Join(root, "24/mod_body_struct/main.chi"))
+	modUnionPath := filepath.ToSlash(filepath.Join(root, "24/mod_body_union/main.chi"))
+
 	id256 := strings.Repeat("a", 256)
 	overBytesSrc := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n}\n// " + strings.Repeat("x", limitFileSize) + "\n"
 	overTokensSrc := "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n    let y = " + strings.Repeat("1+", 500_001) + "1\n}\n"
 
 	cases := []struct {
-		name     string
-		src      string
-		line     int
-		col      int
-		wantBody bool
+		name        string
+		src         string
+		testRelPath string
+		line        int
+		col         int
+		wantBody    bool
 	}{
-		// Acceptances: field on generic struct, indexed field, call-result field, match on generic union.
-		{"accept_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, true},
-		{"accept_pub_struct_field", "pub struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = xs[0].f\n}\n", 5, 19, true},
-		{"accept_call_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = get().f\n}\n", 5, 19, true},
-		{"accept_match", "union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, true},
-		{"accept_pub_union_match", "pub union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, true},
+		// Acceptances: field on generic struct, indexed field, call-result field, match on generic union,
+		// and rules 24.6, 13.3: generic struct/union declared in an imported module.
+		{"accept_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a.f\n}\n", "", 5, 15, true},
+		{"accept_pub_struct_field", "pub struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = xs[0].f\n}\n", "", 5, 19, true},
+		{"accept_call_field", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = get().f\n}\n", "", 5, 19, true},
+		{"accept_match", "union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", "", 5, 5, true},
+		{"accept_pub_union_match", "pub union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", "", 5, 5, true},
+		{"accept_field_generic_in_other_module", "import g\nfn main() {\n    let x = a.f\n}\n", modStructPath, 3, 15, true},
+		{"accept_match_generic_in_other_module", "import g\nfn main() {\n    match u {\n        g.U.A(x) {}\n    }\n}\n", modUnionPath, 3, 5, true},
 
 		// Refusals: limits, no generic decl, wrong anchor shape, nearest neighbors fmt refuses.
-		{"refuse_over_bytes", overBytesSrc, 5, 15, false},
-		{"refuse_over_tokens", overTokensSrc, 5, 15, false},
-		{"refuse_field_ident_over_limit", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a." + id256 + "\n}\n", 5, 15, false},
-		{"refuse_field_without_generic_struct", "struct Box {\n    f: i32\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, false},
-		{"refuse_field_with_only_generic_union", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.f\n}\n", 5, 15, false},
-		{"refuse_match_without_generic_union", "union U {\n    A(i32)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", 5, 5, false},
-		{"refuse_match_with_only_generic_struct", "struct Box[T] {\n    f: T\n}\nfn main() {\n    match u {\n    }\n}\n", 5, 5, false},
-		{"refuse_match_as_field_name", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.match \n}\n", 5, 15, false},
-		{"refuse_match_prefix_ident", "union U[T] {\n    A(T)\n}\nfn main() {\n    matcher u\n}\n", 5, 5, false},
-		{"refuse_struct_field_decl", "struct Box[T] {\n    f: T\n}\n", 2, 5, false},
+		{"refuse_over_bytes", overBytesSrc, "", 5, 15, false},
+		{"refuse_over_tokens", overTokensSrc, "", 5, 15, false},
+		{"refuse_field_ident_over_limit", "struct Box[T] {\n    f: T\n}\nfn main() {\n    let x = a." + id256 + "\n}\n", "", 5, 15, false},
+		{"refuse_field_without_generic_struct", "struct Box {\n    f: i32\n}\nfn main() {\n    let x = a.f\n}\n", "", 5, 15, false},
+		{"refuse_field_with_only_generic_union", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.f\n}\n", "", 5, 15, false},
+		{"refuse_match_without_generic_union", "union U {\n    A(i32)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", "", 5, 5, false},
+		{"refuse_match_with_only_generic_struct", "struct Box[T] {\n    f: T\n}\nfn main() {\n    match u {\n    }\n}\n", "", 5, 5, false},
+		{"refuse_match_as_field_name", "union U[T] {\n    A(T)\n}\nfn main() {\n    let x = a.match \n}\n", "", 5, 15, false},
+		{"refuse_match_prefix_ident", "union U[T] {\n    A(T)\n}\nfn main() {\n    matcher u\n}\n", "", 5, 5, false},
+		{"refuse_struct_field_decl", "struct Box[T] {\n    f: T\n}\n", "", 2, 5, false},
 	}
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := isPhase5GenericBodyE9001([]byte(tc.src), tc.line, tc.col)
+			got, err := isPhase5GenericBodyE9001([]byte(tc.src), tc.testRelPath, tc.line, tc.col)
 			if err != nil {
 				t.Fatalf("isPhase5GenericBodyE9001 unexpected error: %v", err)
 			}
 			if got != tc.wantBody {
 				t.Fatalf("isPhase5GenericBodyE9001 = %v, want %v", got, tc.wantBody)
 			}
-			_, isPhase1To3, err := classifyPhase1To3Error([]byte(tc.src), "", "main.chi", false, expectedError{code: "E9001", line: tc.line, column: tc.col})
+			_, isPhase1To3, err := classifyPhase1To3Error([]byte(tc.src), tc.testRelPath, "main.chi", tc.testRelPath != "", expectedError{code: "E9001", line: tc.line, column: tc.col})
 			if err != nil {
 				t.Fatalf("classifyPhase1To3Error unexpected error: %v", err)
 			}
