@@ -22,7 +22,7 @@ type StackFrames struct {
 	Costs   map[string]int64
 	Columns map[string]bool
 	Runtime map[string]bool
-	// Inline has the functions that the first build of rule 11.8 inlines (14.7).
+	// Inline has the functions that the first compilation of rule 11.8 always inlines.
 	Inline map[string]bool
 }
 

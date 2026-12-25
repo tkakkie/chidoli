@@ -133,7 +133,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	panic("unreachable stack check")
 }
 
-// writeInline copies the C at source with the marks of rule 14.7 on functions.
+// writeInline copies the C at source with functions marked to be always inlined.
 func writeInline(source, marked string, functions map[string]bool) error {
 	return rewriteC(source, marked, "", func(line string) string {
 		if name, definition := cgen.InlineDefinition(line); functions[name] {
