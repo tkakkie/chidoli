@@ -41,6 +41,45 @@ fn first() {
 	}
 }
 
+func TestNoAllocEarliestSite(t *testing.T) {
+	const prefix = `@noalloc
+fn main() {
+    longer()
+`
+	const suffix = `}
+
+fn longer() {
+    shorter()
+}
+
+fn shorter() {
+    arena storage(64) {}
+}
+`
+	const wantHelp = "`longer` calls `shorter`, which calls `arena`."
+	for _, tc := range []struct {
+		name      string
+		laterSite string
+	}{
+		{"before_shorter_call", "    shorter()\n"},
+		{"before_local_arena", "    arena local(64) {}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Rules 29.3 and 17 select the earliest anchor in the marked function.
+			d := Check(parse(t, prefix+tc.laterSite+suffix))
+			if d == nil || d.Code != "E5018" {
+				t.Fatalf("got %+v, want E5018", d)
+			}
+			if d.Line != 3 || d.Column != 5 {
+				t.Errorf("E5018 at %d:%d, want 3:5 (longer)", d.Line, d.Column)
+			}
+			if d.Help != wantHelp {
+				t.Errorf("help = %q, want %q", d.Help, wantHelp)
+			}
+		})
+	}
+}
+
 func TestNoAllocDeepChain(t *testing.T) {
 	const functions = 100_000
 	var source strings.Builder
