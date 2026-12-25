@@ -1,0 +1,12 @@
+// rule: 29.2, 29.3, 29.4
+// expect: compile-error E5018 line 7 column 12
+extern "abs" fn absolute(x: i32) -> i32
+
+@noalloc
+fn f(x: i32) -> i32 {
+    return absolute(x)
+}
+
+fn main() {
+    print(f(-3))
+}
