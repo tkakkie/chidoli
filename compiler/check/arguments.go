@@ -196,11 +196,9 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 		}
 		return c.requireMatch(node, e, match, want)
 	}
-	if want.kind == sliceKind && e.typ == primitives["i64"] {
-		if help := c.columnLengthHelp(node); help != "" {
-			c.error(anchor(node), "E4001", "type mismatch", help)
-			return invalid()
-		}
+	if help := c.columnLengthHelp(node, e.typ, want); help != "" {
+		c.error(anchor(node), "E4001", "type mismatch", help)
+		return invalid()
 	}
 	return c.require(node, e, want)
 }
@@ -235,9 +233,12 @@ func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, want
 	return invalid()
 }
 
-func (c *checker) columnLengthHelp(node ast.Expr) string {
+func (c *checker) columnLengthHelp(node ast.Expr, actual, want *checkedType) string {
+	if want.kind != sliceKind || want.columns || actual != primitives["i64"] || c.constantContext() {
+		return ""
+	}
 	field, ok := ungroup(node).(*ast.Field)
-	if !ok || field.Name.Text != "len" || c.constantContext() {
+	if !ok || field.Name.Text != "len" {
 		return ""
 	}
 	base := c.body.expression(ungroup(field.Base))
