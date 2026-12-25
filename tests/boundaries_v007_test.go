@@ -136,6 +136,7 @@ func TestBoundariesV007ChecksList(t *testing.T) {
 				"        store4(mut a, i, w4)\n" +
 				"        store8(mut a, i, w8)\n" +
 				"        print(w4[0] + w8[i])\n" +
+				"        print(w4[clock_ns()])\n" +
 				"    }\n" +
 				"}\n",
 			want: "a.chi:3:14: bounds check\n" +
@@ -145,7 +146,8 @@ func TestBoundariesV007ChecksList(t *testing.T) {
 				"a.chi:8:18: bounds check\n" +
 				"a.chi:9:18: bounds check\n" +
 				"a.chi:10:9: bounds check\n" +
-				"a.chi:11:9: bounds check\n",
+				"a.chi:11:9: bounds check\n" +
+				"a.chi:13:17: bounds check\n",
 		},
 	}
 
@@ -240,10 +242,14 @@ func TestBoundariesV007LoadStoreIndexTypes(t *testing.T) {
 				"    let v8 = load8(a8, k)\n"+
 				"    store4(mut a4, k, v4 + v4)\n"+
 				"    store8(mut a8, k, v8 + v8)\n"+
-				"    print(a4[5])\n"+
-				"    print(a8[9])\n"+
+				"    for i in 0..6 {\n"+
+				"        print(a4[i])\n"+
+				"    }\n"+
+				"    for i in 0..10 {\n"+
+				"        print(a8[i])\n"+
+				"    }\n"+
 				"}\n", it.name)
-			runBoth(t, src, testHeader{kind: expectRun, stdout: "10\n18\n"})
+			runBoth(t, src, testHeader{kind: expectRun, stdout: "0\n1\n4\n6\n8\n10\n0\n1\n4\n6\n8\n10\n12\n14\n16\n18\n"})
 		})
 	}
 

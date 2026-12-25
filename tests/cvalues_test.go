@@ -1653,6 +1653,14 @@ fn main() {
     print(arr[1].ma[1])
     print(arr[0].tail)
     print(arr[1].tail)
+    print(arr[1].ri)
+    print(arr[0].rf)
+    print(arr[1].rp.b)
+    print(arr[1].ra[1])
+    print(arr[0].mp.b)
+    print(arr[1].mp.a)
+    print(arr[0].ma[1])
+    print(arr[1].ma[0])
     var empty_arr: soa [0]Row = zeroed()
     empty(empty_arr.ri, mut empty_arr.mi, empty_arr.rp, empty_arr.ra, "")
     arena mem(1024) {
@@ -1675,6 +1683,14 @@ fn main() {
         print(sl[1].ma[1])
         print(sl[0].tail)
         print(sl[1].tail)
+        print(sl[1].ri)
+        print(sl[0].rf)
+        print(sl[1].rp.b)
+        print(sl[1].ra[1])
+        print(sl[0].mp.b)
+        print(sl[1].mp.a)
+        print(sl[0].ma[1])
+        print(sl[1].ma[0])
         var empty_sl: soa []Row = alloc_zeroed(mut mem, 0)
         empty(empty_sl.ri, mut empty_sl.mi, empty_sl.rp, empty_sl.ra, "")
     }
@@ -1698,14 +1714,14 @@ fn main() {
 		saLine := fmt.Sprintf("call cv_slice_structs_arrays %s %s %s %s = %s %s", rp, mpIn, ra, maIn, mpOut, maOut)
 		emptyLine := "call cv_empty x x x x x = x"
 
-		blockOut := "77\n99\n10\n-100\n200\n-1.5\n3\n9\n12\n-1\n-10\n-40\n88\n66\n"
+		blockOut := "77\n99\n10\n-100\n200\n-1.5\n3\n9\n12\n-1\n-10\n-40\n88\n66\n-20\n1\n4\n4\n10\n11\n-20\n-30\n"
 		calls := []cvalueCall{
 			{numsLine, "75:5", ""},
 			{saLine, "76:5", ""},
-			{emptyLine, "92:5", blockOut},
-			{numsLine, "97:9", blockOut},
-			{saLine, "98:9", blockOut},
-			{emptyLine, "114:9", blockOut + blockOut},
+			{emptyLine, "100:5", blockOut},
+			{numsLine, "105:9", blockOut},
+			{saLine, "106:9", blockOut},
+			{emptyLine, "130:9", blockOut + blockOut},
 		}
 		misfits := []cvalueMisfit{
 			{
@@ -1718,7 +1734,7 @@ fn main() {
 				name:   "nonempty_empty_col",
 				body:   cvReplaceCall(calls, 2, "call cv_empty x x x x x = x00"),
 				stdout: blockOut,
-				stop:   "R0601 92:5",
+				stop:   "R0601 100:5",
 			},
 		}
 		progs = append(progs, singleCValue("soa_columns", "21.10, 27.2, 27.4, 27.5", src, blockOut+blockOut, calls, misfits...))
