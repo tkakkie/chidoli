@@ -1212,7 +1212,7 @@ func TestCheckMatchesBuildDiagnostics(t *testing.T) {
 		{
 			name:   "several_errors_multi_module",
 			entry:  "main.chi",
-			errors: 2, // one for each declaration (13)
+			errors: 2, // one for each declaration (17.1)
 			files: map[string]string{
 				"main.chi": "import helper\n\n" +
 					"fn main() {\n" +
