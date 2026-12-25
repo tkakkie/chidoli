@@ -29,6 +29,7 @@ func (c *checker) checkBodies(program *ast.Program) {
 		}
 		c.current = fn
 		c.body = c.bodies[fn]
+		c.beginRanges()
 		c.missingHelp = nil
 		c.locals = make(map[string]*local)
 		c.nextBindingID = 0

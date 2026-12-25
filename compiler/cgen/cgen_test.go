@@ -593,7 +593,7 @@ fn main() {
 		{6, 22},  // argument, temporary, fill loop and binding
 		{7, 15},  // variable load, checked addition and binding
 		{8, 17},  // index load, bounds guard, element load and binding
-		{9, 32},  // two division guards, division and binding
+		{9, 20},  // zero guard, division and binding
 		{10, 34}, // operand, two conversion guards, cast and binding
 		{11, 2},  // parameter struct declaration
 		{12, 8},  // argument load and widening cast

@@ -205,7 +205,6 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 	var e expression
 	if mutable {
 		e = c.mutArgumentPlace(node, nil, rows, param)
-		recordMutArgument(e)
 		if !c.mutableArgument(node, e) {
 			return invalid()
 		}
