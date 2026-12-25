@@ -672,12 +672,19 @@ func TestNoallocInvalid(t *testing.T) {
 		{name: "pub_before_mark", src: "pub @noalloc\nfn main() {}\n"},
 		{name: "space_after_at", src: "@ noalloc\nfn main() {}\n"},
 		{name: "extra_ident_char", src: "@noallocs\nfn main() {}\n"},
+		{name: "extra_underscore", src: "@noalloc_\nfn main() {}\n"},
+		{name: "extra_digit", src: "@noalloc9\nfn main() {}\n"},
+		{name: "extra_capital", src: "@noallocS\nfn main() {}\n"},
 		{name: "unknown_at", src: "@other\nfn main() {}\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			toks, err := Lex([]byte(tc.src))
+			// What only begins like the mark is no token (2.10).
+			if strings.HasPrefix(tc.name, "extra_") && err == nil {
+				t.Fatalf("expected a lex error for %q", tc.src)
+			}
 			if err != nil {
 				return
 			}
