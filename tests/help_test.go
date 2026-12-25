@@ -441,6 +441,7 @@ var helpNotDueEntries = map[string]bool{
 	"23/doubtful_bad_decl_other_module_e3001/main.chi:16:18": true,
 	"23/same_distinct_name_mismatch_e4001/main.chi":          true,
 	// E4024: the pattern names a case of the wrong union, or a union without a case: no row
+	"23/local_pattern_wrong_module_union_e4024/main.chi":   true,
 	"23/pair_pattern_no_case_on_option_e4024/main.chi":     true,
 	"23/pair_pattern_no_case_other_union_e4024/main.chi":   true,
 	"23/pair_pattern_no_case_union_e4024/main.chi":         true,
