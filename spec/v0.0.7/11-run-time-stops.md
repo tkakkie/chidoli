@@ -129,7 +129,7 @@ depend on the machine and are outside the agreement of 12.5.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
    are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails.
 3. The C is compiled at most three times, with the same flags. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
-   not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC). If one still does not pass, the build fails. The other functions keep their marks throughout, and
+   not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC), and has in the C only the second copy of each loop that 21.9 allows twice. If one still does not pass, the build fails. The other functions keep their marks throughout, and
    `--emit-c` writes the C of the first time. This check covers only what this build makes, not what someone else compiles from that file.
 
 A build that fails here exits with code 3, an internal error. That is a compiler bug, never a conforming result for a program within the limits of 12.6. The C of `--link` is no part of this check.
