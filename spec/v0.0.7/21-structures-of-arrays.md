@@ -307,7 +307,7 @@ function, possibly in parentheses for `ref`. The parameter is then a slice of th
   `ps`, `ps.len`, `ps[j]`, `ps[j].f` with every part of it, `ps.f` once more, and every place that contains `ps` (E5009). It overlaps no `ps[j].g` and no `ps.g` for another field `g`: they share no byte (21.2).
   A column that is passed as `ref` is a place used in the statement with the same path.
 - **Escape.** The parameter is a slice like any other, and lives until the call returns. What 21.4 says of names for the same element holds for its elements too.
-- **`len`.** `ps.len` is always the number of elements. So the column of a field `len` cannot be passed: `total(ps.len)` is E4001, as for any `i64`, and `mut ps.len` is E5008 alone (3.14).
+- **`len`.** `ps.len` is always the number of elements. So the column of a field `len` cannot be passed: `total(ps.len)` is E4001, as for any `i64`, and `mut ps.len` for a `mut` parameter E5008 alone (3.14).
 - **Every other use** of `ps.f` is **E4005**, at `f`: as a value, as a target, with `.len`, a field or an index after it, as an argument for a parameter of any other kind of type, `ref soa []T` included.
   It never also gives E5003, nor E5008 for a `.len` after it. Where its expected type is unknown (13.3), as in an argument with E4021 or of a function that does not exist, it has no error of its own.
 - **No column.** On a value of a column type that is no place, every name but `len` is E4005 at the name, and on any column type a name other than `len` that is no field of `T`, a swizzle included; both also where the expected type is unknown.
