@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -76,7 +77,9 @@ func loopCopies(t *testing.T, code, name string) int {
 		t.Fatalf("no definition of %s", name)
 	}
 	body := code[definition[1]:]
-	body, _, _ = strings.Cut(body, "\n}\n")
+	if next := regexp.MustCompile(`(?m)^.*chd_args\) \{$|^int main\(`).FindStringIndex(body); next != nil {
+		body = body[:next[0]]
+	}
 	return strings.Count(body, singleLoopHeader)
 }
 
@@ -86,13 +89,26 @@ func TestThirdAttemptHasLoopsOnce(t *testing.T) {
 	const source = `struct P {
     x: i64
     y: i64
+    z: i64
 }
 
 fn slow(ps: mut soa []P, n: i64) {
     for i in 0..n {
         ps[i].x = i
+    }
+    for i in 0..n {
         ps[i].y += ps[i].x
     }
+}
+
+fn some[T](ps: mut soa []P, n: i64, last: T) -> T {
+    for i in 0..n {
+        if i == 1 {
+            continue
+        }
+        ps[i] = P{x: ps[i].y, y: i, z: i}
+    }
+    return copy(last)
 }
 
 fn fast(ps: mut soa []P, n: i64) {
@@ -109,23 +125,28 @@ fn main() {
         fast(mut ps, 3)
         print(ps[2].x)
         print(ps[2].y)
+        print(some(mut ps, 1, true))
+        print(some(mut ps, 2, 9))
         slow(mut ps, 4)
     }
 }
 `
-	const want = "6\n4\nstop[R0201] p.chi:8:11: index out of bounds\n"
-	for _, flags := range [][]string{nil, {"--sanitize"}} {
+	const want = "6\n4\ntrue\n9\nstop[R0201] p.chi:9:11: index out of bounds\n"
+	for _, flags := range [][]string{nil, {"--sanitize"}, {"--virtual-clock"}} {
 		t.Run(strings.Join(append([]string{"build"}, flags...), " "), func(t *testing.T) {
-			attempts, code, output := buildThirdTime(t, source, []string{"chdu_slow"}, flags...)
+			attempts, code, output := buildThirdTime(t, source, []string{"chdu_slow", "chdg_1_chdu_some"}, flags...)
 			if code != 101 || output != want {
 				t.Errorf("exit %d, output %q, want 101 and %q", code, output, want)
 			}
-			for i, slow := range []int{2, 2, 1} {
-				if got := loopCopies(t, attempts[i], "chdu_slow"); got != slow {
-					t.Errorf("attempt %d has the loop of slow %d times, want %d", i+1, got, slow)
+			for i, failing := range []int{2, 2, 1} {
+				for name, want := range map[string]int{"chdu_slow": 2 * failing, "chdg_1_chdu_some": failing, "chdg_2_chdu_some": 2, "chdu_fast": 2} {
+					if got := loopCopies(t, attempts[i], name); got != want {
+						t.Errorf("attempt %d has the loop of %s %d times, want %d", i+1, name, got, want)
+					}
 				}
-				if got := loopCopies(t, attempts[i], "chdu_fast"); got != 2 {
-					t.Errorf("attempt %d has the loop of fast %d times, want 2", i+1, got)
+				virtual := strings.Contains(attempts[i], "#define CHD_VIRTUAL_CLOCK 1\n")
+				if virtual != slices.Contains(flags, "--virtual-clock") {
+					t.Errorf("attempt %d has the virtual clock: %t", i+1, virtual)
 				}
 				if marked := strings.Contains(attempts[i], "CHD_STACK_UNOPTIMIZED static"); marked != (i == 2) {
 					t.Errorf("attempt %d marks a function: %t", i+1, marked)
@@ -146,8 +167,10 @@ func TestThirdAttemptPasses(t *testing.T) {
 	if code != 0 || output != "1\n7\n" {
 		t.Errorf("exit %d, output %q", code, output)
 	}
-	if first := loopCopies(t, attempts[0], "chdu_work"); first != 2 {
-		t.Errorf("the first attempt has the loop %d times, want 2", first)
+	for i, want := range []int{2, 2, 1} {
+		if got := loopCopies(t, attempts[i], "chdu_work"); got != want {
+			t.Errorf("attempt %d has the loop %d times, want %d", i+1, got, want)
+		}
 	}
 }
 
@@ -163,22 +186,24 @@ func TestSecondTranslationIsTheSame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		loader := programLoader{}
-		program, diagnostic, err := loader.loadProgram(path, source, nil)
-		if diagnostic != nil || err != nil {
-			continue
+		for _, opts := range []options{{}, {virtualClock: true}, {record: "r"}, {replay: "r"}} {
+			opts.source = path
+			loader := programLoader{hashRecord: opts.record != "" || opts.replay != ""}
+			program, diagnostic, err := loader.loadProgram(path, source, nil)
+			if diagnostic != nil || err != nil {
+				break
+			}
+			var first bytes.Buffer
+			if _, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return &first, nil }); diagnostic != nil || err != nil {
+				break
+			}
+			second := filepath.Join(t.TempDir(), "second.c")
+			if err := translateSingleLoops(opts, program)(second, nil); err != nil {
+				t.Fatal(err)
+			}
+			requireFileContents(t, second, first.String())
+			translated++
 		}
-		opts := options{source: path}
-		var first bytes.Buffer
-		if _, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return &first, nil }); diagnostic != nil || err != nil {
-			continue
-		}
-		second := filepath.Join(t.TempDir(), "second.c")
-		if err := singleLoopsC(opts, program)(second, nil); err != nil {
-			t.Fatal(err)
-		}
-		requireFileContents(t, second, first.String())
-		translated++
 	}
 	if translated == 0 {
 		t.Error("no program was translated")
@@ -187,7 +212,7 @@ func TestSecondTranslationIsTheSame(t *testing.T) {
 
 // Rules 11.3, 11.8 and 21.9. A statement in a loop over columns fits its frame
 // in the third attempt however often it is there, without a count of its own.
-// These rows are over the limit if the loop is there twice, or are near it.
+// Some of these loops are never there twice, since the budget excludes them.
 func TestThirdAttemptFrames(t *testing.T) {
 	rows := []struct {
 		name, params, stmt string
@@ -203,10 +228,10 @@ func TestThirdAttemptFrames(t *testing.T) {
 		{"shift", "o: mut u8, k: u8", "o = k << k", []int{300, 3000}},
 		{"nested-select", "f: bool, k: u8", "ps[i].a = select(f, select(f, k, 1), select(f, 2, k))", []int{16, 300, 1000}},
 		{"swizzle", "w: Vec4", "ps[i].v = w.xy", []int{16, 300}},
-		{"lanes", "l: f32x8, o: mut f32x8", "o += l", []int{16, 300}},
+		{"lanes", "l: f32x8, o: mut f32x8", "o += l", []int{4, 16, 300}},
 	}
-	for _, target := range thirdAttemptTargets() {
-		t.Run(target.arch, func(t *testing.T) {
+	for _, target := range thirdAttemptTargets(t) {
+		t.Run(target.name, func(t *testing.T) {
 			var source strings.Builder
 			source.WriteString("struct D {\n    a: u8\n    d: f64\n    v: Vec2\n}\n\nfn nop() {}\n\n")
 			var names []string
@@ -237,22 +262,30 @@ func TestThirdAttemptFrames(t *testing.T) {
 }
 
 type frameTarget struct {
-	cc, arch string
+	cc, name string
 	flags    []string
 }
 
-func thirdAttemptTargets() []frameTarget {
-	if runtime.GOOS != "darwin" {
-		family := gccCompiler
-		if out, err := exec.Command(compilerName(), "--version").Output(); err == nil && bytes.Contains(out, []byte("clang")) {
-			family = clangCompiler
-		}
-		return []frameTarget{{compilerName(), runtime.GOARCH, generatedCFlags(cCompilerFlags(false, family, runtime.GOARCH), family)}}
+func thirdAttemptTargets(t *testing.T) []frameTarget {
+	t.Helper()
+	cc := compilerName()
+	arches := [][2]string{{runtime.GOARCH, ""}}
+	if runtime.GOOS == "darwin" {
+		cc, arches = "clang", [][2]string{{"arm64", "arm64-apple-macos14"}, {"amd64", "x86_64-apple-macos14"}}
+	}
+	family, _, err := interrupts(nil).cCompilerFamily(cc, t.TempDir(), io.Discard)
+	if err != nil {
+		t.Fatal(err)
 	}
 	var targets []frameTarget
-	for _, t := range [][2]string{{"arm64", "arm64-apple-macos14"}, {"amd64", "x86_64-apple-macos14"}} {
-		flags := generatedCFlags(cCompilerFlags(false, clangCompiler, t[0]), clangCompiler)
-		targets = append(targets, frameTarget{"clang", t[0], append(flags, "-target", t[1])})
+	for _, arch := range arches {
+		for _, sanitize := range []bool{false, true} {
+			flags := generatedCFlags(cCompilerFlags(sanitize, family, arch[0]), family)
+			if arch[1] != "" {
+				flags = append(flags, "-target", arch[1])
+			}
+			targets = append(targets, frameTarget{cc, fmt.Sprintf("%s/sanitize=%t", arch[0], sanitize), flags})
+		}
 	}
 	return targets
 }
@@ -277,7 +310,7 @@ func thirdAttemptUsage(t *testing.T, source string, count int, target frameTarge
 	}
 	dir := t.TempDir()
 	single, path := filepath.Join(dir, "single.c"), filepath.Join(dir, "program.c")
-	if err := singleLoopsC(opts, program)(single, marked); err != nil {
+	if err := translateSingleLoops(opts, program)(single, marked); err != nil {
 		t.Fatal(err)
 	}
 	if err := writeStackRetry(single, path, frames.Costs, marked); err != nil {

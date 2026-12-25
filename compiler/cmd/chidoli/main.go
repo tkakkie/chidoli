@@ -216,7 +216,7 @@ func compileProgram(options options, source programSource, loadDiagnostic *check
 		err = fmt.Errorf("C compiler %q: %w", compilerName(), lookupErr)
 	} else if !hit && interrupted == 0 && err == nil {
 		diagnostics := &compilerDiagnostics{Writer: stderr}
-		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, generatedFlags, linkFlags, diagnostics, frames, singleLoopsC(options, source), options.links...)
+		interrupted, err, stackErr = signals.compileCheckedC(cc, cFile, exe, generatedFlags, linkFlags, diagnostics, frames, translateSingleLoops(options, source), options.links...)
 		if eligible && !diagnostics.written && interrupted == 0 && err == nil && stackErr == nil {
 			image = key.capture(exe)
 		}
@@ -289,9 +289,9 @@ func (signals interrupts) finishBuild(stderr io.Writer, write func() error) int 
 	return signals.pending()
 }
 
-// singleLoopsC returns the translation for the last build of rule 11.8. The
-// checked source is the one that the first translation read.
-func singleLoopsC(options options, program programSource) func(string, map[string]bool) error {
+// translateSingleLoops returns the function that writes the C for the last
+// build of rule 11.8, from the source that the first translation read.
+func translateSingleLoops(options options, program programSource) func(string, map[string]bool) error {
 	return func(path string, functions map[string]bool) (err error) {
 		out, err := os.Create(path)
 		if err != nil {

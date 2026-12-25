@@ -485,7 +485,7 @@ func rebuildEmittedC(t *testing.T, opts options, source, exe string) {
 		t.Fatalf("identify C compiler: exit %d, %v\n%s", code, err, &stderr)
 	}
 	flags := cCompilerFlags(false, family, runtime.GOARCH)
-	code, err, stackErr := signals.compileCheckedC(cc, opts.emitC, exe, generatedCFlags(flags, family), flags, &stderr, frames, singleLoopsC(opts, program), opts.links...)
+	code, err, stackErr := signals.compileCheckedC(cc, opts.emitC, exe, generatedCFlags(flags, family), flags, &stderr, frames, translateSingleLoops(opts, program), opts.links...)
 	if stackErr != nil {
 		t.Fatalf("rebuild stack check: %v", stackErr)
 	}
