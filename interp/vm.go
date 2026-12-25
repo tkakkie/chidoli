@@ -904,9 +904,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 				}
 			}
 			ev.pushOp(Value{ref: dst})
-			return
-		}
-		if cv.u != 0 {
+		} else if cv.u != 0 {
 			ev.pushOp(av)
 		} else {
 			ev.pushOp(bv)

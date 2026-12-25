@@ -20,6 +20,18 @@
 // false
 // 2
 // true
+// false
+// 3
+// true
+// false
+// 3
+// true
+// false
+// 3
+// true
+// false
+// 3
+// true
 // true
 // 4
 // end
@@ -39,5 +51,9 @@ fn main() {
     report(load4([0.0, 0.0, 1.0, 0.0], 0) > z)
     report(load4([0.0, 0.0, 0.0, 1.0], 0) > z)
     report(load4([1.0, 0.0, 1.0, 0.0], 0) > z)
+    report(load4([0.0, 1.0, 1.0, 1.0], 0) > z)
+    report(load4([1.0, 0.0, 1.0, 1.0], 0) > z)
+    report(load4([1.0, 1.0, 0.0, 1.0], 0) > z)
+    report(load4([1.0, 1.0, 1.0, 0.0], 0) > z)
     report(all)
 }

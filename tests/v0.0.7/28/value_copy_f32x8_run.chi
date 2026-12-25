@@ -1,4 +1,4 @@
-// rule: 28.1, 9.1
+// rule: 28.1, 9.1, 7.12
 // expect: run
 // stdout:
 // 1
@@ -10,9 +10,31 @@
 // false
 // true
 // 11
+// 1
+// 8
+// 99
+// 5
+// 12
+// 88
+// 11
+// 18
 // end
+struct Box {
+    v: f32x8
+}
+
 fn bump(v: f32x8) -> f32x8 {
     return v + filled(100.0)
+}
+
+fn mutate(v: mut f32x8) {
+    v = filled(77.0)
+}
+
+fn return_before_defer() -> f32x8 {
+    var v = load8([11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0], 0)
+    defer mutate(mut v)
+    return v
 }
 
 fn main() {
@@ -35,4 +57,22 @@ fn main() {
 
     let r = bump(a)
     print(a[0])
+
+    var arr: [2]f32x8 = [load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0), zeroed()]
+    let x = arr[0]
+    arr[0] = filled(99.0)
+    print(x[0])
+    print(x[7])
+    print(arr[0][0])
+
+    var s = Box{v: load8([5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0], 0)}
+    let y = s.v
+    s.v = filled(88.0)
+    print(y[0])
+    print(y[7])
+    print(s.v[0])
+
+    let ret = return_before_defer()
+    print(ret[0])
+    print(ret[7])
 }

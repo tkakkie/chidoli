@@ -1,0 +1,12 @@
+// rule: 28.4, 11.2, 20.1
+// expect: stop R0201 line 9 column 17
+fn main() {
+    arena a(512) {
+        var p: Pool[f32] = alloc_pool(mut a, 8)
+        for i in 0..3 {
+            let h = insert(mut p, f32(i))
+        }
+        let v = load4(p.rows, 0)
+        print(v[0])
+    }
+}

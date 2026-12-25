@@ -204,8 +204,9 @@ func TestLanesFrameCosts(t *testing.T) {
 
 func TestLanesFloatPrecisionAndSpecials(t *testing.T) {
 	t.Parallel()
-	// 1. Unfused a*b + c in f32: (1 + 2^-23)*(1 - 2^-23) rounds to 1.0 in f32,
-	// so (a*b) + (-1.0) == 0.0, whereas a fused FMA would give -2^-46.
+	// 1. Unfused a*b + c in f32: (1 + 2^-23)*(1 - 2^-24) = 1 + 2^-24 - 2^-47
+	// rounds to 1.0 in f32, so (a*b) + (-1.0) == 0.0, whereas a fused FMA would
+	// give 2^-24 - 2^-47.
 	// 2. Subnormals preserved (1.4012985e-45 = 2^-149, smallest f32 subnormal).
 	// 3. -0.0 preserved through filled, load, store, negation, select, and sqrt(-0.0).
 	// 4. NaN comparisons and select(a < b, a, b) picking b on NaN or equal.
@@ -353,8 +354,9 @@ func TestLanesLoadStoreUnsignedAndPoolMapSources(t *testing.T) {
 
 func TestLanesBorrowAndUninitWatch(t *testing.T) {
 	t.Parallel()
-	// Lane index is a value, not a place: evaluating v[0] into a ref parameter
-	// before borrowing mut v has no conflict.
+	// This test exercises the run-time watch only (for the checker,
+	// take(v[0], mut v) is E5009 under 28.3 and 8.7): evaluating v[0] into a
+	// ref parameter before borrowing mut v does not trip the watch.
 	const okSrc = `fn take(x: ref f32, v: mut f32x4) {
     v += filled(x)
 }
