@@ -1,0 +1,19 @@
+// rule: 8.8, 25.5
+// expect: compile-error E5011 line 16 column 18
+struct Cell {
+    x: i64
+}
+
+fn fire(b: mut Pool[Cell]) {}
+
+fn main() {
+    arena a(128) {
+        var p: Pool[Cell] = alloc_pool(mut a, 4)
+        for i in 0..2 {
+            let n = p.rows.len
+        }
+        for i in 0..p.rows.len {
+            fire(mut p)
+        }
+    }
+}

@@ -2200,6 +2200,7 @@ v0.0.7/23/names_no_module_run/main.chi
 v0.0.7/23/order_chain_diamond_twice_run/main.chi
 v0.0.7/23/pair_const_copy_and_index_run/main.chi
 v0.0.7/23/pair_mut_arg_run/main.chi
+v0.0.7/23/pair_pattern_same_name_union_run/main.chi
 v0.0.7/23/pub_const_generic_run/main.chi
 v0.0.7/23/pub_private_inside_body_run/main.chi
 v0.0.7/23/same_names_modules_run/main.chi
@@ -2274,6 +2275,7 @@ v0.0.7/25/map_put_zero_cap_r0508.chi
 v0.0.7/25/map_struct_and_array_values_run.chi
 v0.0.7/25/map_table_align_u8_r0503.chi
 v0.0.7/25/map_values_oob_r0201.chi
+v0.0.7/25/pool_loop_len_read_body_run.chi
 v0.0.7/26/borrow_forward_ref_mut_run.chi
 v0.0.7/26/defer_inner_block_run.chi
 v0.0.7/26/defer_loop_exits_run.chi
@@ -2310,6 +2312,7 @@ v0.0.7/26/state_match_all_arms_move_run.chi
 v0.0.7/26/state_move_before_return_one_branch_run.chi
 v0.0.7/26/state_move_param_returned_run.chi
 v0.0.7/26/state_nested_blocks_run.chi
+v0.0.7/26/state_nested_match_break_run.chi
 v0.0.7/26/state_none_owner_moved_run.chi
 v0.0.7/26/stmt_move_left_of_and_or_run.chi
 v0.0.7/26/stmt_other_owner_same_stmt_run.chi

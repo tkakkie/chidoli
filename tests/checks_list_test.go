@@ -111,7 +111,7 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:3:13: overflow check\n",
 		},
 		{
-			// Rule 12.10 point 3: R0102 omitted for '/' by 1, listed for 0.
+			// Rule 30.2 item 2: R0102 omitted for '/' by 1, listed for 0.
 			name: "rule_12_10/r0102_proof_vs_listed",
 			src: "fn main() {\n" +
 				"    let a: i64 = 10\n" +
@@ -121,7 +121,7 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:4:13: zero check\n",
 		},
 		{
-			// Rule 12.10 point 4: R0103 omitted for u8 >> 7, listed for u8 >> 8.
+			// Rule 30.2 item 4: R0103 omitted for u8 >> 7, listed for u8 >> 8.
 			name: "rule_12_10/r0103_proof_vs_listed",
 			src: "fn main() {\n" +
 				"    let x: u8 = 1\n" +
@@ -143,8 +143,8 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:3:11: conversion check\n",
 		},
 		{
-			// Rule 12.10 point 1: R0201 omitted for a[3] on [4]i32, listed for a[4].
-			name: "rule_12_10/r0201_point1_proof_vs_listed",
+			// Rule 30.2 item 6: R0201 omitted for a[3] on [4]i32, listed for a[4].
+			name: "rule_30_2/item6_known_index",
 			src: "fn main() {\n" +
 				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
 				"    print(a[3])\n" +
@@ -153,8 +153,8 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:4:12: bounds check\n",
 		},
 		{
-			// Rule 12.10 point 2: R0201 omitted for a[i] in 0..4 on [4]i32, listed in 0..5.
-			name: "rule_12_10/r0201_point2_proof_vs_listed",
+			// Rule 30.2 item 6: R0201 omitted for a[i] in 0..4 on [4]i32, listed in 0..5.
+			name: "rule_30_2/item6_loop_index",
 			src: "fn main() {\n" +
 				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
 				"    for i in 0..4 {\n" +
@@ -167,9 +167,9 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:7:16: bounds check\n",
 		},
 		{
-			// Rule 12.10 point 2: R0201 omitted for s[i], t[i], l[i] in 0..x.len,
+			// Rule 30.2 item 7: R0201 omitted for s[i], t[i], l[i] in 0..x.len,
 			// listed when the upper bound is another slice, string, or list's .len.
-			name: "rule_12_10/r0201_point2_slice_list_str_len",
+			name: "rule_12_10/r0201_loop_slice_list_str_len",
 			src: "fn check_views(s: ref []i32, other: ref []i32, t: ref str, other_str: ref str) {\n" +
 				"    for i in 0..s.len {\n" +
 				"        print(s[i])\n" +
@@ -204,9 +204,9 @@ func TestCompilerChecksList(t *testing.T) {
 				"a.chi:26:20: bounds check\n",
 		},
 		{
-			// Rule 12.10 point 2: R0201 omitted for l[i] in 0..l.len when l is not
+			// Rule 30.2 item 7: R0201 omitted for l[i] in 0..l.len when l is not
 			// passed as mut in the loop body, listed when clear(mut l) is in the body.
-			name: "rule_12_10/r0201_point2_list_changes",
+			name: "rule_12_10/r0201_loop_list_changes",
 			src: "fn main() {\n" +
 				"    arena a(128) {\n" +
 				"        var l: List[i32] = alloc_list(mut a, 2)\n" +
@@ -222,7 +222,7 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:8:20: bounds check\n",
 		},
 		{
-			// Rule 12.10 point 4, 11.2: R0103 omitted for wrapping_shl(x, 7) on u8,
+			// Rule 30.2 item 4, 11.2: R0103 omitted for wrapping_shl(x, 7) on u8,
 			// listed at wrapping_shl for wrapping_shl(x, 8).
 			name: "rule_12_10/r0103_wrapping_shl_proof_vs_listed",
 			src: "fn main() {\n" +
@@ -233,9 +233,9 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:4:11: shift check\n",
 		},
 		{
-			// Rule 12.10 point 2: R0201 omitted for s[i] in 0..s.len when p.rows is
+			// Rule 30.2 item 7: R0201 omitted for s[i] in 0..s.len when p.rows is
 			// passed as a slice parameter, listed for p.rows[i] in 0..p.rows.len.
-			name: "rule_12_10/r0201_point2_pool_rows",
+			name: "rule_12_10/r0201_loop_pool_rows",
 			src: "fn show(s: ref []i64) {\n" +
 				"    for i in 0..s.len {\n" +
 				"        print(s[i])\n" +
@@ -261,6 +261,229 @@ func TestCompilerChecksList(t *testing.T) {
 				"    print(a[0])\n" +
 				"}\n",
 			want: "",
+		},
+		{
+			// Rule 30.2: example program from section 30.2.
+			// y in [0, 7], x in [0, 15], width = 16 -> y*width+x in [0, 127].
+			// k in [-127, 127] keeps its check; k & 127 in [0, 127] does not.
+			name: "rule_30_2/spec_example",
+			src: "let width: i64 = 16\n" +
+				"let height: i64 = 8\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    var tiles: [width * height]i32 = zeroed()\n" +
+				"    for y in 0..height {\n" +
+				"        for x in 0..width {\n" +
+				"            tiles[y * width + x] = i32(x) + 1\n" +
+				"        }\n" +
+				"    }\n" +
+				"    let k = clock_ns() % 128\n" +
+				"    print(tiles[k & 127])\n" +
+				"    print(tiles[k])\n" +
+				"}\n",
+			want: "a.chi:13:16: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 1: R0101 of '+' on i8 [-128, 127].
+			// i in [0, 126] -> i + 1 in [1, 127] (proved);
+			// b in [0, 127] -> b + 1 in [1, 128] (kept).
+			name: "rule_30_2/item1_add",
+			src: "fn main() {\n" +
+				"    let a: i8 = 127\n" +
+				"    for i in 0..a {\n" +
+				"        print(i + 1)\n" +
+				"    }\n" +
+				"    let b = i8(clock_ns() & 127)\n" +
+				"    print(b + 1)\n" +
+				"}\n",
+			want: "a.chi:7:13: overflow check\n",
+		},
+		{
+			// Rule 30.2 item 1: R0101 of '-' on i8 [-128, 127].
+			// p in [-127, 0] -> p - 1 in [-128, -1] (proved);
+			// q in [-128, -1] -> q - 1 in [-129, -2] (kept).
+			name: "rule_30_2/item1_sub",
+			src: "fn main() {\n" +
+				"    let p = i8(-127 + (clock_ns() & 127))\n" +
+				"    print(p - 1)\n" +
+				"    let q = i8(-128 + (clock_ns() & 127))\n" +
+				"    print(q - 1)\n" +
+				"}\n",
+			want: "a.chi:5:13: overflow check\n",
+		},
+		{
+			// Rule 30.2 item 1: R0101 of '*' on i8 [-128, 127].
+			// p in [0, 63] -> p * 2 in [0, 126] (proved);
+			// q in [1, 64] -> q * 2 in [2, 128] (kept).
+			name: "rule_30_2/item1_mul",
+			src: "fn main() {\n" +
+				"    let p = i8(clock_ns() & 63)\n" +
+				"    print(p * 2)\n" +
+				"    let q = i8((clock_ns() & 63) + 1)\n" +
+				"    print(q * 2)\n" +
+				"}\n",
+			want: "a.chi:5:13: overflow check\n",
+		},
+		{
+			// Rule 30.2 item 1: R0101 of unary '-' on i8 [-128, 127].
+			// p in [-127, 0] -> -p in [0, 127] (proved);
+			// q in [-128, -1] -> -q in [1, 128] (kept).
+			name: "rule_30_2/item1_neg",
+			src: "fn main() {\n" +
+				"    let p = i8(-127 + (clock_ns() & 127))\n" +
+				"    print(-p)\n" +
+				"    let q = i8(-128 + (clock_ns() & 127))\n" +
+				"    print(-q)\n" +
+				"}\n",
+			want: "a.chi:5:11: overflow check\n",
+		},
+		{
+			// Rule 30.2 item 1: R0101 of '<<' on u8 [0, 255].
+			// p in [0, 127] -> p << 1 in [0, 254] (proved; 1 < 8 also proves R0103);
+			// q in [1, 128] -> q << 1 in [2, 256] (R0101 kept; 1 < 8 still proves R0103).
+			name: "rule_30_2/item1_shl",
+			src: "fn main() {\n" +
+				"    let p = u8(clock_ns() & 127)\n" +
+				"    print(p << 1)\n" +
+				"    let q = u8((clock_ns() & 127) + 1)\n" +
+				"    print(q << 1)\n" +
+				"}\n",
+			want: "a.chi:5:13: overflow check\n",
+		},
+		{
+			// Rule 30.2 item 5: R0104 of i64 -> u8 [0, 255] proved by range, not types.
+			// a in [0, 255] (proved); b in [1, 256] (kept).
+			name: "rule_30_2/item5_conv_range",
+			src: "fn main() {\n" +
+				"    let a = clock_ns() & 255\n" +
+				"    print(u8(a))\n" +
+				"    let b = (clock_ns() & 255) + 1\n" +
+				"    print(u8(b))\n" +
+				"}\n",
+			want: "a.chi:5:11: conversion check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved through '%'.
+			// ok in [0, 3] (proved); bad in [0, 4] (kept).
+			name: "rule_30_2/item6_rem",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let ok = (clock_ns() & 7) % 4\n" +
+				"    print(a[ok])\n" +
+				"    let bad = (clock_ns() & 7) % 5\n" +
+				"    print(a[bad])\n" +
+				"}\n",
+			want: "a.chi:6:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved through '&'.
+			// ok in [0, 3] (proved); bad in [0, 4] (kept).
+			name: "rule_30_2/item6_and",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let ok = clock_ns() & 3\n" +
+				"    print(a[ok])\n" +
+				"    let bad = clock_ns() & 4\n" +
+				"    print(a[bad])\n" +
+				"}\n",
+			want: "a.chi:6:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved through '>>'.
+			// ok in [0, 3] from [0, 15] >> 2 (proved); bad in [0, 4] from [0, 16] >> 2 (kept).
+			name: "rule_30_2/item6_shr",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let ok = (clock_ns() & 15) >> 2\n" +
+				"    print(a[ok])\n" +
+				"    let bad = (clock_ns() & 16) >> 2\n" +
+				"    print(a[bad])\n" +
+				"}\n",
+			want: "a.chi:6:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved through '/'.
+			// ok in [0, 3] from [0, 15] / 4 (proved); bad in [0, 4] from [0, 16] / 4 (kept).
+			name: "rule_30_2/item6_div",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let ok = (clock_ns() & 15) / 4\n" +
+				"    print(a[ok])\n" +
+				"    let bad = (clock_ns() & 16) / 4\n" +
+				"    print(a[bad])\n" +
+				"}\n",
+			want: "a.chi:6:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved through select.
+			// ok in [0, 3] (proved); bad in [0, 4] (kept).
+			name: "rule_30_2/item6_select",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let c = clock_ns() == 0\n" +
+				"    let ok = select(c, 0, 3)\n" +
+				"    print(a[ok])\n" +
+				"    let bad = select(c, 0, 4)\n" +
+				"    print(a[bad])\n" +
+				"}\n",
+			want: "a.chi:7:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved through a chain of two let bindings.
+			// x1, x2 in [0, 3] (proved); y1, y2 in [0, 4] (kept).
+			name: "rule_30_2/item6_let_chain",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    let x1 = clock_ns() & 3\n" +
+				"    let x2 = x1\n" +
+				"    print(a[x2])\n" +
+				"    let y1 = clock_ns() & 4\n" +
+				"    let y2 = y1\n" +
+				"    print(a[y2])\n" +
+				"}\n",
+			want: "a.chi:8:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 proved for a sum of a loop variable and a constant.
+			// i in [0, 2] -> i + 1 in [1, 3] (proved); i in [0, 3] -> i + 1 in [1, 4] (kept).
+			name: "rule_30_2/item6_loop_plus_const",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    for i in 0..3 {\n" +
+				"        print(a[i + 1])\n" +
+				"    }\n" +
+				"    for i in 0..4 {\n" +
+				"        print(a[i + 1])\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:7:16: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: R0201 on f32x4 lanes with range indices.
+			// ok in [0, 3] (proved); bad in [0, 4] (kept).
+			name: "rule_30_2/item6_lanes",
+			src: "fn main() {\n" +
+				"    let v: f32x4 = zeroed()\n" +
+				"    let ok = clock_ns() & 3\n" +
+				"    print(v[ok])\n" +
+				"    let bad = clock_ns() & 4\n" +
+				"    print(v[bad])\n" +
+				"}\n",
+			want: "a.chi:6:12: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 4: op= form '>>=' on u8 (bit width 8).
+			// ok in [0, 7] (proved); bad in [1, 8] (kept).
+			name: "rule_30_2/op_assign",
+			src: "fn main() {\n" +
+				"    var x: u8 = 1\n" +
+				"    let ok = u8(clock_ns() & 7)\n" +
+				"    x >>= ok\n" +
+				"    let bad = u8((clock_ns() & 7) + 1)\n" +
+				"    x >>= bad\n" +
+				"    print(x)\n" +
+				"}\n",
+			want: "a.chi:6:7: shift check\n",
 		},
 	}
 

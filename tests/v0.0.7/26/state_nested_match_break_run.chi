@@ -1,0 +1,40 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// done
+// end
+resource File
+
+fn open_file(path: ref str) -> Option[File] {
+    return None
+}
+
+fn close_file(file: move File) {
+    for {}
+}
+
+fn go(a: move File) -> Option[i64] {
+    for {
+        match open_file("a") {
+            Some(x) {
+                match open_file("b") {
+                    Some(y) {
+                        close_file(move x)
+                        close_file(move y)
+                        break
+                    }
+                    None {
+                        close_file(move x)
+                    }
+                }
+            }
+            None {}
+        }
+    }
+    close_file(move a)
+    return None
+}
+
+fn main() {
+    print("done")
+}
