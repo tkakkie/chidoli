@@ -1,0 +1,12 @@
+// rule: 30.2, 6.12, 7.6
+// expect: run
+// stdout:
+// 1
+// end
+fn main() {
+    let a: [0]i32 = []
+    for i in 0..a.len {
+        print(a[i])
+    }
+    print(1)
+}

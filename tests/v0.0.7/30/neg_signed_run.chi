@@ -1,0 +1,34 @@
+// rule: 30.1, 30.2, 6.5
+// expect: run
+// stdout:
+// 127
+// -127
+// 32767
+// -32767
+// 2147483647
+// -2147483647
+// 9223372036854775807
+// -9223372036854775807
+// end
+fn main() {
+    for t in 0..2 {
+        let low = t == 0
+        let x8: i8 = select(low, -127, 127)
+        print(-x8)
+    }
+    for t in 0..2 {
+        let low = t == 0
+        let x16: i16 = select(low, -32767, 32767)
+        print(-x16)
+    }
+    for t in 0..2 {
+        let low = t == 0
+        let x32: i32 = select(low, -2147483647, 2147483647)
+        print(-x32)
+    }
+    for t in 0..2 {
+        let low = t == 0
+        let x64: i64 = select(low, -9223372036854775807, 9223372036854775807)
+        print(-x64)
+    }
+}
