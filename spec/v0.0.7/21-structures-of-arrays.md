@@ -302,14 +302,16 @@ Accepted, but never with the pragma: the body `sum += ps[i].pos.x` for a `var su
 function, possibly in parentheses for `ref`. The parameter is then a slice of the elements of the column: its length is `ps.len` when the argument is evaluated, and its element `i` is `ps[i].f`.
 
 - **Its type.** For a parameter `ref []G` or `mut []G` with another type `G` it is E4001, at the first token of the argument (after `mut`). In step 4 of 24.4, for a parameter that is written `ref []G` or `mut []G`, and for no other, it is taken as a slice of `F` first.
-- **`mut`.** 6.20 holds: `ps` is rooted in a `var` local or a `mut` parameter, otherwise E5003. A column is one piece of memory, so 21.4 never gives E5012 for it. As for any argument with a mode, `ps` must be initialized (8.1).
+- **`mut`.** For a parameter `mut []G`, 6.20 holds: `ps` is rooted in a `var` local or a `mut` parameter, otherwise E5003. A column is one piece of memory, so 21.4 never gives E5012 for it. As for any argument with a mode, `ps` must be initialized (8.1).
 - **Exclusivity.** The path of `ps.f` (8.7) is the path of `ps`, an index step and the field step `f`: that of `ps[i].f`. So while it is passed as `mut`, it overlaps
   `ps`, `ps.len`, `ps[j]`, `ps[j].f` with every part of it, `ps.f` once more, and every place that contains `ps` (E5009). It overlaps no `ps[j].g` and no `ps.g` for another field `g`: they share no byte (21.2).
   A column that is passed as `ref` is a place used in the statement with the same path.
 - **Escape.** The parameter is a slice like any other, and lives until the call returns. What 21.4 says of names for the same element holds for its elements too.
-- **`len`.** `ps.len` is always the number of elements. So the column of a field `len` cannot be passed: `total(ps.len)` is E4001, as for any `i64`.
-- **Every other use** of `ps.f` is **E4005**, at `f`: as a value, as a target, with `.len`, a field or an index after it, as an argument for a parameter of any other kind of type, `ref soa []T` included,
-  and if `ps` is no place. Where its expected type is unknown (13.3), as in an argument with E4021 or of a function that does not exist, it has no error of its own. A name other than `len` that is no field of `T` is E4005 everywhere, a swizzle included.
+- **`len`.** `ps.len` is always the number of elements. So the column of a field `len` cannot be passed: `total(ps.len)` is E4001, as for any `i64`, and `mut ps.len` is E5008 alone (3.14).
+- **Every other use** of `ps.f` is **E4005**, at `f`: as a value, as a target, with `.len`, a field or an index after it, as an argument for a parameter of any other kind of type, `ref soa []T` included.
+  It never also gives E5003, nor E5008 for a `.len` after it. Where its expected type is unknown (13.3), as in an argument with E4021 or of a function that does not exist, it has no error of its own.
+- **No column.** On a value of a column type that is no place, every name but `len` is E4005 at the name, and on any column type a name other than `len` that is no field of `T`, a swizzle included; both also where the expected type is unknown.
+- **Constant contexts.** There `ps.f` is E7002 at the `.`, like any field access, and nothing above applies (6.9).
 
 A field that is itself an array or a column array is one element of the slice. For a field `cells: soa [8]Cell` of the elements of `ps`, `ps.cells` is an argument for `ref []soa [8]Cell`, `ps[i].cells.heat` with
 `heat: f32` in `Cell` one for `ref []f32`, and `ps.cells.heat` is E4005 at `cells`.
@@ -355,5 +357,5 @@ Rejected, in that `main`: `add(mut ps.x, ps.x)` and `scale(mut ps.x, ps[0].x)` w
 and `add(mut fixed.x, ps.vx)` after `let fixed = copy(ps)` (E5003 at `fixed`).
 Accepted there: `store4(mut wide.x, 0, load4(wide.vx, 0))` with `var wide: soa [4]Dot = zeroed()`.
 
-In C, the slice is `{p, N}` for a `soa [N]T` with N > 0, where `p` is the address of element 0 of the member `chdu_f`, and `{p, len}` for a column slice with `len` above 0, where `p` is the
+In C, after the indices in `ps` are checked (6.21), the slice is `{p, N}` for a `soa [N]T` with N > 0, where `p` is the address of element 0 of the member `chdu_f`, and `{p, len}` for a column slice with `len` above 0, where `p` is the
 address of element 0 of the column (21.8), each cast to the pointer type of the slice (14.16; `const` is cast away as in 14.14). Without elements it is `{0, 0}` with a null pointer, and no offset is computed. An external function gets the two parts as from any slice (27.2).
