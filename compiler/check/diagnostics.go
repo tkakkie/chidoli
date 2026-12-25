@@ -164,6 +164,7 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 			}
 			c.literals = nil
 			c.checkFlow(p)
+			c.checkNoAlloc(p)
 		}
 		if len(c.problems) == 0 {
 			if ds := c.growingFunctionCycle(p.Decls); ds != nil {

@@ -201,14 +201,28 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 		if p.peek().Kind == "import" {
 			fail(p.peek(), "E2001", "import after a declaration", "Imports stand first in the file.")
 		}
+		noAlloc := p.accept("@noalloc")
+		if noAlloc {
+			if !p.accept(lexer.NL) {
+				p.expectedWithHelp("expected end of line after @noalloc", "`@noalloc` stands on a line of its own, before the function.")
+			}
+			// The head starts at declaration indentation, but belongs to
+			// the declaration that already started at the mark.
+			p.mark(p.next, Item)
+		}
 		public := p.accept("pub")
+		if noAlloc && !hasKind(p.peek().Kind, "fn", "extern") {
+			p.expected("expected a function after @noalloc")
+		}
 		if public && p.peek().Kind == "let" {
 			p.mark(p.next-1, GlobalLet)
 		}
 		var decl ast.Decl
 		switch p.peek().Kind {
 		case "fn":
-			decl = p.function()
+			fn := p.function()
+			fn.NoAlloc = noAlloc
+			decl = fn
 		case "struct":
 			decl = p.structure()
 		case "union":
@@ -218,7 +232,9 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 		case "resource":
 			decl = &ast.Resource{At: ast.At(p.take().Position), Name: p.expect(lexer.Identifier)}
 		case "extern":
-			decl = p.extern()
+			ext := p.extern()
+			ext.NoAlloc = noAlloc
+			decl = ext
 		case "let":
 			decl = p.binding(false)
 		default:

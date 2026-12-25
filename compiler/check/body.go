@@ -17,6 +17,12 @@ type local struct {
 
 func (c *checker) checkBodies(program *ast.Program) {
 	for _, decl := range program.Decls {
+		if fn, ok := decl.(*ast.Function); ok && fn.NoAlloc {
+			c.memory = make(memoryGraph)
+			break
+		}
+	}
+	for _, decl := range program.Decls {
 		fn, ok := decl.(*ast.Function)
 		if !ok {
 			continue
@@ -186,6 +192,9 @@ func (c *checker) statement(stmt ast.Stmt) {
 			panic("unexpected jump keyword")
 		}
 	case *ast.Arena:
+		if c.memory != nil {
+			c.memory.function(c.body.fn).direct(memorySite{at: n.Position(), name: lexer.Token{Text: "arena"}})
+		}
 		c.expr(n.Capacity, primitives["i64"])
 		mark := len(c.localNames)
 		c.declareLocal(&n.Name, arenaType, nil)
