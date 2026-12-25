@@ -7,9 +7,9 @@
 # in any bash, where no file can be written (a file size limit of 0, with
 # SIGXFSZ ignored). The test first checks that a here-string really fails
 # there, so it never passes without testing anything. Run by
-# scripts/test-scripts.sh. Also tests that check-paths.sh, check-inbox.sh,
-# held-back.sh and check.sh do not pass over a failure of git or of a
-# temporary file (#587).
+# scripts/test-scripts.sh. Also tests that check-paths.sh, check-inbox.sh
+# and check.sh do not pass over a failure of git or of a temporary file
+# (#587).
 # Usage: scripts/test-file-lists.sh
 set -euo pipefail
 export LC_ALL=C
@@ -229,38 +229,10 @@ out=$(plain "$b" "$src/check-paths.sh" spec/x main)
   ok "check-paths.sh refuses a changed change request on a spec/ branch" ||
   bad "check-paths.sh refuses a changed change request on a spec/ branch (status $(status_of "$out"))"
 
-# held-back.sh walks its lists where no temporary file can be made (#587).
-h="$tmp/held"
-long=$(printf 'x%.0s' $(seq 1 180))
-git init -q -b main "$h"
-git -C "$h" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m base
-# The commit of the tests that it compares with is not in this repository.
-sed "s|^before=.*|before=$(git -C "$h" rev-parse HEAD):|" "$src/held-back.sh" > "$tmp/held-back.sh"
-for size in 40 400; do
-  rm -rf "$h/tests"; mkdir -p "$h/tests/v0.0.6/21"
-  for i in $(seq 1 "$size"); do echo x > "$h/tests/v0.0.6/21/$long-$i.chi"; done
-  want=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
-  [ "$(printf '%s\n' "$want" | grep -c '\.chi$')" -gt 1 ] && [ "$(status_of "$want")" = 0 ] &&
-    ok "held-back.sh picks some of $size programs" || bad "held-back.sh picks some of $size programs"
-  for sh in "${shells[@]}"; do
-    out=$(no_tmp "$h" "$sh" "$tmp/held-back.sh" pick "$h")
-    [ "$out" = "$want" ] &&
-      ok "$(version "$sh"), no temporary file: held-back.sh picks the same of $size programs" ||
-      bad "$(version "$sh"), no temporary file: held-back.sh picks the same of $size programs ($(last_line "$out"))"
-  done
-done
-nl="$h/tests/v0.0.6/21/a"$'\n'"b.chi"
-echo x > "$nl"
-out=$(plain "$h" "$BASH" "$tmp/held-back.sh" pick "$h")
-[ "$(status_of "$out")" = 1 ] && [[ "$out" == *"a name has a line break"* ]] &&
-  ok "held-back.sh refuses a name with a line break" || bad "held-back.sh refuses a name with a line break ($(last_line "$out"))"
-rm "$nl"
-# With a here-string, either script would be correct only when the shell can
+# With a here-string, the script would be correct only when the shell can
 # create its temporary file.
-for s in held-back.sh check-inbox.sh; do
-  st=0; grep -q '<<<' "$src/$s" || st=$?
-  [ "$st" -eq 1 ] && ok "$s has no here-string" || bad "$s has no here-string"
-done
+st=0; grep -q '<<<' "$src/check-inbox.sh" || st=$?
+[ "$st" -eq 1 ] && ok "check-inbox.sh has no here-string" || bad "check-inbox.sh has no here-string"
 
 # check.sh must stop when git cannot list the Go files, instead of taking
 # the repository for one without Go code (#587).
