@@ -776,7 +776,7 @@ func (ev *evaluator) exec() {
 				ev.popBorrows(ins.arg)
 			}
 			if ev.replay == nil {
-				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: "call of the external function " + ins.ext.Name})
+				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: fmt.Sprintf("call of the external function %s (%s)", ins.ext.Name, ins.ext.CName)})
 			}
 			nVals, nSlots := 0, 0
 			for _, p := range ins.ext.Params {

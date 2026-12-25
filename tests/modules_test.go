@@ -1565,7 +1565,7 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 		"CHIDOLI_FAKE_CUT_STDERR=stop[R0601] main.chi:9:15: no line left\n",
 		"CHIDOLI_FAKE_INTERP_EXIT=2",
 		"CHIDOLI_FAKE_INTERP_STDOUT=",
-		"CHIDOLI_FAKE_INTERP_STDERR=external call\n",
+		"CHIDOLI_FAKE_INTERP_STDERR=call of the external function absolute (abs)\n",
 	}
 	rOK := testRunner{kind: implCompiler, bin: bin, interp: bin, env: envOK, firstCalls: firstCalls}
 	checkErrSubstr(t, rOK.runTest(t.TempDir(), mainPath, []byte(mainSrc), hdr), "")
@@ -1603,7 +1603,7 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 		"CHIDOLI_FAKE_CUT_STDERR=stop[R0601] ext.chi:4:12: no line left\n",
 		"CHIDOLI_FAKE_INTERP_EXIT=2",
 		"CHIDOLI_FAKE_INTERP_STDOUT=",
-		"CHIDOLI_FAKE_INTERP_STDERR=external call\n",
+		"CHIDOLI_FAKE_INTERP_STDERR=call of the external function absolute (abs)\n",
 	}
 	rOK2 := testRunner{kind: implCompiler, bin: bin, interp: bin, env: env2, firstCalls: firstCalls2}
 	checkErrSubstr(t, rOK2.runTest(t.TempDir(), mainPath2, []byte(mainCallInMod), hdr2), "")

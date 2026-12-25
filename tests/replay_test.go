@@ -798,6 +798,22 @@ var acceptedLines = []string{
 	"call f = x" + strings.Repeat("00", 200),
 }
 
+// checkUsageStderr checks that stderr is a single non-empty error line and not
+// a Go panic or runtime crash trace, which also exits with code 2. The rules do
+// not ask for one line: it is a convention of this repository that tells a
+// message from a trace. It does not hold where the C compiler failed (12.3),
+// whose messages may have several lines.
+func checkUsageStderr(res execResult) error {
+	trimmed := strings.TrimSuffix(res.stderr, "\n")
+	if strings.TrimSpace(trimmed) == "" {
+		return errors.New(formatFailure("no message on stderr", res, nil))
+	}
+	if strings.Contains(trimmed, "\n") || strings.HasPrefix(trimmed, "panic:") || strings.HasPrefix(trimmed, "fatal error:") {
+		return errors.New(formatFailure("stderr is not a single error line (looks like a crash trace)", res, nil))
+	}
+	return nil
+}
+
 func checkRefusal(r testRunner, res execResult) error {
 	if err := r.checkExecOK(res, 2, "replay", nil); err != nil {
 		return err
@@ -805,7 +821,7 @@ func checkRefusal(r testRunner, res execResult) error {
 	if res.stdout != "" {
 		return errors.New(formatFailure("a refused record gives no standard output (15.8)", res, nil))
 	}
-	return nil
+	return checkUsageStderr(res)
 }
 
 func checkRefusedRecords(t *testing.T, s replaySuite) {
@@ -1159,9 +1175,15 @@ func TestReplayChecks(t *testing.T) {
 		})
 	}
 	var r testRunner
-	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "usage\n"}), "")
+	crash := "panic: runtime error: invalid memory address\n\ngoroutine 1 [running]:\nmain.main()\n\t/tmp/main.go:10 +0x1\n"
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "usage error: invalid Chidoli record\n"}), "")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "usage error: cannot replay \"a.rec\": bad line\n"}), "")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: crash}), "crash trace")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "panic: boom\n"}), "crash trace")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "fatal error: boom\n"}), "crash trace")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2}), "no message")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 101}), "exited with 101, want 2")
-	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stdout: "3\n"}), "no standard output")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stdout: "3\n", stderr: "usage\n"}), "no standard output")
 }
 
 // makeReplayFake writes a program that accepts only the arguments of a replay on

@@ -20,7 +20,15 @@ func runCLI(args []string) int {
 	return runCLIWithOpts(args, interp.RunOptions{WriteLine: writeStdoutLine}, os.Stderr)
 }
 
-func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int {
+func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) (code int) {
+	defer func() {
+		if r := recover(); r != nil {
+			// Turn an unexpected panic into an internal error (exit 3) so exit 2 keeps one meaning.
+			msg := strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(fmt.Sprint(r))
+			_, _ = fmt.Fprintf(stderr, "internal: %s\n", msg)
+			code = 3
+		}
+	}()
 	signal.Ignore(syscall.SIGPIPE, syscall.SIGXFSZ)
 
 	var filePath string

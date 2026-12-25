@@ -1893,6 +1893,7 @@ func TestFmtCLI(t *testing.T) {
 		t.Cleanup(func() { _ = os.Chmod(p, 0o644) })
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
 		failListed(t, listed, runner.checkExecOK(res, 2, "fmt", nil))
+		failListed(t, listed, checkUsageStderr(res))
 		got, err := os.ReadFile(p)
 		if err != nil || string(got) != nonCanonicalSrc {
 			t.Fatalf("a.chi changed or removed (err=%v)", err)
@@ -1918,6 +1919,7 @@ func TestFmtCLI(t *testing.T) {
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", filepath.Join("ro", "a.chi"))
 		failListed(t, listed, runner.checkExecOK(res, 2, "fmt", nil))
+		failListed(t, listed, checkUsageStderr(res))
 		got, err := os.ReadFile(p)
 		if err != nil || string(got) != nonCanonicalSrc {
 			t.Fatalf("a.chi changed or removed (err=%v)", err)
@@ -1979,6 +1981,7 @@ func TestFmtCLI(t *testing.T) {
 			}
 			res := runner.execCmd(dir, runner.bin, tc.args...)
 			failListed(t, listed, runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil))
+			failListed(t, listed, checkUsageStderr(res))
 		})
 	}
 
