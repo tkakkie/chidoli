@@ -171,7 +171,7 @@ is accepted ("success" tests catch rules that are too strict).
   every place that overlaps and one of each kind that does not; every use that is E4005, E4001, E4021, E5001 or E5003; a field `len`, also after `mut` (E5008); a column in a constant expression (E7002).
 - The mark `@noalloc` (29): each of the things that take memory, directly, over one and over several calls, through other modules, generic functions, circles, `defer`, conditions, literals
   and arguments; the walk that ends at a mark; marked and unmarked external functions; several errors in one function and in several; everything that 29.2 allows; and that a program gives the same
-  output and the same C if an empty line takes the place of each mark on a function.
+  output, and without `--record` and `--replay` the same C, if empty lines take the place of all its marks.
 - Checks that are left out (30): each row of 30.1 and each line of 30.2 at the two values next to its limit, in every integer type, with the smallest and the largest value of the type; ranges
   through names, loops, `select` and conversions; and each expression that has only the range of its type.
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
@@ -190,7 +190,7 @@ is accepted ("success" tests catch rules that are too strict).
 - Lanes and masks (28), for both widths: every operator, `op=` and built-in with each lane different, NaN, infinities, signed zeros and
   subnormals in single lanes, next to the same computation on single `f32`; every rejected operator and typing case at its anchor; both forms of `select`,
   also nested, with a `bool` that comes from `zeroed()`; loads and stores of every index near both ends, with every integer type, on slices shorter than a
-  load, empty, of arrays, lists and rows, at addresses that are no multiple of 16, and a store that stops seen to have written nothing; lanes and
+  load, empty, of arrays, lists and rows, at addresses that are no multiple of 16, and in the compiler's own tests, a store that stops seen to have written nothing; lanes and
   masks in every position of a value type, copied and passed, and in unions, `Option` and columns of a `soa`; each index of a lane, and
   E5008 for each way of changing one; constant expressions; the lines of `--checks`.
 - `check --layout` (12.11): structs, also with padding inside a field's struct, unions with and without payloads, column

@@ -111,10 +111,11 @@ fn main() {
 }
 ```
 
-**29.5** What it means. While a function with the mark runs, neither it nor anything that runs through its calls takes memory from the system or from an arena. What linked C code does on its own at that time, on another thread, is not meant. Not counted are the stack, which has its own limit (11.5), and what the runtime, the C library and the operating system need themselves
+**29.5** What it means. While a function with the mark runs, neither it nor anything that runs through its calls takes memory from the system or from an arena. What linked C code does on its own at that time, on another thread, is not meant. Not counted are the stack, which has its own limits (11.3, 11.5), and what the runtime, the C library and the operating system need themselves
 for `print`, `clock_ns`, a stop, `--record` and `--replay`.
 
-The mark changes nothing else: neither a value, a stop or the output, nor the C (14), the header (27.6), a record (18) but for the hash of the source, or a list of `check`. Lines are counted as always, so for this, an empty line has to take the place of the mark. Taking the mark away from a function that is no external one never causes an error in
+The mark changes nothing else: neither a value, a stop or the output, nor the C (14), the header (27.6), a record (18) or a list of `check`. The only exception is the hash of the source (23.14), which changes with every byte of a file, wherever it
+stands: in a record and in the C that `--record` and `--replay` make (19.5). Lines are counted as always, so for this, an empty line has to take the place of the mark. Taking the mark away from a function that is no external one never causes an error in
 that function or a change in what the program does; a marked caller then has an error if the function reaches a source.
 
 **29.6** Codes and help texts, beside 13.4 and 13.5. A row of the second table goes before those of 13.5.
