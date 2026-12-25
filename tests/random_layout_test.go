@@ -363,9 +363,8 @@ func compareLayoutOutput(fileName, stdout string, wantLines []string) error {
 // TestRandomLayout checks rule 12.11 (and 5.5, 5.11, 21.2) by running
 // `chidoli check --layout` on structured random programs and comparing the
 // output against the layout computed from the generator's own declarations.
-// The generator makes no union without any payload, no struct field of a union
-// type, and no field or payload of type Option or Result; TestRandomLayoutModel
-// has the first two.
+// The generator makes no struct field of a union type, and no field or payload
+// of type Option or Result; TestRandomLayoutModel has struct fields of union type.
 func TestRandomLayout(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping random layout tests in -short mode")
@@ -396,6 +395,7 @@ func TestRandomLayout(t *testing.T) {
 	var totCov layoutCoverage
 	progs := make([]string, len(indices))
 	wants := make([][]string, len(indices))
+	withLines := 0
 	for k, idx := range indices {
 		src, st := generateRandomProgramWithStats(cfg.seed, idx)
 		fileName := fmt.Sprintf("rand_%d.chi", idx)
@@ -406,7 +406,22 @@ func TestRandomLayout(t *testing.T) {
 		want, cov := expectedLayoutLines(model, fileName)
 		progs[k] = src
 		wants[k] = want
+		if len(want) > 0 {
+			withLines++
+		}
 		totCov.add(cov)
+	}
+
+	if len(indices) > 0 {
+		// Rule 12.11: never pass silently without comparing enough programs.
+		minCompared := 1
+		if !cfg.hasOnly && cfg.count >= defaultRandomCount {
+			minCompared = 5
+		}
+		if withLines < minCompared {
+			t.Fatalf("structured programs with layout lines = %d, want >= %d (seed=%d, count=%d)",
+				withLines, minCompared, cfg.seed, cfg.count)
+		}
 	}
 
 	t.Run("compare", func(t *testing.T) {
@@ -432,11 +447,11 @@ func TestRandomLayout(t *testing.T) {
 		}
 	})
 
-	t.Logf("layout coverage over %d structured programs (seed=%d, count=%d): "+
+	t.Logf("layout coverage over %d structured programs (with_lines=%d, seed=%d, count=%d): "+
 		"struct_with_padding=%d, struct_with_inner_padding=%d, nested_struct=%d, "+
 		"pool_struct=%d, union_with_payload=%d, union_with_empty_case=%d, "+
 		"union_without_payload=%d, column_array=%d",
-		len(indices), cfg.seed, cfg.count,
+		len(indices), withLines, cfg.seed, cfg.count,
 		totCov.structWithPadding, totCov.structWithInnerPadding, totCov.nestedStruct,
 		totCov.poolStruct, totCov.unionWithPayload, totCov.unionWithEmptyCase,
 		totCov.unionWithoutPayload, totCov.columnArray)
@@ -451,6 +466,9 @@ func TestRandomLayout(t *testing.T) {
 		}
 		if totCov.unionWithEmptyCase == 0 {
 			t.Errorf("no union empty case appeared across %d structured programs", len(indices))
+		}
+		if totCov.unionWithoutPayload == 0 {
+			t.Errorf("no union without payloads appeared across %d structured programs", len(indices))
 		}
 		if totCov.nestedStruct == 0 {
 			t.Errorf("no nested struct appeared across %d structured programs", len(indices))

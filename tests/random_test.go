@@ -908,6 +908,22 @@ func TestEmitUseValueNestedPayload(t *testing.T) {
 	if got != want {
 		t.Fatalf("emitUseValue(Option[U0]) =\n%s\nwant:\n%s", got, want)
 	}
+	// Rules 5.14, 7.10: emitPoolMatchOpt must print None differently from Some(0).
+	g.buf.Reset()
+	g.emitPoolMatchOpt("get(p, h)", genType{kind: gkPrim, prim: intPrims[2]}, "")
+	gotPoolOpt := g.buf.String()
+	wantPoolOpt := "match get(p, h) {\n" +
+		"    Some(v3) {\n" +
+		"        print(\"some\")\n" +
+		"        print(v3)\n" +
+		"    }\n" +
+		"    None {\n" +
+		"        print(\"none\")\n" +
+		"    }\n" +
+		"}\n"
+	if gotPoolOpt != wantPoolOpt {
+		t.Fatalf("emitPoolMatchOpt(i32) =\n%s\nwant:\n%s", gotPoolOpt, wantPoolOpt)
+	}
 }
 
 func containsStr(xs []string, want string) bool {

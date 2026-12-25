@@ -782,6 +782,16 @@ func (g *structGen) buildDecls() {
 	}
 	if g.hasTagged {
 		for i := 0; i < 1+g.rng.intn(2); i++ {
+			// Rules 5.13, 12.11: include unions without any payload cases.
+			if g.rng.chance(1, 3) {
+				nEmpty := 2 + g.rng.intn(2)
+				cases := make([]genCase, 0, nEmpty)
+				for j := 0; j < nEmpty; j++ {
+					cases = append(cases, genCase{name: fmt.Sprintf("C%d", j)})
+				}
+				g.unions = append(g.unions, genUnion{name: fmt.Sprintf("U%d", i), cases: cases})
+				continue
+			}
 			nPay := 1 + g.rng.intn(2)
 			emptyFirst := g.rng.chance(1, 2)
 			cases := make([]genCase, 0, nPay+1)
@@ -2286,9 +2296,9 @@ func (g *structGen) emitPoolMatchOpt(expr string, elemT genType, ind string) {
 	pv := g.freshVar()
 	g.cov[covMatchOption]++
 	g.cov[covMatchArmUsed]++
-	g.wf("%smatch %s {\n%s    Some(%s) {\n", ind, expr, ind, pv)
+	g.wf("%smatch %s {\n%s    Some(%s) {\n%s        print(\"some\")\n", ind, expr, ind, pv, ind)
 	g.emitUseValue(pv, elemT, ind+"        ")
-	g.wf("%s    }\n%s    None {\n%s        print(0)\n%s    }\n%s}\n", ind, ind, ind, ind, ind)
+	g.wf("%s    }\n%s    None {\n%s        print(\"none\")\n%s    }\n%s}\n", ind, ind, ind, ind, ind)
 }
 
 const (

@@ -97,7 +97,7 @@ type (
 	}
 	builtMap struct {
 		constDecls, stmts, keys []string
-		arenaBytes              int64
+		arenaBytes, poolBytes   int64
 		name                    string
 		ki                      mapKeyInfo
 		valTyp                  mType
@@ -122,6 +122,7 @@ type (
 const (
 	mkPrim mKind = iota
 	mkDistinct
+	mkHandle
 	mkStruct
 	mkUnion
 	mkArray
@@ -225,6 +226,8 @@ func (t mType) name(g *modGen, fromMain bool) string {
 	case mkDistinct:
 		d := g.distincts[t.declIdx]
 		return g.qual(d.inMod, fromMain, d.name)
+	case mkHandle:
+		return "Handle[" + t.elem.name(g, fromMain) + "]"
 	case mkStruct:
 		s := g.structs[t.declIdx]
 		return g.qual(s.inMod, fromMain, s.name)
@@ -294,6 +297,8 @@ func (t mType) layout(g *modGen) (size, align int64) {
 		return sz, sz
 	case mkDistinct:
 		return (mType{kind: mkPrim, prim: g.distincts[t.declIdx].base}).layout(g)
+	case mkHandle:
+		return 12, 4 // rule 5.5
 	case mkArray:
 		es, ea := t.elem.layout(g)
 		return int64(t.arrLen) * es, ea
@@ -668,6 +673,7 @@ type tpPlace struct {
 	expr, tp string
 	mut      bool
 	src      int
+	valID    int // non-zero origin ID; unequal non-zero IDs mean different origins (not necessarily different values)
 }
 
 func (g *modGen) extractToTP(t mType, expr, tp, outVar, ind string, fromMain bool) ([]string, bool) {
@@ -735,10 +741,12 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 	var places, mutPlaces []tpPlace
 	var sliceParam, sliceTP, matchParam string
 	var matchTyp mType
+	nextValID := 1
+	newValID := func() int { id := nextValID; nextValID++; return id }
 	addParam := func(name string, kind int, typ mType, placeExpr, tp string) {
 		params = append(params, mParam{name, kind, typ})
 		if placeExpr != "" {
-			pl := tpPlace{placeExpr, tp, kind == 2, psParam}
+			pl := tpPlace{placeExpr, tp, kind == 2, psParam, newValID()}
 			places = append(places, pl)
 			if pl.mut {
 				mutPlaces = append(mutPlaces, pl)
@@ -785,36 +793,55 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 			addParam(pName, 1, tpT, pName, tp)
 		}
 	}
-	if len(params) < 3 && r.chance(1, 2) {
+	if len(params) < 3 && r.chance(3, 4) {
 		addParam("extra", 1+r.intn(2), mType{kind: mkTypeParam, tpName: tps[0]}, "extra", tps[0])
 	}
 
-	findTwoPlaces := func(tp string) (string, string, bool) {
-		var cands []string
+	findTwoPlaces := func(tp string) (tpPlace, tpPlace, bool) {
+		var cands []tpPlace
 		seen := map[string]bool{}
 		for _, pl := range places {
 			if pl.tp == tp && !seen[pl.expr] {
-				seen[pl.expr], cands = true, append(cands, pl.expr)
+				seen[pl.expr], cands = true, append(cands, pl)
 			}
 		}
 		a := cands[r.intn(len(cands))]
+		var diffCands []tpPlace
+		if a.valID != 0 {
+			for _, c := range cands {
+				if c.valID != 0 && c.valID != a.valID {
+					diffCands = append(diffCands, c)
+				}
+			}
+		}
+		if len(diffCands) > 0 {
+			return a, diffCands[r.intn(len(diffCands))], true
+		}
 		if len(cands) < 2 {
 			return a, a, false
 		}
 		b := cands[(r.intn(len(cands)-1)+1)%len(cands)]
-		for b == a {
+		for b.expr == a.expr {
 			b = cands[r.intn(len(cands))]
 		}
-		return a, b, true
+		return a, b, false
 	}
-	findPlace := func(tp string) string { a, _, _ := findTwoPlaces(tp); return a }
-	pickPreferred := func(tp, exclude string, usedSrc map[int]bool) (tpPlace, bool) {
-		var tiers [3][]tpPlace
+	findPlace := func(tp string) tpPlace { a, _, _ := findTwoPlaces(tp); return a }
+	pickPreferred := func(tp, exclude string, excludeValID int, usedSrc map[int]bool) (tpPlace, bool) {
+		var tiers [4][]tpPlace
 		for _, pl := range places {
 			if pl.tp == tp && pl.expr != exclude {
-				ti := 2
+				if excludeValID != 0 && pl.valID != 0 && pl.valID != excludeValID {
+					if pl.src >= psNestedCall && !usedSrc[pl.src] {
+						tiers[0] = append(tiers[0], pl)
+					} else {
+						tiers[1] = append(tiers[1], pl)
+					}
+					continue
+				}
+				ti := 3
 				if pl.src >= psNestedCall {
-					ti = map[bool]int{true: 0, false: 1}[!usedSrc[pl.src]]
+					ti = map[bool]int{true: 2, false: 3}[!usedSrc[pl.src]]
 				}
 				tiers[ti] = append(tiers[ti], pl)
 			}
@@ -858,25 +885,31 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 
 	// Body statements: copy, slice/array read, match, built generic struct, nested generic call.
 	tp0, cn := tps[r.intn(len(tps))], g.fresh("cp")
-	stmtBlocks := [][]string{{fmt.Sprintf("let %s = copy(%s)", cn, findPlace(tp0))}}
-	places = append(places, tpPlace{cn, tp0, false, psOther})
+	cpSrc := findPlace(tp0)
+	stmtBlocks := [][]string{{fmt.Sprintf("let %s = copy(%s)", cn, cpSrc.expr)}}
+	places = append(places, tpPlace{cn, tp0, false, psOther, cpSrc.valID})
 
 	if sliceParam != "" {
 		v, idx := g.fresh("el"), r.intn(3)
 		stmtBlocks = append(stmtBlocks, []string{
-			fmt.Sprintf("var %s: %s = copy(%s)", v, sliceTP, findPlace(sliceTP)),
+			fmt.Sprintf("var %s: %s = copy(%s)", v, sliceTP, findPlace(sliceTP).expr),
 			fmt.Sprintf("if %s.len > %d {", sliceParam, idx), fmt.Sprintf("    %s = copy(%s[%d])", v, sliceParam, idx), "}",
 		})
-		places = append(places, tpPlace{v, sliceTP, false, psOther})
+		places = append(places, tpPlace{v, sliceTP, false, psOther, 0})
 	} else if r.chance(1, 2) {
 		tp, an, vn := tps[r.intn(len(tps))], g.fresh("ar"), g.fresh("el")
 		s0, s1, diff := findTwoPlaces(tp)
 		g.stats.diffArrElems = g.stats.diffArrElems || diff
+		elemIdx := r.intn(2)
 		stmtBlocks = append(stmtBlocks, []string{
-			fmt.Sprintf("let %s: [2]%s = [copy(%s), copy(%s)]", an, tp, s0, s1),
-			fmt.Sprintf("let %s = copy(%s[%d])", vn, an, r.intn(2)),
+			fmt.Sprintf("let %s: [2]%s = [copy(%s), copy(%s)]", an, tp, s0.expr, s1.expr),
+			fmt.Sprintf("let %s = copy(%s[%d])", vn, an, elemIdx),
 		})
-		places = append(places, tpPlace{vn, tp, false, psArrElem})
+		elemValID := s0.valID
+		if elemIdx == 1 {
+			elemValID = s1.valID
+		}
+		places = append(places, tpPlace{vn, tp, false, psArrElem, elemValID})
 	}
 	if matchParam != "" {
 		tp, src, outV := "", psUnionPayload, g.fresh("uo")
@@ -886,27 +919,30 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 			tp = matchTyp.typeArgs[0].tpName
 		}
 		if lines, ok := g.extractToTP(matchTyp, matchParam, tp, outV, "", fromMain); ok {
-			stmtBlocks = append(stmtBlocks, append([]string{fmt.Sprintf("var %s: %s = copy(%s)", outV, tp, findPlace(tp))}, lines...))
-			places = append(places, tpPlace{outV, tp, false, src})
+			stmtBlocks = append(stmtBlocks, append([]string{fmt.Sprintf("var %s: %s = copy(%s)", outV, tp, findPlace(tp).expr)}, lines...))
+			places = append(places, tpPlace{outV, tp, false, src, 0})
 		}
 	}
 	if len(visGS1) > 0 && r.chance(2, 3) {
 		si, tp, gbn := visGS1[r.intn(len(visGS1))], tps[r.intn(len(tps))], g.fresh("gb")
 		bt := mType{kind: mkGenStruct, declIdx: si, typeArgs: []mType{{kind: mkTypeParam, tpName: tp}}}
-		blk := []string{fmt.Sprintf("let %s: %s = %s", gbn, bt.name(g, fromMain), g.buildGenStructExpr(si, bt.typeArgs, map[string]string{tp: findPlace(tp)}, fromMain))}
+		gbSrc := findPlace(tp)
+		blk := []string{fmt.Sprintf("let %s: %s = %s", gbn, bt.name(g, fromMain), g.buildGenStructExpr(si, bt.typeArgs, map[string]string{tp: gbSrc.expr}, fromMain))}
 		if g.genStructs[si].fields[0].typ.kind == mkTypeParam {
-			places = append(places, tpPlace{gbn + ".f0", tp, false, psBuiltStruct})
+			places = append(places, tpPlace{gbn + ".f0", tp, false, psBuiltStruct, gbSrc.valID})
 		} else {
 			gbo := g.fresh("go")
 			if ex, ok := g.extractToTP(bt, gbn, tp, gbo, "", fromMain); ok {
-				blk = append(append(blk, fmt.Sprintf("var %s: %s = copy(%s)", gbo, tp, findPlace(tp))), ex...)
-				places = append(places, tpPlace{gbo, tp, false, psBuiltStruct})
+				blk = append(append(blk, fmt.Sprintf("var %s: %s = copy(%s)", gbo, tp, findPlace(tp).expr)), ex...)
+				places = append(places, tpPlace{gbo, tp, false, psBuiltStruct, gbSrc.valID})
 			}
 		}
 		stmtBlocks = append(stmtBlocks, blk)
 	}
 	if r.chance(3, 4) {
-		if callLines, outPls := g.tryCallEarlierGenFunc(inMod, tps, findPlace, findTwoPlaces, visGS1); len(callLines) > 0 {
+		findPlaceExpr := func(tp string) string { return findPlace(tp).expr }
+		findTwoExpr := func(tp string) (string, string, bool) { a, b, d := findTwoPlaces(tp); return a.expr, b.expr, d }
+		if callLines, outPls := g.tryCallEarlierGenFunc(inMod, tps, findPlaceExpr, findTwoExpr, visGS1); len(callLines) > 0 {
 			stmtBlocks = append(stmtBlocks, callLines)
 			places = append(places, outPls...)
 		}
@@ -926,9 +962,20 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 		g.stats.unionPayloadOut = g.stats.unionPayloadOut || src == psUnionPayload
 		g.stats.arrElemOut = g.stats.arrElemOut || src == psArrElem
 	}
+	for _, mp := range mutPlaces {
+		if pl, ok := pickPreferred(mp.tp, mp.expr, 0, usedSrc); ok {
+			body = append(body, fmt.Sprintf("%s = copy(%s)", mp.expr, pl.expr))
+			markOut(pl.src)
+			for i := range places {
+				if places[i].expr == mp.expr {
+					places[i].valID = pl.valID
+				}
+			}
+		}
+	}
 	var retLine string
 	if hasRet {
-		pickRet := func(tp string) tpPlace { pl, _ := pickPreferred(tp, "", usedSrc); markOut(pl.src); return pl }
+		pickRet := func(tp string) tpPlace { pl, _ := pickPreferred(tp, "", 0, usedSrc); markOut(pl.src); return pl }
 		switch retTyp.kind {
 		case mkTypeParam:
 			retLine = fmt.Sprintf("return copy(%s)", pickRet(retTP).expr)
@@ -936,9 +983,11 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 			retLine = fmt.Sprintf("return Some(copy(%s))", pickRet(retTP).expr)
 		case mkArray:
 			pl1 := pickRet(retTP)
-			pl2, ok := pickPreferred(retTP, pl1.expr, usedSrc)
+			pl2, ok := pickPreferred(retTP, pl1.expr, pl1.valID, usedSrc)
 			if ok {
-				g.stats.diffArrElems = true
+				if pl1.valID != 0 && pl2.valID != 0 && pl1.valID != pl2.valID {
+					g.stats.diffArrElems = true
+				}
 				markOut(pl2.src)
 			} else {
 				pl2 = pl1
@@ -952,12 +1001,6 @@ func (g *modGen) addRandomGenFunc(inMod bool, fnName string) {
 			}
 		case mkGenStruct:
 			retLine = "return " + g.buildGenStructExpr(retTyp.declIdx, retTyp.typeArgs, map[string]string{retTP: pickRet(retTP).expr}, fromMain)
-		}
-	}
-	for _, mp := range mutPlaces {
-		if pl, ok := pickPreferred(mp.tp, mp.expr, usedSrc); ok {
-			body = append(body, fmt.Sprintf("%s = copy(%s)", mp.expr, pl.expr))
-			markOut(pl.src)
 		}
 	}
 	for _, pl := range places {
@@ -1103,7 +1146,7 @@ func (g *modGen) tryCallEarlierGenFunc(inMod bool, tps []string, findPlace func(
 	var outPlaces []tpPlace
 	addExtracted := func(t mType, expr string) {
 		if t.kind == mkTypeParam {
-			outPlaces = append(outPlaces, tpPlace{expr, t.tpName, false, psNestedCall})
+			outPlaces = append(outPlaces, tpPlace{expr, t.tpName, false, psNestedCall, 0})
 			return
 		}
 		for _, targetTP := range tps {
@@ -1111,7 +1154,7 @@ func (g *modGen) tryCallEarlierGenFunc(inMod bool, tps []string, findPlace func(
 			if ex, ok := g.extractToTP(t, expr, targetTP, ov, "", fromMain); ok {
 				lines = append(lines, fmt.Sprintf("var %s: %s = copy(%s)", ov, targetTP, findPlace(targetTP)))
 				lines = append(lines, ex...)
-				outPlaces = append(outPlaces, tpPlace{ov, targetTP, false, psNestedCall})
+				outPlaces = append(outPlaces, tpPlace{ov, targetTP, false, psNestedCall, 0})
 				return
 			}
 		}
@@ -1321,6 +1364,11 @@ func (g *modGen) ensureMainMapHelpers(ki mapKeyInfo) (string, string) {
 	suf := fmt.Sprintf("k%d", len(g.mapHelpers))
 	g.mapHelpers[kName] = suf
 	g.mapHelpD = append(g.mapHelpD, g.mapHelperDecls(false, suf, kName)...)
+	if ki.typ.kind == mkHandle {
+		g.mapHelpD = append(g.mapHelpD,
+			"fn handle_idx(ks: ref []Handle[i32], k: Handle[i32]) -> i64 {\n    for i in 0..ks.len {\n        if ks[i] == k {\n            return i\n        }\n    }\n    return -1\n}",
+		)
+	}
 	return "map_get_" + suf, "map_put_" + suf
 }
 
@@ -1339,14 +1387,23 @@ func (g *modGen) randIntLit(p primInfo) string {
 func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) builtMap {
 	r := g.rng
 	var ki mapKeyInfo
-	if (mi == 1 && r.chance(2, 3)) || (mi != 1 && r.chance(1, 3)) {
+	// Rule 25.1: Map[K, V] allows integer, bool, Handle[T], and distinct integer/bool keys.
+	switch keyRoll := r.intn(10); {
+	case keyRoll < 4 && (mi == 0 || keyRoll < 3):
+		p := intPrims[r.intn(len(intPrims))]
+		ki = mapKeyInfo{mType{kind: mkPrim, prim: p}, p, false, false}
+	case keyRoll < 6:
 		di := r.intn(2)
 		d := g.distincts[di]
 		ki = mapKeyInfo{mType{kind: mkDistinct, declIdx: di}, d.base, true, d.inMod}
-	} else {
-		p := intPrims[r.intn(len(intPrims))]
-		ki = mapKeyInfo{mType{kind: mkPrim, prim: p}, p, false, false}
+	case keyRoll < 8:
+		ki = mapKeyInfo{mType{kind: mkHandle, elem: mPtr(mType{kind: mkPrim, prim: intPrims[2]})}, intPrims[2], false, false}
+	default:
+		ki = mapKeyInfo{mType{kind: mkPrim, prim: boolPrim}, boolPrim, false, false}
 	}
+	isBoolKey := ki.typ.kind == mkPrim && ki.base.name == "bool"
+	isHandleKey := ki.typ.kind == mkHandle
+
 	valPool := palette
 	if mi > 0 {
 		valPool = palette[:3]
@@ -1356,41 +1413,91 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 	if forceSmallCap || r.chance(1, 2) {
 		capN = 1 + r.intn(8)
 	}
-	nKeys := max(6, capN+2+r.intn(4))
-	raw := []string{ki.base.minLit, ki.base.maxLit, "0", "1"}
-	if ki.base.signed {
-		raw = append(raw, "-1")
-	}
-	seen, keys := map[string]bool{}, make([]string, 0, nKeys)
-	addKey := func(s string) {
-		if !seen[s] {
-			seen[s], keys = true, append(keys, s)
+	if isBoolKey {
+		if forceSmallCap {
+			capN = 1
+		} else {
+			capN = 1 + r.intn(2)
 		}
 	}
-	for _, s := range raw {
-		addKey(s)
+	// Rule 25.4: capacity 0 maps on secondary maps (mi > 0).
+	if mi > 0 && r.chance(1, 3) {
+		capN = 0
 	}
-	for len(keys) < nKeys {
-		addKey(g.randIntLit(ki.base))
-	}
-	if ki.distinct {
-		kn := ki.typ.name(g, true)
-		for i, s := range keys {
-			keys[i] = fmt.Sprintf("%s(%s)", kn, s)
+
+	var keys []string
+	var keysDecl string
+	var poolBytes int64
+	kName := ki.typ.name(g, true)
+	switch {
+	case isBoolKey:
+		keys = []string{"false", "true"}
+		keysDecl = fmt.Sprintf("let m%d_keys: [2]bool = [false, true]", mi)
+	case isHandleKey:
+		nKeys := max(6, capN+2+r.intn(4))
+		nReused := 2
+		nLive := nKeys - nReused
+		poolName := fmt.Sprintf("m%d_pool", mi)
+		poolBytes = poolArenaStep(0, 4, int64(nLive))
+		keys = make([]string, nKeys)
+		for i := 0; i < nKeys; i++ {
+			keys[i] = fmt.Sprintf("m%d_keys[%d]", mi, i)
 		}
+		// Rules 5.17, 10.10, 25.6: remove and re-insert some slots so two keys
+		// share a pool and slot and differ only in generation.
+		keysDecl = fmt.Sprintf(
+			"var %s: Pool[i32] = alloc_pool(mut ar, %d)\nvar m%d_keys: [%d]Handle[i32] = zeroed()\nfor mk%d in 0..%d {\n    m%d_keys[mk%d] = insert(mut %s, i32(mk%d))\n}\nfor mr%d in 0..%d {\n    let m%d_rm = remove(mut %s, m%d_keys[mr%d])\n    m%d_keys[%d + mr%d] = insert(mut %s, i32(%d + mr%d))\n}",
+			poolName, nLive, mi, nKeys,
+			mi, nLive, mi, mi, poolName, mi,
+			mi, nReused, mi, poolName, mi, mi, mi, nLive, mi, poolName, nLive, mi,
+		)
+	default:
+		nKeys := max(6, capN+2+r.intn(4))
+		raw := []string{ki.base.minLit, ki.base.maxLit, "0", "1"}
+		if ki.base.signed {
+			raw = append(raw, "-1")
+		}
+		seen := map[string]bool{}
+		keys = make([]string, 0, nKeys)
+		addKey := func(s string) {
+			if !seen[s] {
+				seen[s], keys = true, append(keys, s)
+			}
+		}
+		for _, s := range raw {
+			addKey(s)
+		}
+		for len(keys) < nKeys {
+			addKey(g.randIntLit(ki.base))
+		}
+		if ki.distinct {
+			for i, s := range keys {
+				keys[i] = fmt.Sprintf("%s(%s)", kName, s)
+			}
+		}
+		keysDecl = fmt.Sprintf("let m%d_keys: [%d]%s = [%s]", mi, len(keys), kName, strings.Join(keys, ", "))
 	}
 	nOps := min(150, max(20+r.intn(131), capN*3+15))
+	if capN == 0 {
+		nOps = 10 + r.intn(11)
+	}
 
 	// Model the map by rule 25 (row order + swap-remove); never trigger R0508 here.
 	mm := &mapModel{cap: capN, pos: map[int]int{}}
 	opStrs, argStrs := make([]string, nOps), make([]string, nOps)
 	opTable := []int{0, 0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2, 3, 4, 5, 6, 7}
+	cap0Ops := []int{1, 1, 2, 4, 5, 6, 6}
 	for step := 0; step < nOps; step++ {
-		op, arg := opTable[r.intn(len(opTable))], 0
-		if len(mm.rows) == 0 {
-			op = []int{0, 0, 0, 1, 7}[r.intn(5)]
-		} else if capN > 8 && !mm.hitFull && step < nOps*2/3 && (op == 2 || op == 4) {
-			op = 0
+		var op, arg int
+		if capN == 0 {
+			op = cap0Ops[r.intn(len(cap0Ops))]
+		} else {
+			op = opTable[r.intn(len(opTable))]
+			if len(mm.rows) == 0 {
+				op = []int{0, 0, 0, 1, 7}[r.intn(5)]
+			} else if capN > 8 && !mm.hitFull && step < nOps*2/3 && (op == 2 || op == 4) {
+				op = 0
+			}
 		}
 		switch op {
 		case 0, 7:
@@ -1442,26 +1549,28 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 	for i := range vLits {
 		vLits[i] = g.emitValue(valTyp, true)
 	}
-	mpName, kName, vName := fmt.Sprintf("mp%d", mi), ki.typ.name(g, true), valTyp.name(g, true)
+	mpName, vName := fmt.Sprintf("mp%d", mi), valTyp.name(g, true)
 	getFn, putFn := g.ensureMainMapHelpers(ki)
 	optValT := mType{kind: mkOption, elem: mPtr(valTyp)}
 	keyPrint := func(expr string) string {
 		if ki.distinct {
 			return fmt.Sprintf("print(%s(%s))", ki.base.name, expr)
 		}
+		if isHandleKey {
+			return fmt.Sprintf("print(handle_idx(m%d_keys, %s))", mi, expr)
+		}
 		return fmt.Sprintf("print(%s)", expr)
 	}
 	valAt := func(idx string) string { return valTyp.place(g, fmt.Sprintf("m%d_vals[%s]", mi, idx)) }
 
-	loopBody := fmt.Sprintf(
-		"let m%d_keys: [%d]%s = [%s]\nlet m%d_vals: [%d]%s = [%s]\nvar %s: Map[%s, %s] = alloc_map(mut ar, %d)\n"+
+	loopBody := keysDecl + "\n" + fmt.Sprintf(
+		"let m%d_vals: [%d]%s = [%s]\nvar %s: Map[%s, %s] = alloc_map(mut ar, %d)\n"+
 			"for st%d in 0..%d {\n    let op = %s[st%d]\n    let ak = %s[st%d]\n"+
 			"    if op == 0 {\n        %s\n    } else if op == 1 {\n        %s\n    } else if op == 2 {\n        %s\n"+
 			"    } else if op == 3 {\n        %s.values[ak] = %s\n    } else if op == 4 {\n        clear(mut %s)\n        print(%s.keys.len)\n"+
 			"    } else if op == 5 {\n        for ri in 0..%s.keys.len {\n            %s\n        }\n"+
 			"    } else if op == 6 {\n        let gv = %s(%s, m%d_keys[ak], %s)\n        %s\n    } else {\n        %s\n    }\n}\n"+
 			"print(%s.keys.len)\nfor ef%d in 0..%s.keys.len {\n    %s\n    %s\n}",
-		mi, len(keys), kName, strings.Join(keys, ", "),
 		mi, valPoolN, vName, strings.Join(vLits, ", "),
 		mpName, kName, vName, capN,
 		mi, nOps, opsName, mi, argName, mi,
@@ -1475,10 +1584,18 @@ func (g *modGen) buildRandomMap(mi int, forceSmallCap bool, palette []mType) bui
 		mpName, mi, mpName, keyPrint(fmt.Sprintf("%s.keys[ef%d]", mpName, mi)),
 		g.emitPrintCall(valTyp, fmt.Sprintf("%s.values[ef%d]", mpName, mi), true),
 	)
-	stmts := strings.Split(loopBody, "\n")
 	ks, ka := ki.typ.layout(g)
 	vs, va := valTyp.layout(g)
-	return builtMap{constDecls, stmts, keys, mapArenaStep(0, int64(capN), ks, ka, vs, va), mpName, ki, valTyp, mm}
+	if capN == 0 {
+		// Rule 25.4: capacity 0 takes no entry bytes; this arena has the exact rounded size.
+		cap0Bytes := mapArenaStep(1, 0, ks, ka, vs, va)
+		loopBody += fmt.Sprintf(
+			"\narena m%d_cap0_ar(%d) {\n    let m%d_pad: []u8 = alloc_zeroed(mut m%d_cap0_ar, 1)\n    var m%d_z: Map[%s, %s] = alloc_map(mut m%d_cap0_ar, 0)\n    print(m%d_pad.len)\n    print(m%d_z.keys.len)\n}",
+			mi, cap0Bytes, mi, mi, mi, kName, vName, mi, mi, mi,
+		)
+	}
+	stmts := strings.Split(loopBody, "\n")
+	return builtMap{constDecls, stmts, keys, mapArenaStep(0, int64(capN), ks, ka, vs, va), poolBytes, mpName, ki, valTyp, mm}
 }
 
 func (g *modGen) emitMain() string {
@@ -1491,7 +1608,7 @@ func (g *modGen) emitMain() string {
 	for mi := range maps {
 		maps[mi] = g.buildRandomMap(mi, mi == 0 && g.stopKind == 1, palette)
 		topLets = append(topLets, maps[mi].constDecls...)
-		arenaNeed = alignUp(arenaNeed, 8) + maps[mi].arenaBytes
+		arenaNeed = alignUp(arenaNeed, 8) + maps[mi].poolBytes + maps[mi].arenaBytes
 	}
 
 	decls := g.appendGenTypeDecls([]string{
@@ -1570,13 +1687,24 @@ func (g *modGen) emitMain() string {
 	m0 := maps[0]
 	exK, exV := m0.ki.typ.name(g, true), m0.valTyp.name(g, true)
 	optV0 := mType{kind: mkOption, elem: mPtr(m0.valTyp)}
-	blocks = append(blocks, []string{
+	exactBlk := []string{}
+	exactKeyExpr := m0.keys[0]
+	if m0.ki.typ.kind == mkHandle {
+		arenaNeed = poolArenaStep(arenaNeed, 4, 1)
+		exactBlk = append(exactBlk,
+			"var em_pool: Pool[i32] = alloc_pool(mut ar, 1)",
+			"let em_k = insert(mut em_pool, 0)",
+		)
+		exactKeyExpr = "em_k"
+	}
+	exactBlk = append(exactBlk,
 		fmt.Sprintf("arena exact_ar(%d) {", m0.arenaBytes),
 		fmt.Sprintf("    var em: Map[%s, %s] = alloc_map(mut exact_ar, %d)", exK, exV, m0.model.cap),
-		"    " + g.emitPrintCall(optV0, fmt.Sprintf("put(mut em, %s, %s)", m0.keys[0], g.emitValue(m0.valTyp, true)), true),
+		"    "+g.emitPrintCall(optV0, fmt.Sprintf("put(mut em, %s, %s)", exactKeyExpr, g.emitValue(m0.valTyp, true)), true),
 		"    print(em.keys.len)",
 		"}",
-	})
+	)
+	blocks = append(blocks, exactBlk)
 	if g.samePairMain >= 0 {
 		kind := mkGenStruct
 		if g.samePairIsUnion {
@@ -1625,6 +1753,8 @@ func (g *modGen) emitMain() string {
 		kp := fmt.Sprintf("print(%s.keys[oob_i])", m0.name)
 		if m0.ki.distinct {
 			kp = fmt.Sprintf("print(%s(%s.keys[oob_i]))", m0.ki.base.name, m0.name)
+		} else if m0.ki.typ.kind == mkHandle {
+			kp = fmt.Sprintf("print(handle_idx(m0_keys, %s.keys[oob_i]))", m0.name)
 		}
 		stopStmts = []string{fmt.Sprintf("let oob_i = %s.keys.len", m0.name), kp}
 	case 4:
@@ -1693,6 +1823,10 @@ func TestRandomModulesGeneratorProperties(t *testing.T) {
 		{"same_name_lists", 30, func(p modProgram) bool { return p.stats.sameNameLists }},
 		{"map_int_key", 50, reMatch(`Map\[(i8|i16|i32|i64|u8|u16|u32|u64), `)},
 		{"map_distinct_key", 30, reMatch(`Map\[([a-z_]+\.ModKey|MainKey), `)},
+		// Rules 25.1, 25.4: bool keys, handle keys, and capacity-0 maps.
+		{"map_bool_key", 25, reMatch(`Map\[bool, `)},
+		{"map_handle_key", 25, reMatch(`Map\[Handle\[i32\], `)},
+		{"map_cap_zero", 20, reMatch(`alloc_map\(mut [a-z0-9_]+, 0\)`)},
 		{"map_row_write", 80, func(p modProgram) bool { return p.stats.mapRowWrite }},
 		{"map_remove_moves_row", 60, func(p modProgram) bool { return p.stats.mapMovesRow }},
 		{"map_full_and_room_again", 30, func(p modProgram) bool { return p.stats.mapFullToRoom }},
