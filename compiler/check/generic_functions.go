@@ -141,6 +141,9 @@ func (c *checker) genericCall(n *ast.Call, fn *ast.Function, g *genericDecl, tar
 		if fn.Params[i].Mode.Kind == "" {
 			return c.checkCopy(n.Args[i].Value, e, want)
 		}
+		if want == nil {
+			return c.borrowColumnElement(n.Args[i].Value, e, values[i].param)
+		}
 		return e
 	})
 	if c.bodyLimited {
@@ -201,7 +204,7 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 	rows := param.kind == sliceKind && !param.columns
 	var e expression
 	if mutable {
-		e = c.mutArgumentPlace(node, nil, rows)
+		e = c.mutArgumentPlace(node, nil, rows, param)
 		recordMutArgument(e)
 		if !c.mutableArgument(node, e) {
 			return invalid()
@@ -209,10 +212,9 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 	} else if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && param.kind == sliceKind && param.columns {
 		return c.expr(literal, param)
 	} else {
-		e = c.recordBodyExpr(ungroup(node), c.accessBase(node, nil, rows))
+		e = c.recordBodyExpr(ungroup(node), c.accessBase(node, nil, rows, param))
 	}
 	c.recordBorrow(arg)
-	e = c.borrowColumnElement(node, e, param)
 	if !e.known() {
 		return e
 	}

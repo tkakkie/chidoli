@@ -182,6 +182,9 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 				if result.layoutMismatch && !literal {
 					help = sequenceLayoutHelp
 				}
+				if arg.param.kind == sliceKind && e.typ == primitives["i64"] {
+					help = c.columnLengthHelp(arg.node)
+				}
 				c.error(anchor(arg.node), result.code, "type mismatch", help)
 				e = invalid()
 			case "E4020":
