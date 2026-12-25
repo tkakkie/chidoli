@@ -1,4 +1,4 @@
-// rule: 11.3, 11.4, 21.10
+// rule: 21.10, 11.3, 11.4
 // expect: run
 // stdout:
 // 1
@@ -8,8 +8,7 @@ struct Dot {
     vx: f32
 }
 
-fn seen(xs: ref []f32) {
-}
+fn seen(xs: ref []f32) {}
 
 fn down(ps: ref soa []Dot, n: i64) {
     if n > 0 {

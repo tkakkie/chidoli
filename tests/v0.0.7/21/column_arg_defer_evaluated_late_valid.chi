@@ -1,8 +1,8 @@
-// rule: 7.12, 21.10
+// rule: 21.10, 7.12
 // expect: run
 // stdout:
-// 7
-// 3
+// 0
+// 5
 // end
 struct Dot {
     x: f32
@@ -15,14 +15,17 @@ fn add(xs: mut []f32, by: ref []f32) {
     }
 }
 
-fn late(ps: mut soa []Dot) {
-    defer add(mut ps.x, ps.vx)
-    ps[0].vx = 5.0
+fn late(rows: mut [2]soa [1]Dot) {
+    var k: i64 = 0
+    defer add(mut rows[k].x, rows[k].vx)
+    rows[1][0].vx = 5.0
+    k = 1
 }
 
 fn main() {
-    var ps: soa [2]Dot = filled(Dot{x: 2.0, vx: 1.0})
-    late(mut ps)
-    print(ps[0].x)
-    print(ps[1].x)
+    var rows: [2]soa [1]Dot = zeroed()
+    rows[0][0].vx = 3.0
+    late(mut rows)
+    print(rows[0][0].x)
+    print(rows[1][0].x)
 }
