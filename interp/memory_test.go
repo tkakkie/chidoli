@@ -413,6 +413,11 @@ func TestAppendWeak(t *testing.T) {
 		if cap(s) != wantCap {
 			t.Fatalf("after appendWeak: cap=%d, want %d", cap(s), wantCap)
 		}
+		for i, want := range keep {
+			if got := s[i].Value(); got != want {
+				t.Fatalf("entry %d after growth = %v, want %v", i, got, want)
+			}
+		}
 		runtime.KeepAlive(keep)
 	})
 
@@ -804,7 +809,7 @@ func TestPoolStructBorrowVisitsFieldsOnce(t *testing.T) {
 	for i := range numScalars {
 		fmt.Fprintf(&b, "            x%d: %d,\n", i, i)
 	}
-	b.WriteString("        }\n        let r1 = read_world(w)\n        edit_world(mut w)\n        let r2 = read_twice(w, w)\n        print(r1 + r2)\n    }\n}\n")
+	b.WriteString("        }\n        let r1 = read_world(w)\n        edit_world(mut w)\n        let r2 = read_twice(w, w)\n        edit_world(mut w)\n        print(r1 + r2)\n    }\n}\n")
 
 	cp := mustCheck(t, b.String())
 	var out strings.Builder
@@ -821,9 +826,11 @@ func TestPoolStructBorrowVisitsFieldsOnce(t *testing.T) {
 	if out.String() != "2\n" {
 		t.Fatalf("output = %q, want %q", out.String(), "2\n")
 	}
-	// 3 calls: read_world (32), edit_world (32), read_twice (32 on first ref, 0 on second) = 96.
-	// A separate arena pass in checkPoolStruct would add another 96 visits.
-	const wantVisits = 96
+	// 4 calls: read_world (32), edit_world (32), read_twice (32 on first ref, 0
+	// on second), edit_world (32) = 128. The last one conflicts if read_twice
+	// leaves a borrow behind. A separate arena pass in checkPoolStruct would
+	// add 32 for each of the five arguments.
+	const wantVisits = 128
 	if st.poolFieldVisits != wantVisits {
 		t.Fatalf("poolFieldVisits = %d, want %d", st.poolFieldVisits, wantVisits)
 	}
@@ -836,6 +843,8 @@ func TestPoolStructBorrowVisitsFieldsOnce(t *testing.T) {
 }
 
 fn f_mut_ref(a: mut W, b: ref W) {}
+fn f_ref_mut(a: ref W, b: mut W) {}
+fn f_mut_mut(a: mut W, b: mut W) {}
 fn f_mut_pool(a: mut W, b: ref Pool[i64]) {}
 fn f_ref_mutpool(a: ref W, b: mut Pool[i64]) {}
 fn f_pool_mut(a: ref Pool[i64], b: mut W) {}
@@ -854,37 +863,47 @@ fn f_two_pools(a: mut Pool[i64], b: mut Pool[i64]) {}
 		name string
 		call string
 		want bool // true = must stop with conflicting borrows
+		none bool // both pools of w have capacity 0: no rows can overlap
 	}{
-		{"mut_and_ref_whole", "f_mut_ref(mut w, w)", true},
-		{"mut_whole_and_pool0", "f_mut_pool(mut w, w.p0)", true},
-		{"ref_whole_and_mut_pool0", "f_ref_mutpool(w, mut w.p0)", true},
-		{"pool0_then_mut_whole", "f_pool_mut(w.p0, mut w)", true},
-		{"pool1_then_mut_whole", "f_pool_mut(w.p1, mut w)", true},
-		{"mut_pool0_then_ref_whole", "f_mutpool_ref(mut w.p0, w)", true},
-		{"mut_pool1_then_ref_whole", "f_mutpool_ref(mut w.p1, w)", true},
-		{"mut_pool0_then_mut_whole", "f_mutpool_mut(mut w.p0, mut w)", true},
-		{"mut_pool1_then_mut_whole", "f_mutpool_mut(mut w.p1, mut w)", true},
-		{"mut_whole_and_row0", "f_mut_row(mut w, w.p0.rows[0])", true},
-		{"mut_row0_then_ref_whole", "f_mutrow_ref(mut w.p0.rows[0], w)", true},
-		{"mut_row1_then_ref_whole", "f_mutrow_ref(mut w.p1.rows[0], w)", true},
-		{"ref_row0_then_mut_whole", "f_refrow_mut(w.p0.rows[0], mut w)", true},
-		{"ref_row1_then_mut_whole", "f_refrow_mut(w.p1.rows[0], mut w)", true},
-		{"mut_whole_and_scalar_field", "f_mut_field(mut w, w.x)", true},
-		{"mut_field_then_ref_whole", "f_mutfield_ref(mut w.x, w)", true},
-		{"ref_field_then_mut_whole", "f_reffield_mut(w.x, mut w)", true},
-		{"disjoint_pools_ok", "f_two_pools(mut w.p0, mut w.p1)", false},
-		{"other_mut_scalar_and_mut_whole_ok", "f_mutk_mutw(mut k, mut w)", false},
-		{"distinct_pool_structs_ok", "f_mut_ref(mut w, w2)", false},
+		{"mut_and_ref_whole", "f_mut_ref(mut w, w)", true, false},
+		{"ref_and_mut_whole", "f_ref_mut(w, mut w)", true, false},
+		{"mut_and_mut_whole", "f_mut_mut(mut w, mut w)", true, false},
+		{"mut_whole_and_pool0", "f_mut_pool(mut w, w.p0)", true, false},
+		{"ref_whole_and_mut_pool0", "f_ref_mutpool(w, mut w.p0)", true, false},
+		{"pool0_then_mut_whole", "f_pool_mut(w.p0, mut w)", true, false},
+		{"pool1_then_mut_whole", "f_pool_mut(w.p1, mut w)", true, false},
+		{"mut_pool0_then_ref_whole", "f_mutpool_ref(mut w.p0, w)", true, false},
+		{"mut_pool1_then_ref_whole", "f_mutpool_ref(mut w.p1, w)", true, false},
+		{"mut_pool0_then_mut_whole", "f_mutpool_mut(mut w.p0, mut w)", true, false},
+		{"mut_pool1_then_mut_whole", "f_mutpool_mut(mut w.p1, mut w)", true, false},
+		{"mut_whole_and_row0", "f_mut_row(mut w, w.p0.rows[0])", true, false},
+		{"mut_row0_then_ref_whole", "f_mutrow_ref(mut w.p0.rows[0], w)", true, false},
+		{"mut_row1_then_ref_whole", "f_mutrow_ref(mut w.p1.rows[0], w)", true, false},
+		{"ref_row0_then_mut_whole", "f_refrow_mut(w.p0.rows[0], mut w)", true, false},
+		{"ref_row1_then_mut_whole", "f_refrow_mut(w.p1.rows[0], mut w)", true, false},
+		{"mut_whole_and_scalar_field", "f_mut_field(mut w, w.x)", true, false},
+		{"mut_field_then_ref_whole", "f_mutfield_ref(mut w.x, w)", true, false},
+		{"ref_field_then_mut_whole", "f_reffield_mut(w.x, mut w)", true, false},
+		{"empty_mut_pool0_then_ref_whole", "f_mutpool_ref(mut w.p0, w)", true, true},
+		{"empty_mut_pool1_then_ref_whole", "f_mutpool_ref(mut w.p1, w)", true, true},
+		{"empty_mut_pool1_then_mut_whole", "f_mutpool_mut(mut w.p1, mut w)", true, true},
+		{"disjoint_pools_ok", "f_two_pools(mut w.p0, mut w.p1)", false, false},
+		{"other_mut_scalar_and_mut_whole_ok", "f_mutk_mutw(mut k, mut w)", false, false},
+		{"distinct_pool_structs_ok", "f_mut_ref(mut w, w2)", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			capacity, inserts := "4", `let h0 = insert(mut w.p0, 99)
+        let h1 = insert(mut w.p1, 100)
+        `
+			if tc.none {
+				capacity, inserts = "0", ""
+			}
 			prog := conflictHead + `fn main() {
     arena a(8192) {
         var k: i64 = 10
-        var w = W{p0: alloc_pool(mut a, 4), p1: alloc_pool(mut a, 4), x: 1}
+        var w = W{p0: alloc_pool(mut a, ` + capacity + `), p1: alloc_pool(mut a, ` + capacity + `), x: 1}
         var w2 = W{p0: alloc_pool(mut a, 4), p1: alloc_pool(mut a, 4), x: 2}
-        let h0 = insert(mut w.p0, 99)
-        let h1 = insert(mut w.p1, 100)
-        ` + tc.call + `
+        ` + inserts + tc.call + `
     }
 }
 `
@@ -930,7 +949,7 @@ fn f_two_pools(a: mut Pool[i64], b: mut Pool[i64]) {}
 				ar1.closed = true
 			}
 			expectInternal(t, "pool_struct_closed_arena", "access through closed arena", func() {
-				ev.pushPoolStructBorrow(poolStructBorrowRec(ps, false), "f", true)
+				ev.pushPoolStructBorrow(poolStructBorrowRec(ps, false), "f")
 			})
 		})
 	}
@@ -970,7 +989,7 @@ func TestFrameBytesLimit(t *testing.T) {
 		if cp.Main.FrameBytes != maxFrameBytes {
 			t.Fatalf("Main.FrameBytes = %d, want %d", cp.Main.FrameBytes, maxFrameBytes)
 		}
-		var inCount, overCount int
+		var inCount, overCount, armCount int
 		for _, st := range cp.Main.Body.Stmts {
 			switch s := st.(type) {
 			case *LetDecl:
@@ -987,14 +1006,18 @@ func TestFrameBytesLimit(t *testing.T) {
 				}
 			case *MatchStmt:
 				for _, arm := range s.Arms {
-					if arm.Binding == "s" && arm.IsBytes {
+					if arm.Binding != "s" {
+						continue
+					}
+					if arm.IsBytes {
 						t.Fatalf("match binding s.IsBytes = true, want false after limit")
 					}
+					armCount++
 				}
 			}
 		}
-		if inCount != 16 || overCount != 2 {
-			t.Fatalf("checked inCount=%d overCount=%d, want 16 and 2", inCount, overCount)
+		if inCount != 16 || overCount != 2 || armCount != 1 {
+			t.Fatalf("checked inCount=%d overCount=%d armCount=%d, want 16, 2 and 1", inCount, overCount, armCount)
 		}
 		// sum = 1 + 16 + 100 + 100 + 20 + 30 = 267
 		if out := runCheckedOutput(t, cp); out != "267\n" {
@@ -1255,4 +1278,62 @@ fn main() {
 			t.Fatalf("output = %q, want %q", out, "110\n")
 		}
 	})
+}
+
+// TestFrameBytesMovedState checks 26.5 for resources stored as bytes that lie
+// side by side in frame.bytes: a move marks its own local and no neighbor, and
+// a local declared again in a loop is not moved in the next turn.
+func TestFrameBytesMovedState(t *testing.T) {
+	const head = `resource File
+
+extern "close_f" fn close_f(f: move File)
+
+fn drop_res(r: move Result[File, i64]) {
+    match move r {
+        Ok(f) {
+            close_f(move f)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    let r0: Result[File, i64] = Err(1)
+    let r1: Result[File, i64] = Err(2)
+    let r2: Result[File, i64] = Err(3)
+    drop_res(move r1)
+`
+	for _, tc := range []struct {
+		name, body, out string
+		moved           bool
+	}{
+		{"neighbors_stay", "    drop_res(move r0)\n    drop_res(move r2)\n", "2\n1\n3\n", false},
+		{"middle_again", "    drop_res(move r1)\n", "2\n", true},
+		{"first_twice", "    drop_res(move r0)\n    drop_res(move r0)\n", "2\n1\n", true},
+		{"loop_declares_again", `    for i in 0..3 {
+        let a: Result[File, i64] = Err(10 + i)
+        let b: Result[File, i64] = Err(20 + i)
+        drop_res(move a)
+        drop_res(move b)
+    }
+    drop_res(move r2)
+    drop_res(move r0)
+`, "2\n10\n20\n11\n21\n12\n22\n3\n1\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, stop := runResSrc(t, head+tc.body+"}\n")
+			if out != tc.out {
+				t.Errorf("output = %q, want %q", out, tc.out)
+			}
+			if tc.moved {
+				if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
+					t.Fatalf("stop = %+v, want the internal error of a moved resource", stop)
+				}
+			} else if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+		})
+	}
 }

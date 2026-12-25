@@ -739,7 +739,7 @@ func (ev *evaluator) exec() {
 				}
 				checkRefType(ins.typ, p.ref)
 				rec := poolStructBorrowRec(ps, ins.flag)
-				ev.pushPoolStructBorrow(rec, ins.name, true)
+				ev.pushPoolStructBorrow(rec, ins.name)
 				ev.pushArg(localSlot{ref: ps})
 			} else {
 				slot, rec := ev.makeBorrow(p, ins.typ, ins.flag)

@@ -408,7 +408,7 @@ type evaluator struct {
 	refBorrows      borrowIndex
 	borrowChecks    uint64
 	indexSteps      uint64 // tree nodes visited adding and removing borrows
-	poolFieldVisits uint64 // pool struct fields visited during borrow setup
+	poolFieldVisits uint64 // pool struct fields visited checking and lending
 	writeLine       func([]byte) error
 	allocArenaMem   func(int64) ([]byte, error)
 	freeArenaMem    func([]byte)
@@ -1282,7 +1282,7 @@ func (ev *evaluator) checkMutRead(rec borrowRec) {
 
 func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	if rec.poolStruct != nil {
-		ev.pushPoolStructBorrow(rec, callName, false)
+		ev.pushPoolStructBorrow(rec, callName)
 		return
 	}
 	ev.checkBorrowConflict(rec, callName)
@@ -1294,9 +1294,9 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	}
 }
 
-// pushPoolStructBorrow checks arenas (when checkArenas is true), checks borrow
+// pushPoolStructBorrow checks arenas, checks borrow
 // conflicts, and registers rec in a single pass over rec.poolStruct's pools.
-func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string, checkArenas bool) {
+func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	ps := rec.poolStruct
 	dst := &ev.refBorrows
 	if rec.isMut {
@@ -1335,9 +1335,7 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string, checkA
 		if p == nil {
 			continue
 		}
-		if checkArenas && (p.mem == nil || (p.mem.arena != nil && p.mem.arena.closed)) {
-			checkArena(p.mem)
-		}
+		checkArena(p.mem)
 		start, end := p.rowsSpan()
 		if hasMut {
 			if ev.mutBorrows.objs[p] > 0 {
