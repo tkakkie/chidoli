@@ -8,7 +8,7 @@ import (
 )
 
 func TestArgumentHelp(t *testing.T) {
-	const stringHelp = "A string is always valid UTF-8. These take a slice, list or array of `u8`."
+	const stringHelp = "A string is always valid UTF-8. These take what fits `ref []u8`."
 	for _, tt := range []struct{ body, code, help string }{
 		{"arena frame(64) {\n    let x: []i32 = alloc_zeroed(@frame, 0)\n}", "E4021", "The function changes this argument. Write `mut x`."},
 		{"var x = 1\nprint(@mut x)", "E4021", "The function does not change this argument. Write it without `mut`."},
