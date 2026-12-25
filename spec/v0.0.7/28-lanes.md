@@ -152,7 +152,7 @@ Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4
   expected type, an operand whose own type is a mask type passes too. So `select(m & n, a, b)` and `select(~m, a, b)` are accepted, and
   `select(zeroed(), 1, 2)` still has a `bool`. If the first argument is then a `bool`, the call is that of 10.1, which takes lanes and masks as
   any other value type. If it is a mask, the call is that of the table.
-- `a` and `b` are a pair with the expected type of the whole (6.2), 10.2 holds for them, and the type of the call is that of the pair. This is so in both forms, and also if the first argument has an error or an unknown type. With a mask, if they are a pair without an error and
+- `a` and `b` are a pair with the expected type of the whole (6.2), and 10.2 holds for them, in both forms and also if the first argument has an error or an unknown type. The type of the call is that of the pair, also if that of the first argument is unknown; only an error in an argument makes it unknown, as 13.3 says. With a mask, if they are a pair without an error and
   their type is no lanes or mask type with as many lanes as `m`, that is E4001 at the operand typed first.
 - Both `a` and `b` are always evaluated (10.3), so a `select` does not guard a load that is out of bounds.
 - As for the other built-ins, a wrong number of arguments is E4007, an unused result E4017 (7.4), and a call in a constant expression
@@ -210,7 +210,7 @@ With the flags of 14.9, C does what 22.1 asks for these types too. The accepted 
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| The two operands of an operator or `op=` have different types, one of them `f32x4` or `f32x8` and the other a number type (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`. |
+| `+`, `-`, `*`, `/`, their `op=` or a comparison has `f32x4` or `f32x8` on one side and an `f32` or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`. |
 | `f32x8(...)` or `f32x4(...)` | E3005 | Write `let v: f32x8 = filled(x)`, or load the lanes with `load8(xs, i)`. |
 | `boolx8(...)` or `boolx4(...)` | E3005 | Write `let m: boolx8 = filled(x)`, or compare lanes. |
 | `filled` or `zeroed` beside lanes in a comparison | E4009 | A comparison does not give its operands a type. Bind the value first: `let limit: f32x8 = filled(x)`. |
