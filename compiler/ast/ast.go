@@ -122,6 +122,7 @@ func (p *Program) QualifiedName(name lexer.Token, separator string) string {
 
 type Function struct {
 	At
+	NoAlloc   bool
 	BodyCalls uint32 // Number of call nodes parsed in the body.
 	Generic
 	Name   lexer.Token
@@ -172,10 +173,11 @@ type Distinct struct {
 
 type Extern struct {
 	At
-	Symbol lexer.Token
-	Name   lexer.Token
-	Params []Member
-	Result Type
+	NoAlloc bool
+	Symbol  lexer.Token
+	Name    lexer.Token
+	Params  []Member
+	Result  Type
 }
 
 func (e *Extern) Head() *Function {

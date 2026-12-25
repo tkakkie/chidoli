@@ -161,8 +161,7 @@ func (r *renderer) gap(next lexer.Token, indent int, top, separate bool) {
 		commentIndent++
 	}
 	for len(r.comments) != 0 && (eof || r.comments[0].Line < next.Line) {
-		afterOpen := line == r.prev.Line && opening(r.prev.Kind)
-		if !afterOpen && !blankKept && line != 0 && r.comments[0].Line > line+1 {
+		if !r.suppressBlankAfter(line) && !blankKept && line != 0 && r.comments[0].Line > line+1 {
 			r.out = append(r.out, '\n')
 			blankKept = top && r.prev.Line != 0
 		}
@@ -174,10 +173,13 @@ func (r *renderer) gap(next lexer.Token, indent int, top, separate bool) {
 			return
 		}
 	}
-	afterOpen := line == r.prev.Line && opening(r.prev.Kind)
-	if !eof && !afterOpen && !blankKept && !closing(next.Kind) && line != 0 && next.Line > line+1 {
+	if !eof && !r.suppressBlankAfter(line) && !blankKept && !closing(next.Kind) && line != 0 && next.Line > line+1 {
 		r.out = append(r.out, '\n')
 	}
+}
+
+func (r *renderer) suppressBlankAfter(line int32) bool {
+	return line == r.prev.Line && (opening(r.prev.Kind) || r.prev.Kind == "@noalloc")
 }
 
 func (r *renderer) indent(level int) {
