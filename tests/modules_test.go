@@ -50,6 +50,9 @@ var unusableModuleNames = map[string]bool{
 	"remove": true, "handle_at": true,
 	"Map": true, "alloc_map": true, "put": true,
 	"dot": true, "cross": true, "sqrt": true,
+	"f32x4": true, "f32x8": true, "boolx4": true, "boolx8": true,
+	"load4": true, "load8": true, "store4": true, "store8": true,
+	"any_of": true, "all_of": true, "count_of": true,
 	// 23.7 The main module cannot be imported.
 	"main": true,
 }
@@ -1648,6 +1651,7 @@ func TestParseImports(t *testing.T) {
 		{"import a\nimport score / b\n", "a"},
 		{"import \"score\"\n", ""},
 		{"fn main() {}\nimport score\n", ""},
+		{"import load4\nimport boolx8\nimport any_of\nimport score\n", "score"},
 	} {
 		if got := strings.Join(parseImports([]byte(tc.src)), " "); got != tc.want {
 			t.Errorf("parseImports(%q) = %q, want %q", tc.src, got, tc.want)

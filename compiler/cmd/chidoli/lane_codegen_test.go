@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -338,6 +339,7 @@ fn main() {
 // unoptimized frame of each operator has to stay within its limit.
 func TestLaneStackFrames(t *testing.T) {
 	const count = 100
+	loopCounter := regexp.MustCompile(`for \(u?int(8|16|32|64)_t chdu_i = `)
 	for _, width := range []int{4, 8} {
 		run := func(name, source string, loops int) {
 			t.Run(name, func(t *testing.T) {
@@ -366,13 +368,13 @@ func TestLaneStackFrames(t *testing.T) {
 					t.Fatal(err)
 				}
 				u := usage["chdu_work"]
-				t.Logf("frame including call allowance = %d, limit = %d", u.total, 4*frames.Costs["chdu_work"])
+				if got := len(loopCounter.FindAllIndex(code.Bytes(), -1)); got != loops {
+					t.Errorf("got %d loop copies, want %d", got, loops)
+				}
 				if !u.exact || u.err != nil {
 					t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
 				}
-				if got := strings.Count(code.String(), "for (int64_t chdu_i = "); got != loops {
-					t.Fatalf("got %d loop copies, want %d", got, loops)
-				}
+				t.Logf("frame including call allowance = %d, limit = %d", u.total, 4*frames.Costs["chdu_work"])
 			})
 		}
 		for _, stmt := range []string{"a += b", "a = -a", "a = a / b", "m = a < b", "m &= n", "m = ~m", "m = m | n",
@@ -404,6 +406,60 @@ fn main() {}
 					loops = 2
 				}
 				run(fmt.Sprintf("column %s %d", typ, repeats), source, loops)
+			}
+		}
+		for _, tc := range []struct {
+			name, index, operands, target string
+			statements                    []string
+			max                           int
+		}{
+			{"mixed-global", "u8", "global", "ps[i].", []string{"l += g", "l *= g", "l -= g", "m &= h"}, 8},
+			{"mixed-global", "u32", "global", "ps[i].", []string{"l += g", "m |= h"}, 8},
+			{"mixed-global", "i64", "global", "ps[i].", []string{"l += g", "l *= g", "l -= g", "m &= h"}, 16},
+			{"lanes-global", "i16", "global", "ps[i].", []string{"l += g"}, 8},
+			{"lanes-parameter", "u8", "parameter", "ps[i].", []string{"l /= g"}, 8},
+			{"masks-local", "u32", "local", "ps[i].", []string{"m &= h"}, 8},
+			{"lanes-parameter", "i64", "parameter", "ps[i].", []string{"l += g"}, 16},
+			{"masks-local", "u64", "local", "ps[i].", []string{"m |= h"}, 16},
+			{"mixed-mut-parameters", "u8", "global", "", []string{"l += g", "m &= h"}, 8},
+		} {
+			counts := []int{tc.max, tc.max + 1}
+			if width == 8 && tc.index == "u8" && tc.name == "mixed-global" {
+				counts = append(counts, 16)
+			}
+			for _, repeats := range counts {
+				var source strings.Builder
+				fmt.Fprintf(&source, "struct D {\n    l: f32x%[1]d\n    m: boolx%[1]d\n}\n\n", width)
+				bindings := fmt.Sprintf("let g: f32x%[1]d = filled(1.0)\nlet h: boolx%[1]d = filled(true)\n", width)
+				if tc.operands == "global" {
+					source.WriteString(bindings + "\n")
+				}
+				fmt.Fprintf(&source, "fn work(ps: mut soa []D, n: %s", tc.index)
+				if tc.target == "" {
+					fmt.Fprintf(&source, ", l: mut f32x%[1]d, m: mut boolx%[1]d", width)
+				}
+				if tc.operands == "parameter" {
+					fmt.Fprintf(&source, ", g: f32x%[1]d, h: boolx%[1]d", width)
+				}
+				source.WriteString(") {\n")
+				if tc.operands == "local" {
+					for _, binding := range strings.Split(strings.TrimSpace(bindings), "\n") {
+						fmt.Fprintf(&source, "    %s\n", binding)
+					}
+				}
+				source.WriteString("    for i in 0..n {\n")
+				if tc.target == "" {
+					source.WriteString("        ps[i].l = g\n")
+				}
+				for i := range repeats {
+					fmt.Fprintf(&source, "        %s%s\n", tc.target, tc.statements[i%len(tc.statements)])
+				}
+				source.WriteString("    }\n}\n\nfn main() {}\n")
+				loops := 1
+				if repeats == tc.max {
+					loops = 2
+				}
+				run(fmt.Sprintf("lane boundary %d %s %s %d", width, tc.index, tc.name, repeats), source.String(), loops)
 			}
 		}
 	}
