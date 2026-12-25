@@ -203,7 +203,18 @@ func trial(root string, o options) (r *report, saved int) {
 func TestRun(t *testing.T) {
 	// Inherited flags must not hide a failure.
 	t.Setenv("GOFLAGS", "-run=TestOther")
-	r, saved := trial(module(t, nil), options{seed: 1})
+	root := module(t, nil)
+	// Neither must a workspace around the checkout change what is tried.
+	for name, text := range map[string]string{"../go.work": "go 1.27\n\nuse (\n\t\"./a checkout\"\n\t./other\n)\n", "../other/go.mod": "module other\n\ngo 1.27\n"} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, saved := trial(root, options{seed: 1})
 	if r.Error != "" {
 		t.Fatal(r.Error)
 	}
@@ -318,11 +329,13 @@ func TestNothingTried(t *testing.T) {
 
 // The output of a test is read while it runs, and only its end is kept.
 func TestEvents(t *testing.T) {
-	const crash = "no event\n" +
+	crash := "no event\n" +
 		`{"Action":"output","Package":"p","Output":"pan"}` + "\n" +
 		`{"Action":"output","Package":"q","Output":"a line that never ends "}` + "\n" +
 		`{"Action":"output","Package":"p","Output":"ic: over\n"}` + "\n" +
 		`{"Action":"output","Package":"q","Output":"panic: in its middle\n"}` + "\n" +
+		`{"Action":"output","Package":"q","Output":"SIG` + strings.Repeat("A", 80) + `"}` + "\n" +
+		`{"Action":"output","Package":"q","Output":": ordinary\n"}` + "\n" +
 		`{"Action":"fail","Package":"q"}` + "\n" +
 		`{"Action":"fail","Package":"p"}` + "\n"
 	again := strings.Repeat(`{"Action":"output","Package":"p","Test":"TestA","Output":"again and again\n"}`+"\n", 100_000)
@@ -333,7 +346,7 @@ func TestEvents(t *testing.T) {
 				t.Fatal(written, err)
 			}
 		}
-		if e.first != "p" || !strings.HasSuffix(string(e.output), "in its middle\n") || len(e.output) > 17*most || cap(e.output) > 40*most {
+		if e.first != "p" || !strings.HasSuffix(string(e.output), ": ordinary\n") || len(e.output) > 17*most || cap(e.output) > 40*most {
 			t.Errorf("parts of %d: first %q, %d bytes of %d kept", size, e.first, len(e.output), cap(e.output))
 		}
 	}
@@ -353,6 +366,7 @@ func TestBuildFailures(t *testing.T) {
 		located + tool: false,
 		tool + located: false,
 		"":             false,
+		"# example/compiler\ncompiler/c.go:2:8: could not import fmt (open /missing/archive.a: no such file or directory)\n": false,
 	} {
 		if got := onlyInSource(text); got != want {
 			t.Errorf("%q: %t", text, got)

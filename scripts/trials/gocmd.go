@@ -78,9 +78,20 @@ func (g *goCommand) build() (outcome, string, error) {
 // test: a panic, also that of the time limit, or an error of the Go runtime.
 var crashed = regexp.MustCompile(`(?m)^(panic: |fatal error: |SIG[A-Z]+: )`)
 
-// inSource matches an error of the compiler at a place in a file. A message
-// about a compiler or linker that failed itself names no line.
-var inSource = regexp.MustCompile(`(?m)^[^:\n]+:\d+(:\d+)?: `)
+// place matches the start of an error of the compiler at a place in a file. A
+// message about a compiler or linker that failed itself names no line.
+var place = regexp.MustCompile(`^[^:\n]+:\d+(:\d+)?: `)
+
+// inSource says whether a line of the output is an error in the source. A
+// package that could not be read is named at its import, but is no such error.
+func inSource(output string) bool {
+	for line := range strings.Lines(output) {
+		if at := place.FindString(line); at != "" && !strings.HasPrefix(line[len(at):], "could not import ") {
+			return true
+		}
+	}
+	return false
+}
 
 // onlyInSource says whether every package that go build names has an error in
 // its source. The part of each package begins with a line "# <package>".
@@ -89,7 +100,7 @@ func onlyInSource(output string) bool {
 	if strings.TrimSpace(parts[0]) == "" {
 		parts = parts[1:]
 	}
-	return len(parts) > 0 && !slices.ContainsFunc(parts, func(part string) bool { return !inSource.MatchString(part) })
+	return len(parts) > 0 && !slices.ContainsFunc(parts, func(part string) bool { return !inSource(part) })
 }
 
 // events reads the output of go test -json while the tests run. Of the text it
@@ -130,7 +141,7 @@ func (e *events) read(line []byte) {
 	case "build-fail":
 		e.broken = append(e.broken, event.ImportPath)
 	case "build-output":
-		if inSource.MatchString(event.Output) {
+		if inSource(event.Output) {
 			e.inSource[event.ImportPath] = true
 		}
 		e.output = keepEnd(e.output, event.Output)
@@ -141,7 +152,10 @@ func (e *events) read(line []byte) {
 			e.crashed[event.Package] = true
 		}
 		start := text[strings.LastIndexByte(text, '\n')+1:]
-		e.starts[event.Package] = start[:min(len(start), 40)]
+		if len(start) > 40 {
+			start = start[:40] + "\x00" // What follows does not belong to it.
+		}
+		e.starts[event.Package] = start
 		e.output = keepEnd(e.output, event.Output)
 	case "pass":
 		if event.Test != "" {
@@ -233,14 +247,14 @@ func (g *goCommand) run(stdout io.Writer, args ...string) (stderr []byte, err er
 	// With and without a fault the settings are the same: an inherited flag
 	// such as -run would hide failures.
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(v string) bool {
-		return strings.HasPrefix(v, "GOFLAGS=") || strings.HasPrefix(v, "GOENV=")
+		return strings.HasPrefix(v, "GOFLAGS=") || strings.HasPrefix(v, "GOENV=") || strings.HasPrefix(v, "GOWORK=")
 	})
 	flags := ""
 	if g.overlay != "" {
 		flags = "-overlay=" + g.overlay
 	}
 	mark := fmt.Sprintf("%s=%d", marker, os.Getpid())
-	cmd.Env = append(cmd.Env, "GOENV=off", "GOFLAGS="+flags, mark)
+	cmd.Env = append(cmd.Env, "GOENV=off", "GOWORK=off", "GOFLAGS="+flags, mark)
 	var errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = stdout, &errOut
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
