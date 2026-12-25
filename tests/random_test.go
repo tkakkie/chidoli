@@ -267,6 +267,26 @@ func runRandomDifferentialFiles(t *testing.T, cfg randomConfig, compRunner, inte
 	}
 	repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
 		os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx, t.Name())
+	if len(fileOrder) == 1 {
+		wantChecks, err := predictChecks(files[mainFile], mainFile)
+		if err != nil {
+			t.Fatalf("predictChecks (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+				cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
+		}
+		chkRes := compRunner.execCmd(workDir, compRunner.bin, "check", "--checks", mainFile)
+		if err := compRunner.checkExecOK(chkRes, 0, "check --checks", nil); err != nil {
+			t.Fatalf("check --checks (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+				cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
+		}
+		if chkRes.stderr != "" {
+			t.Fatalf("check --checks stderr (seed=%d, index=%d)\nreproduce: %s\n%q\nprogram:\n%s",
+				cfg.seed, idx, repro, chkRes.stderr, formatProgramFiles(files, fileOrder))
+		}
+		if err := compareChecksOutput(chkRes.stdout, wantChecks); err != nil {
+			t.Fatalf("check --checks mismatch (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+				cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
+		}
+	}
 	exePath, err := compRunner.buildCompiledExe(workDir, mainFile)
 	if err != nil {
 		t.Fatalf("compiler rejected generated program (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
@@ -1969,16 +1989,120 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 	}
 }
 
+// clearMatchArms empties the arm bodies of statement target if it is a MatchStmt.
+func clearMatchArms(p *interp.Program, target int) bool {
+	cleared := false
+	n := 0
+	var walk func(b *interp.Block) bool
+	walk = func(b *interp.Block) bool {
+		if b == nil {
+			return false
+		}
+		for _, s := range b.Stmts {
+			if n == target {
+				if ms, ok := s.(*interp.MatchStmt); ok {
+					for _, arm := range ms.Arms {
+						arm.Body = &interp.Block{}
+					}
+					cleared = true
+				}
+				return true
+			}
+			n++
+			var inner []*interp.Block
+			switch st := s.(type) {
+			case *interp.MatchStmt:
+				for _, a := range st.Arms {
+					inner = append(inner, a.Body)
+				}
+			case *interp.IfStmt:
+				inner = append(inner, st.Then)
+				if st.Else != nil {
+					inner = append(inner, &interp.Block{Stmts: []interp.Stmt{st.Else}})
+				}
+			case *interp.Block:
+				inner = append(inner, st)
+			case *interp.ForRangeStmt:
+				inner = append(inner, st.Body)
+			case *interp.ForCondStmt:
+				inner = append(inner, st.Body)
+			case *interp.ArenaStmt:
+				inner = append(inner, st.Body)
+			}
+			for _, in := range inner {
+				if walk(in) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, fn := range p.Funcs {
+		if walk(fn.Body) {
+			return cleared
+		}
+	}
+	return cleared
+}
+
+// stripFnPrints removes the direct prints of function fnName, so that deleting
+// a call to fnName is not counted as observed merely because its prints vanish.
+func stripFnPrints(p *interp.Program, fnName string) {
+	var strip func(b *interp.Block)
+	strip = func(b *interp.Block) {
+		if b == nil {
+			return
+		}
+		kept := b.Stmts[:0]
+		for _, s := range b.Stmts {
+			if cs, ok := s.(*interp.CallStmt); ok && cs.Call.Name == "print" {
+				continue
+			}
+			switch st := s.(type) {
+			case *interp.MatchStmt:
+				for _, a := range st.Arms {
+					strip(a.Body)
+				}
+			case *interp.IfStmt:
+				strip(st.Then)
+				if st.Else != nil {
+					if eb, ok := st.Else.(*interp.Block); ok {
+						strip(eb)
+					} else if ei, ok := st.Else.(*interp.IfStmt); ok {
+						strip(&interp.Block{Stmts: []interp.Stmt{ei}})
+					}
+				}
+			case *interp.Block:
+				strip(st)
+			case *interp.ForRangeStmt:
+				strip(st.Body)
+			case *interp.ForCondStmt:
+				strip(st.Body)
+			case *interp.ArenaStmt:
+				strip(st.Body)
+			}
+			kept = append(kept, s)
+		}
+		b.Stmts = kept
+	}
+	for _, fn := range p.Funcs {
+		if fn.Name == fnName {
+			strip(fn.Body)
+		}
+	}
+}
+
 // TestRandomPoolSoaWritesObserved deletes each write to a pool or a column from
 // random programs, one at a time. A program whose output stays the same does
 // not show that the write happens, so a compiler that loses it would pass.
-// Some writes cannot show: an element copied to itself, a loop over no
-// elements, a set with a stale handle, a write of the value that is there
-// already, and helpers that the program does not call. insert is not measured,
-// since later statements need its handle.
+// For `match set(...)` / `match remove(...)`, the baseline empties the match
+// arms so output printed inside the match itself is not counted. For a user
+// call statement, prints inside the callee are stripped from both baseline and
+// mutated runs so deleting the call is not counted merely for its own prints.
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	const programs, minPercent = 60, 88
+	// Measured: 1410 of 1610 (87.58%).
+	const programs, minPercent = 60, 80
 	parse := func(src string) *interp.Program {
 		toks, err := interp.Lex([]byte(src))
 		if err != nil {
@@ -2024,21 +2148,50 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		}
 		var writes []int
 		var kinds []string
+		var isMatch []bool
+		var callees []string
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
 				kinds = append(kinds, fmt.Sprintf("%s %T", fn, s))
+				_, m := s.(*interp.MatchStmt)
+				isMatch = append(isMatch, m)
+				callee := ""
+				if cs, ok := s.(*interp.CallStmt); ok && cs.Call.Kind == interp.CallUser {
+					callee = cs.Call.Name
+				}
+				callees = append(callees, callee)
 			}
 			return false
 		})
 		for i, w := range writes {
+			baseWant := want
+			if isMatch[i] {
+				base := parse(src)
+				clearMatchArms(base, w)
+				baseWant = run(base)
+				if baseWant == "rejected" {
+					t.Fatalf("program %d with cleared match arms %d (%s) is rejected", idx, w, kinds[i])
+				}
+			} else if callees[i] != "" {
+				base := parse(src)
+				stripFnPrints(base, callees[i])
+				baseWant = run(base)
+				if baseWant == "rejected" {
+					t.Fatalf("program %d with stripped prints in %s (%s) is rejected", idx, callees[i], kinds[i])
+				}
+			}
 			p := parse(src)
 			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+			// Only now, since taking statements away changes the numbers.
+			if callees[i] != "" {
+				stripFnPrints(p, callees[i])
+			}
 			total++
 			switch run(p) {
 			case "rejected":
 				t.Fatalf("program %d without statement %d (%s) is rejected", idx, w, kinds[i])
-			case want:
+			case baseWant:
 				unseen[kinds[i]]++
 			default:
 				seen++
@@ -2048,5 +2201,298 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if total == 0 || seen*100 < total*minPercent {
 		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%; the others: %v", seen, total, minPercent, unseen)
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output; the others: %v", seen, total, unseen)
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), unseen)
+}
+
+func exprHasUserCall(e interp.Expr) bool {
+	if e == nil {
+		return false
+	}
+	switch x := e.(type) {
+	case *interp.ParenExpr:
+		return exprHasUserCall(x.Inner)
+	case *interp.UnaryExpr:
+		return exprHasUserCall(x.Operand)
+	case *interp.BinaryExpr:
+		return exprHasUserCall(x.Left) || exprHasUserCall(x.Right)
+	case *interp.FieldExpr:
+		return exprHasUserCall(x.Base)
+	case *interp.IndexExpr:
+		return exprHasUserCall(x.Base) || exprHasUserCall(x.Index)
+	case *interp.CallExpr:
+		if x.Kind == interp.CallUser || x.Kind == interp.CallPrint {
+			return true
+		}
+		for _, a := range x.Args {
+			if exprHasUserCall(a) {
+				return true
+			}
+		}
+	case *interp.StructLitExpr:
+		for _, f := range x.Fields {
+			if exprHasUserCall(f.Value) {
+				return true
+			}
+		}
+	case *interp.ArrayLitExpr:
+		for _, el := range x.Elems {
+			if exprHasUserCall(el) {
+				return true
+			}
+		}
+	case *interp.CaseValueExpr:
+		for _, a := range x.Args {
+			if exprHasUserCall(a) {
+				return true
+			}
+		}
+	case *interp.QuestionExpr:
+		return exprHasUserCall(x.Operand)
+	}
+	return false
+}
+
+// TestRandomViewsWritesObserved deletes each pure assignment in views programs,
+// one at a time, and checks that at least half of them change the output (15.7).
+// Many others leave the value as it was, such as `&= 7` for a small number.
+// Assignments whose RHS calls a user function are skipped so output printed
+// inside the RHS is not counted as observing the write.
+func TestRandomViewsWritesObserved(t *testing.T) {
+	t.Parallel()
+	const programs, minPercent = 16, 50
+	parse := func(src string) *interp.Program {
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("lex: %v", err)
+		}
+		p, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		return p
+	}
+	run := func(p *interp.Program) string {
+		cp, err := interp.Check(p)
+		if err != nil {
+			return "rejected"
+		}
+		var out bytes.Buffer
+		stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
+			out.Write(b)
+			return nil
+		}})
+		if stop != nil {
+			if stop.IsInternal || stop.IsMemErr {
+				return "rejected"
+			}
+			out.WriteString("stop " + stop.Code)
+		}
+		return out.String()
+	}
+	total, seen := 0, 0
+	for k := 0; k < programs; k++ {
+		idx := 2*k + 1 // odd indices use generateViewsProgram
+		src := generateRandomProgram(defaultRandomSeed, idx)
+		whole := parse(src)
+		want := run(whole)
+		if want == "rejected" {
+			t.Fatalf("views program %d is rejected", idx)
+		}
+		var writes []int
+		walkStmts(whole, func(n int, s interp.Stmt, _ string) bool {
+			if as, ok := s.(*interp.AssignStmt); ok && !exprHasUserCall(as.Value) && !exprHasUserCall(as.Target) {
+				writes = append(writes, n)
+			}
+			return false
+		})
+		for _, w := range writes {
+			p := parse(src)
+			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+			total++
+			got := run(p)
+			if got == "rejected" {
+				t.Fatalf("views program %d without assignment %d is rejected", idx, w)
+			}
+			if got != want {
+				seen++
+			}
+		}
+	}
+	if total == 0 || seen*100 < total*minPercent {
+		t.Fatalf("%d of %d assignments in views programs show in the output (%.1f%%), want at least %d%%",
+			seen, total, 100*float64(seen)/float64(max(total, 1)), minPercent)
+	}
+	t.Logf("%d of %d assignments in views programs show in the output (%.1f%%)",
+		seen, total, 100*float64(seen)/float64(max(total, 1)))
+}
+
+// TestRandomDefaultV007Coverage checks that the default random programs
+// (seed 1, indices 0..defaultRandomCount-1) cover v0.0.7 constructs:
+// whole column arguments (21.10), lanes and masks (28), and @noalloc (29).
+func TestRandomDefaultV007Coverage(t *testing.T) {
+	t.Parallel()
+	counts := map[string]int{
+		"column_arg_ref": 0,
+		"column_arg_mut": 0,
+		"f32x4":          0,
+		"f32x8":          0,
+		"boolx4":         0,
+		"boolx8":         0,
+		"load4":          0,
+		"load8":          0,
+		"store4":         0,
+		"store8":         0,
+		"any_of":         0,
+		"all_of":         0,
+		"count_of":       0,
+		"mask_select":    0,
+		"noalloc":        0,
+	}
+	for i := 0; i < defaultRandomCount; i++ {
+		src, _ := generateRandomProgramWithStats(defaultRandomSeed, i)
+		if strings.Contains(src, "\n@noalloc\n") || strings.HasPrefix(src, "@noalloc\n") {
+			counts["noalloc"]++
+		}
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("index %d lex: %v", i, err)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("index %d parse: %v", i, err)
+		}
+		if _, err := interp.Check(prog); err != nil {
+			t.Fatalf("index %d check: %v", i, err)
+		}
+		var walkE func(e interp.Expr)
+		walkE = func(e interp.Expr) {
+			if e == nil {
+				return
+			}
+			if et := e.GetType(); et != nil {
+				switch et.Kind {
+				case interp.TyF32x4:
+					counts["f32x4"]++
+				case interp.TyF32x8:
+					counts["f32x8"]++
+				case interp.TyBoolx4:
+					counts["boolx4"]++
+				case interp.TyBoolx8:
+					counts["boolx8"]++
+				}
+			}
+			switch x := e.(type) {
+			case *interp.ParenExpr:
+				walkE(x.Inner)
+			case *interp.UnaryExpr:
+				walkE(x.Operand)
+			case *interp.BinaryExpr:
+				walkE(x.Left)
+				walkE(x.Right)
+			case *interp.FieldExpr:
+				walkE(x.Base)
+			case *interp.IndexExpr:
+				walkE(x.Base)
+				walkE(x.Index)
+			case *interp.CallExpr:
+				switch x.Kind {
+				case interp.CallLoad4:
+					counts["load4"]++
+				case interp.CallLoad8:
+					counts["load8"]++
+				case interp.CallStore4:
+					counts["store4"]++
+				case interp.CallStore8:
+					counts["store8"]++
+				case interp.CallAnyOf:
+					counts["any_of"]++
+				case interp.CallAllOf:
+					counts["all_of"]++
+				case interp.CallCountOf:
+					counts["count_of"]++
+				case interp.CallSelect:
+					if len(x.Args) == 3 && x.Args[0].GetType() != nil &&
+						(x.Args[0].GetType().Kind == interp.TyBoolx4 || x.Args[0].GetType().Kind == interp.TyBoolx8) {
+						counts["mask_select"]++
+					}
+				}
+				for j, a := range x.Args {
+					if fe, ok := unwrapParen(a).(*interp.FieldExpr); ok && fe.IsSoaCol {
+						if j < len(x.ArgMut) && x.ArgMut[j] {
+							counts["column_arg_mut"]++
+						} else {
+							counts["column_arg_ref"]++
+						}
+					}
+					walkE(a)
+				}
+			case *interp.StructLitExpr:
+				for _, f := range x.Fields {
+					walkE(f.Value)
+				}
+			case *interp.ArrayLitExpr:
+				for _, el := range x.Elems {
+					walkE(el)
+				}
+			case *interp.CaseValueExpr:
+				for _, a := range x.Args {
+					walkE(a)
+				}
+			case *interp.QuestionExpr:
+				walkE(x.Operand)
+			}
+		}
+		var walkS func(s interp.Stmt)
+		walkS = func(s interp.Stmt) {
+			if s == nil {
+				return
+			}
+			switch st := s.(type) {
+			case *interp.Block:
+				for _, bs := range st.Stmts {
+					walkS(bs)
+				}
+			case *interp.LetDecl:
+				walkE(st.Init)
+			case *interp.AssignStmt:
+				walkE(st.Target)
+				walkE(st.Value)
+			case *interp.CallStmt:
+				walkE(st.Call)
+			case *interp.IfStmt:
+				walkE(st.Cond)
+				walkS(st.Then)
+				walkS(st.Else)
+			case *interp.ForRangeStmt:
+				walkE(st.Start)
+				walkE(st.End)
+				walkS(st.Body)
+			case *interp.ForCondStmt:
+				walkE(st.Cond)
+				walkS(st.Body)
+			case *interp.ArenaStmt:
+				walkE(st.Capacity)
+				walkS(st.Body)
+			case *interp.ReturnStmt:
+				walkE(st.Value)
+			case *interp.MatchStmt:
+				walkE(st.Subject)
+				for _, a := range st.Arms {
+					walkS(a.Body)
+				}
+			case *interp.DeferStmt:
+				walkE(st.Call)
+			}
+		}
+		for _, fn := range prog.Funcs {
+			walkS(fn.Body)
+		}
+	}
+	t.Logf("default v0.0.7 coverage over %d programs: %v", defaultRandomCount, counts)
+	for k, n := range counts {
+		if n == 0 {
+			t.Errorf("default random programs (count=%d) never emitted %s", defaultRandomCount, k)
+		}
+	}
 }

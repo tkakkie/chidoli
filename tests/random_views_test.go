@@ -671,6 +671,21 @@ func (g *viewsGen) emitMainBody() {
 	// Loop with arena left by break / continue
 	g.emitLoopWithArena(aScope, "        ")
 
+	// Call each helper function at least once so helper writes are exercised.
+	for fnIdx, fn := range g.funcs {
+		g.resetStmt()
+		if call, ok := g.tryGenCall(aScope, fnIdx, 1); ok {
+			if fn.hasRet {
+				vn := g.freshVar()
+				g.wf("        let %s: %s = %s\n", vn, fn.retTyp.name(g.structs), call.code)
+				g.emitPrintPlace(vn, fn.retTyp, "        ")
+				aScope = append(aScope, vVar{name: vn, typ: fn.retTyp, listCap: -1})
+			} else {
+				g.wf("        %s\n", call.code)
+			}
+		}
+	}
+
 	// Emit general statements (calls with all argument forms, assignments, op=, etc.)
 	aScope = g.emitBlockStmts(aScope, 2, 4+g.rng.intn(3), false, genType{})
 
@@ -728,6 +743,23 @@ func (g *viewsGen) emitSeqRead(name string, elem genType, ind string) {
 	}
 }
 
+func (g *viewsGen) emitPrintPlace(code string, t genType, ind string) {
+	switch t.kind {
+	case gkPrim, gkStr:
+		g.wf("%sprint(%s)\n", ind, code)
+	case gkStruct:
+		for _, f := range g.structs[t.structIdx].fields {
+			g.emitPrintPlace(code+"."+f.name, f.typ, ind)
+		}
+	case gkArray:
+		for k := 0; k < t.arrLen; k++ {
+			g.emitPrintPlace(fmt.Sprintf("%s[%d]", code, k), *t.elem, ind)
+		}
+	case gkSlice, gkList:
+		g.emitSeqRead(code, *t.elem, ind)
+	}
+}
+
 func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t genType, ind string) {
 	g.resetStmt()
 	p := placePath{root: name}
@@ -739,6 +771,7 @@ func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t genType, ind 
 		} else {
 			g.wf("%s%s = not %s\n", ind, name, name)
 		}
+		g.emitPrintPlace(name, t, ind)
 	case gkStruct:
 		st := g.structs[t.structIdx]
 		f := st.fields[g.rng.intn(len(st.fields))]
@@ -748,6 +781,7 @@ func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t genType, ind 
 		} else {
 			g.wf("%s%s = %s\n", ind, fp, g.genValExpr(scope, f.typ, 1, true).code)
 		}
+		g.emitPrintPlace(fp, f.typ, ind)
 	case gkArray:
 		if t.arrLen > 0 {
 			ep := fmt.Sprintf("%s[%d]", name, g.rng.intn(t.arrLen))
@@ -756,6 +790,7 @@ func (g *viewsGen) emitMutValueAction(scope []vVar, name string, t genType, ind 
 			} else {
 				g.wf("%s%s = %s\n", ind, ep, g.genValExpr(scope, *t.elem, 1, true).code)
 			}
+			g.emitPrintPlace(ep, *t.elem, ind)
 		}
 	default:
 		unhandledKind("emitMutValueAction", t.kind)
@@ -771,11 +806,14 @@ func (g *viewsGen) emitSliceMutLoop(scope []vVar, name string, elem genType, ind
 	g.sb.use(placePath{root: name, steps: []pathStep{{isIndex: true}}})
 	if elem.isNumeric() && g.rng.chance(2, 3) {
 		g.emitCompoundAssign(lScope, ep, elem, ind+"    ")
+		g.emitPrintPlace(ep, elem, ind+"    ")
 	} else if elem.kind == gkStruct && g.structs[elem.structIdx].fields[0].typ.isNumeric() && g.rng.chance(1, 2) {
 		f0 := g.structs[elem.structIdx].fields[0]
 		g.emitCompoundAssign(lScope, ep+"."+f0.name, f0.typ, ind+"    ")
+		g.emitPrintPlace(ep+"."+f0.name, f0.typ, ind+"    ")
 	} else {
 		g.wf("%s    %s = %s\n", ind, ep, g.genValExpr(lScope, elem, 1, true).code)
+		g.emitPrintPlace(ep, elem, ind+"    ")
 	}
 	g.wf("%s}\n", ind)
 }
@@ -1340,6 +1378,7 @@ func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, r
 				} else {
 					g.wf("%s%s = %s\n", ind, p.code, g.genValExpr(scope, p.typ, 1, true).code)
 				}
+				g.emitPrintPlace(p.code, p.typ, ind)
 			} else {
 				g.wf("%sprint(%s)\n", ind, g.genValExpr(scope, g.randPrim(), 1, false).code)
 			}
@@ -1373,6 +1412,7 @@ func (g *viewsGen) emitBlockStmts(scope []vVar, depth, count int, hasRet bool, r
 					} else {
 						g.wf("%s    %s[0] = %s\n", ind, sv.name, g.genValExpr(scope, *sv.typ.elem, 1, true).code)
 					}
+					g.emitPrintPlace(sv.name+"[0]", *sv.typ.elem, ind+"    ")
 					g.wf("%s}\n", ind)
 				} else {
 					g.resetStmt()
