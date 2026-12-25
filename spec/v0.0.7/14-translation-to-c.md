@@ -57,7 +57,7 @@ which check against the type of the result variable.
 
 **14.5** Operations. The stops below are those of sections 6, 10 and 11,
 and their examples there (accepted and stopping) apply to this
-translation. The checks that 12.10 leaves out are not in the C.
+translation. The checks that 30 leaves out are not in the C.
 
 | Chidoli | C |
 | --- | --- |

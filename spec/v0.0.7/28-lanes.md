@@ -68,7 +68,7 @@ Rejected, with `v, w: f32x8`, `u: f32x4`, `x: f32` and `m: boolx8`: `v * 2.0` an
 
 **28.3** One lane. `v[k]` with `v` of a lanes or mask type is the value of the lane `k`, an `f32` or a `bool`. What 6.12 and 6.2 say of an
 array with as many elements as `v` has lanes holds for it: any integer type may be the index, `i64` is the default, another type is
-E4006 at the `[`, and an index out of bounds stops with **R0201** at the `[`. In 12.10, point 1 and the first case of point 2 hold for it too.
+E4006 at the `[`, and an index out of bounds stops with **R0201** at the `[`. 30.2 holds for it too.
 
 A lane is a value and not a place, also when `v` is a place:
 
