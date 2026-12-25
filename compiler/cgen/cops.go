@@ -375,10 +375,15 @@ descend:
 		}
 		if place.kind == checker.ColumnElementPlace {
 			if i == 0 {
+				// The indices are already evaluated and the backing storage
+				// is fixed. Read a volatile pinned address once for the transfer.
+				if address != "" {
+					place = g.holdColumnBase(at, place, mode)
+				}
 				if step.load {
 					return cLvalue(g.loadColumnElement(at, place))
 				}
-				return g.holdColumnBase(at, place, mode)
+				return place
 			}
 			continue
 		}

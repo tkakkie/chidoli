@@ -71,17 +71,16 @@ fn main() {
     visit(mut fixed)
 }
 `)
+	links := "((chd_arr_0_data *)(void *)(chdu_tiles.p + ((chdu_tiles.len * 1 + 1) & -2)))"
 	for _, want := range []string{
 		"typedef struct { unsigned char *p; int64_t len; } chd_cols_",
 		"uint8_t chdu_kind[3];",
 		"chdu_links[3];",
 		"chdu_links) == 4",
 		"(unsigned char *)(void *)&chdu_fixed",
-		"inline void chd_cols_0_read(",
-		"(*(chd_arr_0 *)&value->chdu_links) = (*(const chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]);",
-		"inline void chd_cols_0_write(",
-		"(*(chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]) = (*(const chd_arr_0 *)&value->chdu_links);",
-		"chd_mut[0] = &((chd_arr_0_data *)(void *)(chdu_tiles.p + ((chdu_tiles.len * 1 + 1) & -2)))",
+		".chdu_links) = (*(const chd_arr_0 *)&" + links + "[(int64_t)INT64_C(0)]);",
+		"(*(chd_arr_0 *)&" + links + "[(int64_t)INT64_C(1)]) = (*(const chd_arr_0 *)&chdt_",
+		"chd_mut[0] = &" + links,
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("missing generated C %q", want)

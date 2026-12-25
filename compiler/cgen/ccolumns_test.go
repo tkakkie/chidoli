@@ -106,8 +106,9 @@ func TestColumnTransferLimits(t *testing.T) {
 		t.Run(fmt.Sprint(fields), func(t *testing.T) {
 			var source strings.Builder
 			source.WriteString("struct Row {\n")
+			// Even the narrowest case must use transfer helpers.
 			for i := range fields {
-				fmt.Fprintf(&source, "    f%d: u8\n", i)
+				fmt.Fprintf(&source, "    f%d: u16\n", i)
 			}
 			source.WriteString(`}
 

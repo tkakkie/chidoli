@@ -139,7 +139,6 @@ func (g *generator) columnAccessOffset(t check.Type, length string, index int, a
 }
 
 func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
-	p = g.holdColumnBase(at, p, "ref")
 	result := g.storage(at, p.sequence.Elem(), "")
 	g.transferColumnElement(at, p, result, columnRead)
 	return result
@@ -159,6 +158,26 @@ func (g *generator) swizzleColumns(at lexer.Position, p cPlace, t check.Type, sw
 func (g *generator) transferColumnElement(at lexer.Position, p cPlace, value string, op columnOperation) {
 	if p.sequence.Kind() == check.ArrayKind && p.sequence.Length() == 0 {
 		return // The preceding bounds check always stops.
+	}
+	elem := p.sequence.Elem()
+	if elem.Size() <= 16 {
+		// For small rows, spills of the call arguments can cost more
+		// than the row itself, especially in the two copies of a loop.
+		// The base and index have already been evaluated and checked.
+		for i := range g.program.FieldCount(elem) {
+			field, ft := g.program.Field(elem, i)
+			entry := g.columnMember(p, i)
+			member := g.elementPlace(value+"."+g.fieldName(elem, field), ft)
+			switch op {
+			case columnRead:
+				g.emit(at, "%s", member.copyFrom(entry))
+			case columnWrite:
+				g.emit(at, "%s", entry.copyFrom(member))
+			default:
+				panic("unexpected column transfer")
+			}
+		}
+		return
 	}
 	g.emit(at, "%s(%s, &%s, %s);", g.useColumnHelper(p.sequence, op), cLvalue(p.designator).address(), value, p.index)
 }
