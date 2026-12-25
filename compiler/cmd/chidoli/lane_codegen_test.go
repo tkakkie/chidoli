@@ -411,7 +411,7 @@ func TestLaneStackFrames(t *testing.T) {
 			{"bool", "xs[i] &= b"},
 		} {
 			typ := fmt.Sprintf("%sx%d", tc.kind, width)
-			for _, repeats := range []int{count, 16, 17} {
+			for _, repeats := range []int{count, 5, 6} {
 				source := fmt.Sprintf(`struct P {
     x: f32
 }
@@ -425,7 +425,7 @@ fn work(ps: mut soa []P, xs: mut []%[1]s, b: %[1]s, n: i64) {
 fn main() {}
 `, typ, strings.Repeat("        "+tc.stmt+"\n", repeats))
 				loops := 1
-				if repeats <= 16 {
+				if repeats <= 5 {
 					loops = 2
 				}
 				run(fmt.Sprintf("column %s %d", typ, repeats), source, loops)
@@ -436,15 +436,15 @@ fn main() {}
 			statements                    []string
 			max                           int
 		}{
-			{"mixed-global", "u8", "global", "ps[i].", []string{"l += g", "l *= g", "l -= g", "m &= h"}, 8},
-			{"mixed-global", "u32", "global", "ps[i].", []string{"l += g", "m |= h"}, 8},
-			{"mixed-global", "i64", "global", "ps[i].", []string{"l += g", "l *= g", "l -= g", "m &= h"}, 16},
-			{"lanes-global", "i16", "global", "ps[i].", []string{"l += g"}, 8},
-			{"lanes-parameter", "u8", "parameter", "ps[i].", []string{"l /= g"}, 8},
-			{"masks-local", "u32", "local", "ps[i].", []string{"m &= h"}, 8},
-			{"lanes-parameter", "i64", "parameter", "ps[i].", []string{"l += g"}, 16},
-			{"masks-local", "u64", "local", "ps[i].", []string{"m |= h"}, 16},
-			{"mixed-mut-parameters", "u8", "global", "", []string{"l += g", "m &= h"}, 8},
+			{"mixed-global", "u8", "global", "ps[i].", []string{"l += g", "l *= g", "l -= g", "m &= h"}, 4},
+			{"mixed-global", "u32", "global", "ps[i].", []string{"l += g", "m |= h"}, 4},
+			{"mixed-global", "i64", "global", "ps[i].", []string{"l += g", "l *= g", "l -= g", "m &= h"}, 5},
+			{"lanes-global", "i16", "global", "ps[i].", []string{"l += g"}, 4},
+			{"lanes-parameter", "u8", "parameter", "ps[i].", []string{"l /= g"}, 4},
+			{"masks-local", "u32", "local", "ps[i].", []string{"m &= h"}, 4},
+			{"lanes-parameter", "i64", "parameter", "ps[i].", []string{"l += g"}, 5},
+			{"masks-local", "u64", "local", "ps[i].", []string{"m |= h"}, 5},
+			{"mixed-mut-parameters", "u8", "global", "", []string{"l += g", "m &= h"}, 4},
 		} {
 			counts := []int{tc.max, tc.max + 1}
 			if width == 8 && tc.index == "u8" && tc.name == "mixed-global" {
@@ -508,8 +508,8 @@ func TestPaddedColumnStackFrames(t *testing.T) {
 		{"typed constant", "p: Vec3", ", n: u8", "ps[i].b = 1", "ps[u8(1)].p /= 2.0", []int{16, 100}, 16, false, false},
 		{"outside", "p: Vec4", ", k: u8", "", "ps[k].p *= 2.0", []int{100}, -1, false, false},
 		{"nested", "p: Vec4", ", n: u64, again: bool", "", "ps[i].p *= 2.0", []int{40}, 40, true, true},
-		{"lanes filled", "l: f32x8", ", n: u8, k: u8", "ps[i].b = 1", "ps[k].l += filled(1.0)", []int{8, 9, 70}, 8, false, false},
-		{"mask", "m: boolx8", ", n: u64, m: boolx8", "", "ps[i].m &= m", []int{16, 17, 100}, 16, false, false},
+		{"lanes filled", "l: f32x8", ", n: u8, k: u8", "ps[i].b = 1", "ps[k].l += filled(1.0)", []int{4, 5, 70}, 4, false, false},
+		{"mask", "m: boolx8", ", n: u64, m: boolx8", "", "ps[i].m &= m", []int{5, 6, 100}, 5, false, false},
 	} {
 		for _, n := range tc.counts {
 			t.Run(fmt.Sprintf("%s/%d", tc.name, n), func(t *testing.T) {

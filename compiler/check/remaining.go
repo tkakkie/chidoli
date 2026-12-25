@@ -194,10 +194,10 @@ func (c *checker) planAssignment(n *ast.Assign, left expression) {
 		return
 	}
 	if left.typ.lanes() {
-		c.columnLoop.countValue()
+		c.columnLoop.countValues(3)
 	}
 	if !c.wideIndex(n.Target) {
-		c.columnLoop.countValue()
+		c.columnLoop.countValues(1)
 	}
 	// The old value of an assignment target always has its type range.
 	t := typeRange(left.typ.underlying())
@@ -363,9 +363,9 @@ type columnRange struct {
 	indices []*ast.Index
 }
 
-func (r *columnRange) countValue() {
+func (r *columnRange) countValues(n int) {
 	if r != nil {
-		r.values++
+		r.values += n
 	}
 }
 
@@ -412,14 +412,18 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 
 // Without optimization each copy of a body has its own storage for temporary
 // values, while the cost of 11.3 counts the source once. Most parts of a body
-// stay below the limit of 11.8 even in two copies. Column fields and small
-// whole elements are transferred without calls. Larger whole elements
-// contribute more to the cost of 11.3, leaving room for helper arguments.
-// Loops emitted twice share this budget. A user or external call counts
-// once plus once per parameter, and a swizzle counts once. A compound
-// assignment counts once for a lanes or mask value and once if its target
-// has no 64-bit index. A 64-bit index contributes more to the frame cost
-// of 11.3. Loops that fit are selected in source order.
+// stay below the limit of 11.8 even in two copies. Checked conversions from a
+// float to an integer, nested selects of one-byte values and the negation of an
+// i8 do not if there are many, and are not counted yet (#913). Column fields
+// and small whole elements are transferred without calls. Larger whole elements
+// contribute more to the cost of 11.3, leaving room for helper arguments. Loops
+// emitted twice share this budget. Their extra storage must leave room in the
+// fixed 4 × 256 byte allowance for the rest of the function, including
+// dedicated call slots. A user or external call counts once plus once per
+// parameter, and a swizzle counts once. A compound assignment counts three
+// times for a lanes or mask value and once more if its target has no 64-bit
+// index. A 64-bit index contributes more to the frame cost of 11.3. Loops that
+// fit are selected in source order.
 const maxColumnLoopValues = 16
 
 func (c *checker) finishColumnRange(r *columnRange) {
