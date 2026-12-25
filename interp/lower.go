@@ -480,15 +480,19 @@ func (l *lowerer) lowerExpr(e Expr) {
 		// keeps only bytes of it, not an operand for every part.
 		l.emit(instr{op: opNewComposite, typ: x.Typ})
 		for i, fi := range x.Fields {
-			l.lowerExpr(fi.Value)
 			f := x.Typ.Fields[i]
-			l.emit(instr{op: opStorePart, arg: int(f.Offset), arg2: i, typ: f.Type})
+			if x.Typ.IsPoolStruct && f.Type.Kind == TyPool {
+				l.lowerExpr(fi.Value)
+				l.emit(instr{op: opStorePart, arg: int(f.Offset), arg2: i, typ: f.Type})
+			} else {
+				l.lowerCompositePart(fi.Value, int(f.Offset), f.Type)
+			}
 		}
 	case *ArrayLitExpr:
 		l.emit(instr{op: opNewComposite, typ: x.Typ})
+		stride := int(x.Typ.Elem.Size)
 		for i, el := range x.Elems {
-			l.lowerExpr(el)
-			l.emit(instr{op: opStorePart, arg: i * int(x.Typ.Elem.Size), typ: x.Typ.Elem})
+			l.lowerCompositePart(el, i*stride, x.Typ.Elem)
 		}
 	case *CaseValueExpr:
 		for _, a := range x.Args {
@@ -503,6 +507,40 @@ func (l *lowerer) lowerExpr(e Expr) {
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))
 	}
+}
+
+// lowerCompositePart lowers e directly into the composite value on top of the
+// operand stack at byte offset off. Nested array literals and non-pool struct
+// literals write their parts straight into the outer buffer instead of
+// allocating a copy per level.
+func (l *lowerer) lowerCompositePart(e Expr, off int, typ *Type) {
+	for {
+		if p, ok := e.(*ParenExpr); ok {
+			e = p.Inner
+			continue
+		}
+		break
+	}
+	switch x := e.(type) {
+	case *ArrayLitExpr:
+		if x.Typ.Len > 0 {
+			stride := int(x.Typ.Elem.Size)
+			for i, el := range x.Elems {
+				l.lowerCompositePart(el, off+i*stride, x.Typ.Elem)
+			}
+		}
+		return
+	case *StructLitExpr:
+		if !x.Typ.IsPoolStruct {
+			for i, fi := range x.Fields {
+				f := x.Typ.Fields[i]
+				l.lowerCompositePart(fi.Value, off+int(f.Offset), f.Type)
+			}
+			return
+		}
+	}
+	l.lowerExpr(e)
+	l.emit(instr{op: opStorePart, arg: off, typ: typ})
 }
 
 func (l *lowerer) lowerCall(call *CallExpr) {
