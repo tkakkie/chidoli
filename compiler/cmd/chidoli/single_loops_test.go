@@ -83,8 +83,8 @@ func loopCopies(t *testing.T, code, name string) int {
 	return strings.Count(body, singleLoopHeader)
 }
 
-// Rules 11.8 and 21.9. In the third attempt only the failing function has its
-// loops once, with every check, and it does what the first attempt does.
+// Rules 11.8 and 21.9. In the third attempt only the failing functions have
+// their loops once, with every check, and they do what the first attempt does.
 func TestThirdAttemptHasLoopsOnce(t *testing.T) {
 	const source = `struct P {
     x: i64
@@ -125,13 +125,15 @@ fn main() {
         fast(mut ps, 3)
         print(ps[2].x)
         print(ps[2].y)
-        print(some(mut ps, 1, true))
+        print(some(mut ps, 3, true))
+        print(ps[2].x)
+        print(ps[1].x)
         print(some(mut ps, 2, 9))
         slow(mut ps, 4)
     }
 }
 `
-	const want = "6\n4\ntrue\n9\nstop[R0201] p.chi:9:11: index out of bounds\n"
+	const want = "6\n4\ntrue\n4\n3\n9\nstop[R0201] p.chi:9:11: index out of bounds\n"
 	for _, flags := range [][]string{nil, {"--sanitize"}, {"--virtual-clock"}} {
 		t.Run(strings.Join(append([]string{"build"}, flags...), " "), func(t *testing.T) {
 			attempts, code, output := buildThirdTime(t, source, []string{"chdu_slow", "chdg_1_chdu_some"}, flags...)
@@ -186,16 +188,19 @@ func TestSecondTranslationIsTheSame(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, opts := range []options{{}, {virtualClock: true}, {record: "r"}, {replay: "r"}} {
+		for i, opts := range []options{{}, {virtualClock: true}, {record: "r"}, {replay: "r"}} {
 			opts.source = path
 			loader := programLoader{hashRecord: opts.record != "" || opts.replay != ""}
 			program, diagnostic, err := loader.loadProgram(path, source, nil)
-			if diagnostic != nil || err != nil {
-				break
-			}
 			var first bytes.Buffer
-			if _, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) { return &first, nil }); diagnostic != nil || err != nil {
-				break
+			if diagnostic == nil && err == nil {
+				_, diagnostic, err = translateSource(opts, program, nil, func() (io.Writer, error) { return &first, nil })
+			}
+			if diagnostic != nil || err != nil {
+				if i == 0 {
+					break // Not a program that can be translated.
+				}
+				t.Fatalf("%s with %+v: %v, %v", path, opts, diagnostic, err)
 			}
 			second := filepath.Join(t.TempDir(), "second.c")
 			if err := translateSingleLoops(opts, program)(second, nil); err != nil {

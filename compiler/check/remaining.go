@@ -412,7 +412,7 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 
 // Without optimization each copy of a body has its own storage for temporary
 // values, while the cost of 11.3 counts the source once. The last build of 11.8
-// therefore has the loops of a function that does not pass once. This budget,
+// therefore has each loop only once in a function that does not pass. This budget,
 // which all doubled loops of a function share, keeps most frames small, so that
 // few programs need that build; it need not count everything.
 // A user or external call counts once plus once per parameter, and a swizzle
