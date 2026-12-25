@@ -424,17 +424,35 @@ func checkReadSlots(t *testing.T, depth int) {
 	}
 }
 
-// Rule 11.8. Repeated index calls must fit even in the unoptimized retry.
+// Rule 11.8. Repeated calls must fit even in the unoptimized retry.
 func TestRepeatedIndexCallFrames(t *testing.T) {
 	for _, tc := range []struct {
 		name, array, stmt string
+		count             int
 	}{
-		{"copy", "[2]D", "w[ix(k)].t[ix(j)] = w[ix(j)].t[ix(k)]"},
-		{"column-write", "soa [2]D", "w[ix(k)].t[ix(j)] = value()"},
-		{"mixed-write", "[2]D", "w[ix(k)].t[j] = value()"},
-		{"single-write", "[2]D", "w[first()].b = first()"},
-		{"compound", "[2]D", "w[ix(k)].t[ix(j)].a += w[ix(j)].t[ix(k)].a"},
-		{"three-indices", "[2][2]D", "w[ix(k)].t[ix(j)][ix(k)] = w[ix(j)].t[ix(k)][ix(j)]"},
+		// Calls in indexed places and on the right of checked destinations.
+		{"copy", "[2]D", "w[ix(k)].t[ix(j)] = w[ix(j)].t[ix(k)]", 400},
+		{"column-write", "soa [2]D", "w[ix(k)].t[ix(j)] = value()", 200},
+		{"mixed-write", "[2]D", "w[ix(k)].t[j] = value()", 400},
+		{"single-write", "[2]D", "w[first()].b = first()", 200},
+		{"compound", "[2]D", "w[ix(k)].t[ix(j)].a += w[ix(j)].t[ix(k)].a", 200},
+		{"three-indices", "[2][2]D", "w[ix(k)].t[ix(j)][ix(k)] = w[ix(j)].t[ix(k)][ix(j)]", 200},
+		// Plain calls in statements, scalar expressions and loop headers.
+		{"nop", "[2]D", "nop()", 1600},
+		{"nop-near-threshold", "[2]D", "nop()", 150},
+		{"scalar", "[2]D", `x = first()
+    x += ix(k)
+    x = ix(ix(k))
+    if yes() {
+        let a = first()
+        x = a
+    }`, 200},
+		{"loop", "[2]D", `for i in ix(k)..first() {
+        xs[k] = first()
+    }`, 200},
+		// Calls with an indexed argument, including a later call argument.
+		{"indexed-argument", "[2]D", "sink(xs[first()])", 400},
+		{"two-arguments", "[2]D", "x = two(xs[first()], first())", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source := fmt.Sprintf(`struct D {
@@ -459,11 +477,24 @@ fn first() -> u8 {
     return 0
 }
 
-fn work(w: mut []W, k: u8, j: u8) {
+fn nop() {}
+
+fn yes() -> bool {
+    return true
+}
+
+fn sink(x: u8) {}
+
+fn two(x: u8, y: u8) -> u8 {
+    return x + y
+}
+
+fn work(w: mut []W, k: u8, j: u8, xs: mut []u8) {
+    var x: u8 = 0
 %s}
 
 fn main() {}
-`, tc.array, strings.Repeat("    "+tc.stmt+"\n", 1600))
+`, tc.array, strings.Repeat("    "+tc.stmt+"\n", tc.count))
 			code, frames := translateStackSource(t, source)
 			if runtime.GOOS != "darwin" {
 				checkWorkStackFrame(t, code, frames, true, compilerName(), cCompilerFlags(false, unknownCompiler, runtime.GOARCH))

@@ -166,7 +166,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 			g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
 		}
 		if pass.stackCounterAlias {
-			g.emit(fn.Position(), "uint64_t *chd_index_used = &chd_used;")
+			g.emit(fn.Position(), "uint64_t *chd_used_ptr = &chd_used;")
 		}
 		for width, typ := range pass.vectorUpdates {
 			if typ != "" {
@@ -263,7 +263,7 @@ type bodyState struct {
 	uncheckedIndices         map[lexer.Position]bool
 	vectorizingLoop          bool
 
-	reloadStackCounter, stackCounterAlias bool
+	stackCounterAlias bool
 }
 
 const userPrefix = "chdu_"
@@ -1164,15 +1164,10 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 			g.emit(at, "%s %s%s;", g.cType(t), name, init)
 		case *ast.Assign:
 			live := g.live
-			calls := g.calls
 			place := g.access(n.Target, "mut")
 			op := n.BinaryOp()
 			t := g.body.Expression(n.Target).Type
-			// A call in the RHS can exhaust the same frame allowance
-			// when the destination's indices and the value are small.
-			g.reloadStackCounter = g.calls != calls
 			right := g.operand(n.Value, t.VectorWidth() == 0 && (n.Op.Kind == "=" || inlineBinaryLiteral(op.Kind)))
-			g.reloadStackCounter = false
 			if n.Op.Kind != "=" {
 				rightType := g.body.Expression(n.Value).Type
 				if width := t.VectorWidth(); width != 0 {

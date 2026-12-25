@@ -421,10 +421,7 @@ func (g *generator) indexAddress(n ast.Expr, at lexer.Position, mode lexer.Kind,
 }
 
 func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place cPlace) cPlace {
-	reload := g.reloadStackCounter
-	g.reloadStackCounter = true
 	i := g.operand(n.Index, true)
-	g.reloadStackCounter = reload
 	baseInfo := g.body.Expression(n.Base)
 	base := baseInfo.Type
 	check := g.body.Checks(n.Open)&checker.BoundsCheck != 0 && !g.uncheckedIndices[n.Open]
@@ -944,11 +941,12 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 	}
 	counter := "chd_used"
 	if !external {
-		if g.reloadStackCounter {
-			// Clang otherwise spills the global's address across calls
-			// at -O0 on ARM64. Optimization folds the local alias away.
+		if shared {
+			// At -O0 on ARM64, Clang can spill the global's address
+			// once per call. The alias bounds those spills with one
+			// local pointer, which optimization folds away.
 			g.stackCounterAlias = true
-			counter = "*chd_index_used"
+			counter = "*chd_used_ptr"
 		}
 		g.guard(counter+" + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
 		g.emit(at, "%s += %s;", counter, cost)
