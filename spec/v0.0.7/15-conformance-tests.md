@@ -1,6 +1,6 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.0.6/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.0.7/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
@@ -238,7 +238,7 @@ the same time; after a change to each thing that a result depends on, and after 
 except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
-pairs of files in `tests/v0.0.6/16/`: formatting `<name>.in` gives
+pairs of files in `tests/v0.0.7/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 
