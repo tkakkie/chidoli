@@ -763,6 +763,10 @@ func (c *checker) checkStmt(st Stmt) {
 			c.checkExpr(s.Value, TypeF32)
 		} else {
 			vTyp := c.checkExprAllowRows(s.Value, tTyp)
+			if vTyp != nil && vTyp.Kind == TySoaColumn {
+				pos := exprPos(s.Value)
+				failf("E4005: column can only be passed as a slice argument at %d:%d", pos.Line, pos.Col)
+			}
 			if vTyp != nil && vTyp.isRowsView() {
 				if c.isImmutableAssignTarget(s.Target, tTyp) {
 					pos := exprPos(s.Target)
@@ -1286,6 +1290,10 @@ func (c *checker) checkMulDiv(b *BinaryExpr, expected *Type) *Type {
 
 func (c *checker) checkExpr(e Expr, expected *Type) *Type {
 	t := c.checkExprAllowRows(e, expected)
+	if t != nil && t.Kind == TySoaColumn {
+		pos := exprPos(e)
+		failf("E4005: column can only be passed as a slice argument at %d:%d", pos.Line, pos.Col)
+	}
 	if t != nil && t.isRowsView() {
 		pos := poolRowsPos(e)
 		failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
@@ -1463,6 +1471,9 @@ checkBase:
 		case *ParenExpr:
 			x.Typ = bt
 		case *FieldExpr:
+			if bt != nil && bt.Kind == TySoaColumn {
+				failf("E4005: column has no field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+			}
 			if x.Field != "len" && bt != nil && bt.isRowsView() {
 				pos := poolRowsPos(x.Base)
 				failf("E4029: invalid use of rows at %d:%d", pos.Line, pos.Col)
@@ -1492,6 +1503,18 @@ checkBase:
 				bt = TypeI64
 				continue
 			}
+			if bt.Kind == TySoaArray || bt.Kind == TySoaSlice {
+				if !isPlace(x.Base, &c.stats.placeVisits) {
+					failf("E4005: column %q requires a place at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+				}
+				idx := bt.Elem.FieldIndex(x.Field)
+				if idx < 0 {
+					failf("E4005: unknown field %q at %d:%d", x.Field, x.Pos.Line, x.Pos.Col)
+				}
+				x.IsSoaCol, x.FieldIdx, x.Typ = true, idx, NewSoaColumnType(bt.Elem.Fields[idx].Type)
+				bt = x.Typ
+				continue
+			}
 			idx := bt.FieldIndex(x.Field)
 			if idx < 0 {
 				if bt.IsVector() {
@@ -1506,6 +1529,9 @@ checkBase:
 			x.FieldIdx, x.Typ = idx, bt.Fields[idx].Type
 			bt = x.Typ
 		case *IndexExpr:
+			if bt.Kind == TySoaColumn {
+				failf("E4005: cannot index column at %d:%d", x.LBracket.Line, x.LBracket.Col)
+			}
 			c.checkDefaultExpected(x.Index, TypeI64)
 			switch bt.Kind {
 			case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues:
@@ -1634,6 +1660,10 @@ func (c *checker) checkSliceArg(arg Expr, paramTyp *Type, isRef bool) *Type {
 		pos := exprPos(arg)
 		failf("E4001: rows element type mismatch at %d:%d", pos.Line, pos.Col)
 	}
+	if t.Kind == TySoaColumn && !t.Elem.Equal(paramTyp.Elem) {
+		pos := exprPos(arg)
+		failf("E4001: column element type mismatch at %d:%d", pos.Line, pos.Col)
+	}
 	return t
 }
 
@@ -1740,7 +1770,11 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		case argPlaceRead:
 			c.checkExpr(call.Args[i], nil)
 		case argMut:
-			c.checkExpr(call.Args[i], p.typ)
+			if p.typ != nil && p.typ.Kind == TySlice {
+				c.checkSliceArg(call.Args[i], p.typ, false)
+			} else {
+				c.checkExpr(call.Args[i], p.typ)
+			}
 		case argRef:
 			if p.typ != nil && p.typ.Kind == TySlice {
 				c.checkSliceArg(call.Args[i], p.typ, true)

@@ -88,8 +88,22 @@ func (p *parser) parseProgram() *Program {
 		}
 	}
 	for p.peek().Kind != TokEOF {
+		hasNoalloc := false
+		if p.peek().Kind == TokAtNoalloc {
+			markTok := p.next()
+			if p.peek().Kind != TokNL {
+				tok := p.peek()
+				failf("syntax error at %d:%d: expected newline after %q, got %q", tok.Pos.Line, tok.Pos.Col, markTok.Text, tok.Text)
+			}
+			p.skipNL()
+			hasNoalloc = true
+		}
 		if p.peek().Kind == TokPub {
 			p.next()
+		}
+		if hasNoalloc && p.peek().Kind != TokFn && p.peek().Kind != TokExtern {
+			tok := p.peek()
+			failf("syntax error at %d:%d: @noalloc only allowed before fn or extern, got %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
 		}
 		switch p.peek().Kind {
 		case TokFn:
@@ -574,7 +588,7 @@ func isAssignOp(k TokenKind) bool {
 	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
-		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokImport, TokPub,
+		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokImport, TokPub, TokAtNoalloc,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow,

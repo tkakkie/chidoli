@@ -361,6 +361,7 @@ type FieldExpr struct {
 	IsRows      bool
 	IsMapKeys   bool
 	IsMapValues bool
+	IsSoaCol    bool
 	IsSwizzle   bool
 	Swizzle     [4]uint8
 	SwizzleLen  int
