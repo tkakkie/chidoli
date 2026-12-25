@@ -167,7 +167,7 @@ static void *bench_main(void *arg) {
         if (mass_c[i] != 1.0f || kind_c[i] != (uint8_t)(i % 4) || tag_c[i] != i) {
             stop_now();
         }
-        sum += (double)pos_c[i].x + (double)pos_c[i].y + (double)vel_c[i].x + (double)vel_c[i].y;
+        sum += (double)pos_c[i].x + (double)pos_c[i].y * 2.0 + (double)vel_c[i].x * 4.0 + (double)vel_c[i].y * 8.0;
     }
     free(buf);
 
