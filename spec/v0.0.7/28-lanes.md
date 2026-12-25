@@ -20,7 +20,7 @@ expects `f32` or `bool`, is evaluated once, and is the value of every lane; such
 There is no literal of lanes, and a single number becomes one only by `filled`.
 
 Accepted: `let step: f32x8 = filled(dt)` with `dt: f32`, `var sums: f32x4 = zeroed()`, `let none: boolx8 = zeroed()`,
-`sums = other` with `other: f32x4`, `[4]f32x8`, `List[f32x4]`, `Option[boolx4]`, a struct field `speed: f32x8`,
+`sums = other` with `other: f32x4`, the types `[4]f32x8`, `List[f32x4]` and `Option[boolx4]`, a struct field `speed: f32x8`,
 `fn blend(a: f32x4, b: f32x4) -> f32x4 {`, and `let half: f32x8 = filled(0.5)` at top level.
 Rejected: `let v = filled(1.0)` (E4009), `let v: f32x8 = 1.0` (E4001 at `1.0`), `let v: f32x8 = filled(1)` (E4001 at `1`),
 `let v: f32x4 = w` with `w: f32x8` (E4001 at `w`), `v.x` and `v.len` (E4005), `copy(v)` (E6002), `print(v)` (E4001),
@@ -142,7 +142,7 @@ Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4
 | Built-in | Signature | Meaning |
 | --- | --- | --- |
 | `sqrt(v)` | `v`: a lanes type; the result has the type of `v` | The square root of each lane, as 22.5 says for one `f32` |
-| `any_of(m)`, `all_of(m)` | `m`: a mask type → `bool` | Whether at least one lane is `true`; whether every lane is |
+| `any_of(m)`, `all_of(m)` | `m`: a mask type → `bool` | Whether at least one lane is `true`; whether every lane is `true` |
 | `count_of(m)` | `m`: a mask type → `i64` | How many lanes are `true` |
 | `select(m, a, b)` | `m`: a mask type; `a`, `b`: the same type, a lanes or mask type with as many lanes as `m`; the result has that type | Evaluates `m`, `a`, `b` in order. Each lane is the one of `a` where the lane of `m` is `true`, otherwise the one of `b` |
 
