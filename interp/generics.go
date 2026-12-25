@@ -791,7 +791,7 @@ func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []strin
 					switch raw.Kind {
 					case TySlice:
 						argTyp = raw
-					case TyArray, TyList, TyPoolRows, TyMapValues:
+					case TyArray, TyList, TyPoolRows, TyMapValues, TySoaColumn:
 						argTyp = c.recordType(NewSliceType(raw.Elem))
 					case TyMapKeys:
 						if mode == ModeMut {

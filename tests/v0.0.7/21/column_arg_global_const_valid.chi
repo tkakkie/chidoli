@@ -1,0 +1,41 @@
+// rule: 21.10, 6.20
+// expect: run
+// stdout:
+// 3
+// 21
+// 3
+// 4.5
+// 3
+// 7.5
+// end
+struct Dot {
+    tag: u8
+    x: f32
+    vx: f32
+}
+
+let fixed: soa [3]Dot = filled(Dot{tag: 7, x: 1.5, vx: 2.5})
+
+fn sum_u8(xs: ref []u8) -> i64 {
+    print(xs.len)
+    var s: i64 = 0
+    for i in 0..xs.len {
+        s += i64(xs[i])
+    }
+    return s
+}
+
+fn sum_f32(xs: ref []f32) -> f32 {
+    print(xs.len)
+    var s: f32 = 0.0
+    for i in 0..xs.len {
+        s += xs[i]
+    }
+    return s
+}
+
+fn main() {
+    print(sum_u8(fixed.tag))
+    print(sum_f32((fixed.x)))
+    print(sum_f32(fixed.vx))
+}

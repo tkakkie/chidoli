@@ -28,6 +28,17 @@ fn whole(xs: ref soa []Pair) -> i64 {
     return xs.len
 }
 
+fn weigh(g: ref Grid) -> i64 {
+    return g.cells.len
+}
+
+fn swap(a: mut []i64, b: mut []i64) -> i64 {
+    let tmp = a[0]
+    a[0] = b[0]
+    b[0] = tmp
+    return tmp
+}
+
 fn value(p: Pair) -> i64 {
     return p.y
 }
@@ -42,9 +53,12 @@ fn probe(rows: mut soa []Pair, g: mut Grid, grids: mut [2]Grid) {
 		{"other column", "change(mut rows.x) + size((rows.y))", false},
 		{"other element field", "change(mut rows.x) + rows[1].y", false},
 		{"same column", "change(@mut rows.x) + size(rows.x)", true},
+		{"swap distinct columns", "swap(mut rows.x, mut rows.y)", false},
+		{"swap same column", "swap(@mut rows.x, mut rows.x)", true},
 		{"same element field", "change(@mut rows.x) + rows[1].x", true},
 		{"whole element", "change(@mut rows.x) + value(rows[1])", true},
 		{"whole array", "change(@mut g.cells.x) + whole(g.cells)", true},
+		{"containing struct", "change(@mut g.cells.x) + weigh(g)", true},
 		{"length", "change(@mut rows.x) + rows.len", true},
 		{"nested length", "change(@mut g.cells.x) + g.cells.len", true},
 		{"nested other field", "change(mut grids[0].cells.x) + grids[1].cells[0].y", false},

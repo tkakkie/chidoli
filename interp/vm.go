@@ -223,7 +223,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
 
 		case opLoadIdent:
-			if ins.typ.isRowsView() || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
+			if ins.typ.isRowsView() || ins.typ.Kind == TySoaColumn || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
 				internalf("cannot load value of type kind %d", ins.typ.Kind)
 			}
 			if ins.typ.IsResourceType() {
@@ -423,6 +423,35 @@ func (ev *evaluator) exec() {
 			p.off = 0
 			p.ref = m
 			p.whole = false
+
+		case opPlaceSoaCol:
+			p := &ev.places[len(ev.places)-1]
+			switch p.typ.Kind {
+			case TySoaArray:
+				n := p.typ.Len
+				p.off = p.off + p.typ.Elem.SoaColOffset(n, ins.arg)
+				p.typ = ins.typ
+				p.ref = nil
+				p.whole = false
+				p.soaLen = n
+				p.soaIndex = int64(ins.arg)
+			case TySoaSlice:
+				checkRef(TySoaSlice, p.ref)
+				sv := p.ref.(*soaSliceView)
+				colOff := sv.off
+				if sv.length > 0 {
+					colOff += sv.elemType.SoaColOffset(sv.length, ins.arg)
+				}
+				p.mem = sv.mem
+				p.off = colOff
+				p.typ = ins.typ
+				p.ref = sv
+				p.whole = false
+				p.soaLen = sv.length
+				p.soaIndex = int64(ins.arg)
+			default:
+				internalf("cannot take column of type kind %d", p.typ.Kind)
+			}
 
 		case opCheckPlaceIndexBase:
 			p := ev.places[len(ev.places)-1]
