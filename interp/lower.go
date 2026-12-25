@@ -30,6 +30,7 @@ const (
 	opPlacePoolRows
 	opPlaceMapKeys
 	opPlaceMapValues
+	opPlaceSoaCol
 	opCheckPlaceIndexBase
 	opPlaceIndex
 	opCheckPlaceArena
@@ -333,6 +334,8 @@ emitChain:
 				l.emit(instr{op: opPlaceMapKeys, typ: x.Typ})
 			} else if x.IsMapValues {
 				l.emit(instr{op: opPlaceMapValues, typ: x.Typ})
+			} else if x.IsSoaCol {
+				l.emit(instr{op: opPlaceSoaCol, arg: x.FieldIdx, typ: x.Typ})
 			} else {
 				l.emit(instr{op: opPlaceField, arg: x.FieldIdx})
 			}

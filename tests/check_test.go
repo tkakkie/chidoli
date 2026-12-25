@@ -138,7 +138,6 @@ var knownCopySizes = map[string][]int{
 	"11/stack_copy_as_len_receiver_cost_stop.chi":                {80},
 	"11/stack_large_param_stop.chi":                              {8388608, 8388608},
 	"11/stack_place_and_copy_exclusions.chi":                     {16776000},
-	"21/column_arg_extra_field_types_valid.chi":                  {1},
 	"21/column_arg_generic_nested_elem_valid.chi":                {2, 2},
 	"21/column_arg_generic_valid.chi":                            {8, 2, 8, 8, 8, 2},
 	"21/column_arg_nested_places_valid.chi":                      {20, 20},

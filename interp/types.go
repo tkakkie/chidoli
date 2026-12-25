@@ -38,6 +38,7 @@ const (
 	TyMap
 	TyMapKeys
 	TyMapValues
+	TySoaColumn
 	TyResource
 )
 
@@ -337,6 +338,10 @@ func NewMapValuesType(val *Type) *Type {
 	return &Type{Kind: TyMapValues, Elem: val, Size: 0, Align: 1}
 }
 
+func NewSoaColumnType(elem *Type) *Type {
+	return &Type{Kind: TySoaColumn, Elem: elem, Size: 0, Align: 1}
+}
+
 func roundUp(n, align int64) int64 {
 	if rem := n % align; rem != 0 {
 		return n + align - rem
@@ -501,7 +506,7 @@ func (t *Type) storage() storage {
 		return storeBytes
 	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle:
 		return storeBytes
-	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues:
+	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn:
 		return storeRef
 	case TyDistinct:
 		return t.Base.storage()
@@ -528,7 +533,7 @@ func (t *Type) numClass() numClass {
 	case TyF32, TyF64:
 		return numFloat
 	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TyResource:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource:
 		return numNone
 	case TyDistinct:
 		return t.Base.numClass()
@@ -556,7 +561,7 @@ func (t *Type) IsView() bool {
 	case TySlice, TySoaSlice, TyList, TyStr, TyMap:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
-		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TyResource:
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn, TyResource:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -581,7 +586,7 @@ func (t *Type) isIndexable() bool {
 	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows, TyMapKeys, TyMapValues:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TyResource:
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySoaColumn, TyResource:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -623,7 +628,7 @@ func (t *Type) Equal(other *Type) bool {
 		return false
 	case TyArray, TySoaArray:
 		return t.Len == other.Len && t.Elem.Equal(other.Elem)
-	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues:
+	case TySlice, TySoaSlice, TyList, TyOption, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn:
 		return t.Elem.Equal(other.Elem)
 	case TyMap:
 		return t.Key.Equal(other.Key) && t.Elem.Equal(other.Elem)
@@ -640,7 +645,7 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
-		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TyResource:
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
