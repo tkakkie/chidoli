@@ -43,8 +43,8 @@ of a lane, and never regroups them.
 `a += b`, `a -= b`, `a *= b`, `a /= b`, `m &= n` and `m |= n` follow 7.3 and 6.18. The place is evaluated once, and its old
 value is read as a whole before any lane is written. The operators are allowed in constant expressions.
 
-The operands are typed as 6.2 says, or 22.4 beside a vector, with no exception for a single number: the two of a binary operator are a pair, and the expected type of the whole
-is expected for each operand, but not for those of a comparison. Every other operator follows 6.4 as it stands: two operands of a pair with different types are E4001. Its table has no lanes and no
+The operands are typed as 6.2 says, or 22.4 beside a vector, with no exception for a single number: the two operands of `+`, `-`, `*`, `/`, `&`, `|` and of a comparison are a pair, and the expected type of the whole
+is expected for each operand of an operator, but not of a comparison. Every other operator follows 6.4 as it stands: two operands of a pair with different types are E4001. Its table has no lanes and no
 masks: `%` and `^` on either, arithmetic and comparisons on masks, `&`, `|` and `~` on lanes, and `and`, `or` and `not` on
 either are **E4002**. So is a shift, `<<=` and `>>=` included, whose left operand is of such a type; as its right operand, that type is E4015. A mask is no condition (E4003, 7.5).
 
@@ -210,7 +210,7 @@ With the flags of 14.9, C does what 22.1 asks for these types too. The accepted 
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| `+`, `-`, `*`, `/`, their `op=` or a comparison has `f32x4` or `f32x8` on one side and an `f32` or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`, with the type of the other operand (`f32x4` or `f32x8`), and an integer literal written as `2.0`. |
+| `+`, `-`, `*`, `/`, their `op=` or a comparison has `f32x4` or `f32x8` on one side and an `f32` or a number literal on the other (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`, with the type of the other operand (`f32x4` or `f32x8`). An integer literal needs a fraction there: `2.0` for `2`. |
 | `f32x8(...)` or `f32x4(...)` | E3005 | Write `let v: f32x8 = filled(x)`, or load the lanes with `load8(xs, i)`. |
 | `boolx8(...)` or `boolx4(...)` | E3005 | Write `let m: boolx8 = filled(x)`, or compare lanes. |
 | `filled` or `zeroed` beside lanes in a comparison | E4009 | A comparison does not give its operands a type. Bind the value first: `let limit: f32x8 = filled(x)`. |
