@@ -1973,7 +1973,9 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 // random programs, one at a time. A program whose output stays the same does
 // not show that the write happens, so a compiler that loses it would pass.
 // Some writes cannot show: an element copied to itself, a loop over no
-// elements, a set with a stale handle, and helpers that no program calls.
+// elements, a set with a stale handle, a write of the value that is there
+// already, and helpers that the program does not call. insert and remove are
+// not measured, since later statements need their handles.
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
 	const programs, minPercent = 60, 88
@@ -1999,11 +2001,15 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 			return nil
 		}})
 		if stop != nil {
+			if strings.HasPrefix(stop.Code, "E") { // found while running, as E5009 is
+				return "rejected"
+			}
 			out.WriteString("stop " + stop.Code)
 		}
 		return out.String()
 	}
 	total, seen := 0, 0
+	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
 		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
 		if !strings.Contains(src, "Pool[") && !strings.Contains(src, "soa [") {
@@ -2016,23 +2022,30 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 			t.Fatalf("program %d is rejected", idx)
 		}
 		var writes []int
+		var kinds []string
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
+				kinds = append(kinds, fmt.Sprintf("%s %T", fn, s))
 			}
 			return false
 		})
-		for _, w := range writes {
+		for i, w := range writes {
 			p := parse(src)
 			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
 			total++
-			if run(p) != want {
+			switch run(p) {
+			case "rejected":
+				t.Fatalf("program %d without statement %d (%s) is rejected", idx, w, kinds[i])
+			case want:
+				unseen[kinds[i]]++
+			default:
 				seen++
 			}
 		}
 	}
 	if total == 0 || seen*100 < total*minPercent {
-		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%", seen, total, minPercent)
+		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%; the others: %v", seen, total, minPercent, unseen)
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output", seen, total)
+	t.Logf("%d of %d writes to pools and columns show in the output; the others: %v", seen, total, unseen)
 }
