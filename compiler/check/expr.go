@@ -420,13 +420,14 @@ const (
 )
 
 func (c *checker) copyClass(t *checkedType) copyKind {
-	if t.owns() {
-		return copyForbidden
-	}
-	if t.generic != nil && t.layoutError != "" {
+	// A failed generic layout suppresses copy diagnostics except for owners.
+	if t.generic != nil && t.layoutError != "" && !t.owns() {
 		return copyUnknown
 	}
-	if t.generic != nil && !t.poolStruct {
+	if !t.valueOrUnknown() {
+		return copyForbidden
+	}
+	if t.generic != nil {
 		return c.symbolicCopyClass(t)
 	}
 	switch t.kind {
@@ -446,11 +447,8 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		}
 		return t.copyKind
 	case resourceKind, stringKind, sliceKind, listKind, arenaKind, poolKind, mapKind:
-		return copyForbidden
+		panic("non-value type passed valueOrUnknown")
 	case structKind:
-		if t.poolStruct {
-			return copyForbidden
-		}
 	default:
 		panic("unexpected copy type")
 	}

@@ -158,7 +158,8 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 		}
 		cond := c.builtinArgument(n, entry, 0, primitives["bool"], false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
-		if want == nil && a.known() && b.known() && (a.typ.view() || a.typ.managed() || a.typ.owns()) {
+		// Inferred select historically leaves Arena to the place-copy check.
+		if want == nil && a.known() && b.known() && !a.typ.valueOrUnknown() && a.typ.kind != arenaKind {
 			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
 			return invalid()
 		}

@@ -326,23 +326,6 @@ func (g *generator) endLine() {
 	}
 }
 
-func primitiveName(t check.Type) string {
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
-	switch t.Kind() {
-	case check.BoolKind:
-		return "bool"
-	case check.FloatKind:
-		return fmt.Sprintf("f%d", t.Bits())
-	case check.IntegerKind:
-		if t.Unsigned() {
-			return fmt.Sprintf("u%d", t.Bits())
-		}
-		return fmt.Sprintf("i%d", t.Bits())
-	default:
-		panic("expected a primitive type")
-	}
-}
-
 func (g *generator) cType(t check.Type) string {
 	if t == (check.Type{}) {
 		return "void"

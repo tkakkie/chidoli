@@ -33,7 +33,7 @@ func (g *generator) traceWrapper(fn *ast.Function, names functionNames, symbol s
 		typ := g.program.Resolve(p.Type)
 		arg := "chd_args->" + user(p.Name.Text)
 		if p.Mode.Kind == "" {
-			fmt.Fprintf(out, "    chd_put_%s(%s);\n", primitiveName(typ), arg)
+			fmt.Fprintf(out, "    chd_put_%s(%s);\n", typ.PrimitiveName(), arg)
 			continue
 		}
 		g.traceResources = true
@@ -59,9 +59,9 @@ func (g *generator) traceWrapper(fn *ast.Function, names functionNames, symbol s
 			if opening {
 				fmt.Fprintf(out, "    %s p = chd_opened();\n", g.cType(t.Elem()))
 			} else if len(outputs) == 0 {
-				fmt.Fprintf(out, "    return chd_get_%s();\n", primitiveName(t))
+				fmt.Fprintf(out, "    return chd_get_%s();\n", t.PrimitiveName())
 			} else {
-				fmt.Fprintf(out, "    %s chd_result = chd_get_%s();\n", g.cType(t), primitiveName(t))
+				fmt.Fprintf(out, "    %s chd_result = chd_get_%s();\n", g.cType(t), t.PrimitiveName())
 			}
 			if len(outputs) > 0 {
 				fmt.Fprintln(out, "    chd_more = false;")
@@ -87,7 +87,7 @@ func (g *generator) traceWrapper(fn *ast.Function, names functionNames, symbol s
 		} else if opening {
 			fmt.Fprintf(out, "    %s p = %s;\n    chd_opened(p);\n", g.cType(t.Elem()), call)
 		} else {
-			fmt.Fprintf(out, "    %s chd_result = %s;\n    chd_put_%s(chd_result);\n", g.cType(t), call, primitiveName(t))
+			fmt.Fprintf(out, "    %s chd_result = %s;\n    chd_put_%s(chd_result);\n", g.cType(t), call, t.PrimitiveName())
 		}
 		for _, data := range outputs {
 			fmt.Fprint(out, data)
@@ -139,7 +139,7 @@ func (g *generator) traceLayout(t check.Type) string {
 	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
 	switch t.Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
-		layout = ".scalar = CHD_HEX_" + primitiveName(t)
+		layout = ".scalar = CHD_HEX_" + t.PrimitiveName()
 	case check.ArrayKind:
 		layout = fmt.Sprintf(".count = %d, .element = &%s", t.Length(), g.traceLayout(t.Elem()))
 	case check.StructKind:
