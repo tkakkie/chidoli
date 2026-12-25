@@ -155,17 +155,20 @@ static HandleSlice alloc_zeroed_handles(Arena *a, int64_t n) {
 static double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) {
     double acc = 0.0;
     int64_t stale = 0;
+    uint64_t mix = 0;
     for (int64_t i = 0; i < order.len; i++) {
         OptItem res = pool_get(pool, order.p[i]);
         if (res.tag == 1) {
             Item item = res.val;
             acc += (double)(item.val * scale + item.weight) + (double)item.tag;
+            mix = mix * 31u + (uint64_t)item.tag;
         } else {
             stale += 1;
             acc -= 0.5;
+            mix = mix * 31u;
         }
     }
-    return acc + (double)stale * 0.25;
+    return acc + (double)stale * 0.25 + (double)((int64_t)mix % 1000003);
 }
 
 static void *bench_main(void *arg) {

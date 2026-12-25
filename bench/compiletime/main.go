@@ -394,17 +394,9 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var baseFE func(int) (feSample, error)
 	same := func(string) bool { return false }
 	if cfg.baseline != "" {
-		baseIDs, berr := frontEndIdentities("go", cfg.baseline, tmpDir)
-		var curIDs map[string]string
-		if berr == nil {
-			curIDs, err = frontEndIdentities("go", repoRoot, tmpDir)
-			if err != nil {
-				return 2, fmt.Errorf("item 1: %w", err)
-			}
-		} else {
-			fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", berr)
+		if same, err = compareWorkloads("go", cfg.baseline, repoRoot, tmpDir, os.Stderr); err != nil {
+			return 2, fmt.Errorf("item 1: %w", err)
 		}
-		same = sameWorkloads(baseIDs, curIDs)
 		measure := makeFrontEndBaselineRunner("go", cfg.baseline)
 		baseFE = func(iter int) (feSample, error) {
 			s, err := measure(iter)

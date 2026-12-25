@@ -1,13 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -465,6 +468,77 @@ func TestFrontEndIdentities(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join("..", "chidolifeid")); !os.IsNotExist(err) {
 		t.Fatalf("the identity program was written into the checkout: %v", err)
+	}
+}
+
+// writeGenModule makes a small checkout whose bench/gen has only the given
+// generators, and returns its directory.
+func writeGenModule(t *testing.T, gens ...feGenerator) string {
+	t.Helper()
+	dir := t.TempDir()
+	src := "package gen\n\nimport \"strconv\"\n"
+	for _, g := range gens {
+		src += fmt.Sprintf("\nfunc %s(n int) []byte { return []byte(\"%s:\" + strconv.Itoa(n)) }\n", g.name, g.name)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "bench", "gen"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{
+		"go.mod":           "module github.com/tkakkie/chidoli\n\ngo 1.21\n",
+		"bench/gen/gen.go": src,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// TestCompareWorkloadsPartialBaseline checks R-E4 (#794): a generator that
+// the baseline lacks is named and leaves only its own sub-benchmarks without
+// a baseline, so a slowdown of the others is still a regression. In the
+// current checkout a missing generator is an error.
+func TestCompareWorkloadsPartialBaseline(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs go run")
+	}
+	full := writeGenModule(t, feGenerators...)
+	for i, missing := range feGenerators {
+		t.Run("without_"+missing.name, func(t *testing.T) {
+			partial := writeGenModule(t, slices.Delete(slices.Clone(feGenerators), i, i+1)...)
+			var stderr bytes.Buffer
+			same, err := compareWorkloads("go", partial, full, t.TempDir(), &stderr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := stderr.String(); strings.Count(out, "no baseline for part of 1: Front end") != 1 || !strings.Contains(out, "identities for "+missing.name+" in ") {
+				t.Errorf("stderr = %q, want one line naming %s", out, missing.name)
+			}
+			var bc, cc int
+			_, rows, reg, err := compareFrontEnd(3, true, feConst(1000, 50, &bc), feConst(2000, 50, &cc), same)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reg {
+				t.Errorf("no regression reported without %s", missing.name)
+			}
+			for _, r := range rows {
+				want := "regression"
+				if r.bytes {
+					want = "recorded"
+				}
+				if strings.Contains(r.item, missing.name+"/") {
+					want = "no baseline (workload changed)"
+				}
+				if r.result != want {
+					t.Errorf("%s: result %q, want %q", r.item, r.result, want)
+				}
+			}
+
+			if _, err := compareWorkloads("go", full, partial, t.TempDir(), io.Discard); err == nil || !strings.Contains(err.Error(), "identities for "+missing.name+" in ") {
+				t.Errorf("error for the current checkout = %v, want one naming %s", err, missing.name)
+			}
+		})
 	}
 }
 

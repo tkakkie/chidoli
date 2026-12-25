@@ -11,18 +11,21 @@ let measured_frames: i64 = 1000
 fn lookup_pass(pool: ref Pool[Item], order: ref []Handle[Item], scale: f32) -> f64 {
     var acc: f64 = 0.0
     var stale: i64 = 0
+    var mix: i64 = 0
     for i in 0..order.len {
         match get(pool, order[i]) {
             Some(item) {
                 acc += f64(item.val * scale + item.weight) + f64(item.tag)
+                mix = wrapping_add(wrapping_mul(mix, 31), item.tag)
             }
             None {
                 stale += 1
                 acc -= 0.5
+                mix = wrapping_mul(mix, 31)
             }
         }
     }
-    return acc + f64(stale) * 0.25
+    return acc + f64(stale) * 0.25 + f64(mix % 1000003)
 }
 
 fn main() {
