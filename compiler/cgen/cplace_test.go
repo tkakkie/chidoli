@@ -91,6 +91,34 @@ fn main() {
 	}
 }
 
+// A row of more than 16 bytes goes through a helper, arrays in it as wrappers.
+func TestCColumnHelperArrays(t *testing.T) {
+	code := translateConstantData(t, `struct Tile {
+    kind: u8
+    links: [8]u16
+}
+
+fn visit(tiles: mut soa []Tile) {
+    tiles[1] = copy(tiles[0])
+}
+
+fn main() {
+    var fixed: soa [3]Tile = zeroed()
+    visit(mut fixed)
+}
+`)
+	for _, want := range []string{
+		"inline void chd_cols_0_read(",
+		"(*(chd_arr_0 *)&value->chdu_links) = (*(const chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]);",
+		"inline void chd_cols_0_write(",
+		"(*(chd_arr_0 *)&((chd_arr_0_data *)(void *)(columns.p + offset))[i]) = (*(const chd_arr_0 *)&value->chdu_links);",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("missing generated C %q", want)
+		}
+	}
+}
+
 // 20.1 and 20.4. Lower a pool row in each of the three operations and
 // borrow the rows as a slice without taking the address of the pool.
 func TestCPoolRowPlaces(t *testing.T) {

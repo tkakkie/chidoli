@@ -376,8 +376,9 @@ descend:
 		if place.kind == checker.ColumnElementPlace {
 			if i == 0 {
 				// The indices are already evaluated and the backing storage
-				// is fixed. Read a volatile pinned address once for the transfer.
-				if address != "" {
+				// is fixed. Read a volatile pinned address once for a helper;
+				// for a small row, a variable for it can cost more than the row.
+				if address != "" && place.sequence.Elem().Size() > maxInlineRow {
 					place = g.holdColumnBase(at, place, mode)
 				}
 				if step.load {

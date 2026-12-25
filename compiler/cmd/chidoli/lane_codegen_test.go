@@ -611,4 +611,30 @@ func TestWholeColumnStackFrames(t *testing.T) {
 			})
 		}
 	}
+	// An outer index that is a call pins the address of the inner columns.
+	for _, fields := range []string{"a: u8", "a: u8\n    b: u8", "a: u8\n    b: u8\n    c: i16", "a: f32\n    b: f32", "a: u8\n    b: [16]u8"} {
+		for i, stmt := range [][2]string{
+			{"w[ix(k)].t[ix(j)]", "w[ix(j)].t[ix(k)]"},
+			{"w[ix(k)].t[ix(j)]", "v"},
+			{"w[ix(k)].t[j]", "v"},
+			{"let a%d", "w[ix(k)].t[ix(j)]"},
+		} {
+			value := stmt[1]
+			if strings.Contains(fields, "[") {
+				value = "copy(" + value + ")" // 12.7: a row with an array is not copied without it.
+			}
+			for _, n := range []int{100, 300} {
+				t.Run(fmt.Sprintf("pinned/%s/%d/%d", strings.Join(strings.Fields(fields), ""), i, n), func(t *testing.T) {
+					t.Parallel()
+					var source strings.Builder
+					fmt.Fprintf(&source, "struct D {\n    %s\n}\n\nstruct W {\n    f: f32\n    t: soa [2]D\n}\n\nfn ix(x: u8) -> u8 {\n    return x\n}\n\nfn work(w: mut []W, v: D, k: u8, j: u8) {\n", fields)
+					for i := range n {
+						fmt.Fprintln(&source, "    "+strings.ReplaceAll(stmt[0], "%d", fmt.Sprint(i))+" = "+value)
+					}
+					source.WriteString("}\n\nfn main() {}\n")
+					checkLaneStackFrame(t, source.String(), 0, false, true)
+				})
+			}
+		}
+	}
 }
