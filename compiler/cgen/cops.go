@@ -941,6 +941,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 	}
 	counter := "chd_used"
 	if !external {
+		g.callees = append(g.callees, names.symbol)
 		if shared {
 			// At -O0 on ARM64, Clang can spill the global's address
 			// once per call. The alias bounds those spills with one

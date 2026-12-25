@@ -24,38 +24,80 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	if interrupted != 0 || err != nil {
 		return interrupted, err, nil
 	}
-	original, image := source, exe
-	for attempt := range 3 {
+	// compile compiles source and checks its frames. With link inputs it makes
+	// only an object, which finish links; otherwise it makes image.
+	compile := func(source, image string, stderr io.Writer) (object string, failures []stackFrameFailure, interrupted int, err, stackErr error) {
 		reportBase := image
-		var object string
 		if len(inputs) == 0 {
 			interrupted, err = signals.linkC(cc, source, image, stderr, generatedFlags, nil)
 		} else {
 			// LTO can write a report at the executable's report path.
 			// Check the generated object's reports before starting the linker.
-			reportBase = filepath.Join(dir, "generated")
+			reportBase = filepath.Join(filepath.Dir(source), "generated")
 			object = reportBase + ".o"
 			args := append(generatedFlags, "-c", source, "-o", object)
-			interrupted, err = signals.invokeCC(cc, dir, stderr, args)
+			interrupted, err = signals.invokeCC(cc, filepath.Dir(source), stderr, args)
 		}
 		if interrupted != 0 || err != nil {
-			return interrupted, err, nil
+			return object, nil, interrupted, err, nil
 		}
 		// Clang uses the output name. GCC can append the source stem.
 		stem := strings.TrimSuffix(filepath.Base(source), ".c")
-		failures, err := checkStackReports(frames, source, reportBase+".su", reportBase+"-"+stem+".su")
-		if err != nil {
-			return 0, nil, err
+		failures, stackErr = checkStackReports(frames, source, reportBase+".su", reportBase+"-"+stem+".su")
+		return object, failures, 0, nil, stackErr
+	}
+	// The last step with --link is not part of the compilation whose diagnostics
+	// 11.8 speaks of: it is the same with and without the marks.
+	finish := func(object, image string) (int, error, error) {
+		if object != "" {
+			interrupted, err := signals.linkC(cc, object, exe, stderr, linkFlags, inputs)
+			return interrupted, err, nil
+		}
+		if image != exe {
+			return 0, os.Rename(image, exe), nil
+		}
+		return 0, nil, nil
+	}
+	if len(frames.Inline) != 0 {
+		// Whatever fails here, the builds below decide, and only they report.
+		inlineDir := filepath.Join(dir, "inline")
+		inlined, image := filepath.Join(inlineDir, filepath.Base(source)), filepath.Join(inlineDir, filepath.Base(exe))
+		var output bytes.Buffer
+		var object string
+		var failures []stackFrameFailure
+		var stackErr error
+		err := os.Mkdir(inlineDir, 0700)
+		if err == nil {
+			err = writeInline(source, inlined, frames.Inline)
+		}
+		if err == nil {
+			object, failures, interrupted, err, stackErr = compile(inlined, image, &output)
+			if interrupted != 0 {
+				return interrupted, nil, nil
+			}
+		}
+		if err == nil && stackErr == nil && len(failures) == 0 && output.Len() == 0 {
+			return finish(object, image)
+		}
+		// Make room: the space for temporary files may be what was missing.
+		_ = os.RemoveAll(inlineDir)
+		missing := slices.ContainsFunc(failures, func(f stackFrameFailure) bool { return f.missing })
+		if err != nil || stackErr != nil || output.Len() != 0 || missing {
+			// The next build may not have this failure, so this one stores
+			// no result (12.9), as after a diagnostic.
+			if diagnostics, ok := stderr.(*compilerDiagnostics); ok {
+				diagnostics.written = true
+			}
+		}
+	}
+	original, image := source, exe
+	for attempt := range 3 {
+		object, failures, interrupted, err, stackErr := compile(source, image, stderr)
+		if interrupted != 0 || err != nil || stackErr != nil {
+			return interrupted, err, stackErr
 		}
 		if len(failures) == 0 {
-			if object != "" {
-				interrupted, err = signals.linkC(cc, object, exe, stderr, linkFlags, inputs)
-				return interrupted, err, nil
-			}
-			if image != exe {
-				return 0, os.Rename(image, exe), nil
-			}
-			return 0, nil, nil
+			return finish(object, image)
 		}
 		marked := make(map[string]bool)
 		for _, failure := range failures {
@@ -96,21 +138,21 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	panic("unreachable stack check")
 }
 
-func writeStackRetry(source, retry string, costs map[string]int64, marked map[string]bool) (err error) {
-	in, err := os.Open(source)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(retry)
-	if err != nil {
-		return err
-	}
-	defer func() { err = errors.Join(err, out.Close()) }()
-	reader, writer := bufio.NewReader(in), bufio.NewWriter(out)
+// writeInline copies the C at source with functions marked to be always inlined.
+func writeInline(source, marked string, functions map[string]bool) error {
+	return rewriteC(source, marked, "", func(line string) string {
+		if name, definition := cgen.InlineDefinition(line); functions[name] {
+			return definition
+		}
+		return line
+	})
+}
+
+func writeStackRetry(source, retry string, costs map[string]int64, marked map[string]bool) error {
+	preamble := ""
 	if len(marked) != 0 {
 		// Clang also defines __GNUC__.
-		const preamble = `#if defined(__clang__)
+		preamble = `#if defined(__clang__)
 #define CHD_STACK_UNOPTIMIZED __attribute__((optnone))
 #elif defined(__GNUC__)
 #define CHD_STACK_UNOPTIMIZED __attribute__((optimize("O0")))
@@ -118,41 +160,64 @@ func writeStackRetry(source, retry string, costs map[string]int64, marked map[st
 #define CHD_STACK_UNOPTIMIZED
 #endif
 `
-		if _, err := writer.WriteString(preamble); err != nil {
-			return err
-		}
 	}
 	seen := make(map[string]bool)
-	for {
-		line, err := reader.ReadString('\n')
-		if err != nil && err != io.EOF {
-			return err
+	err := rewriteC(source, retry, preamble, func(line string) string {
+		name, definition := cgen.StackRetryDefinition(line)
+		if costs[name] <= 0 {
+			return line
 		}
-		if name, definition := cgen.StackRetryDefinition(line); costs[name] > 0 {
-			line = definition
-			seen[name] = true
-			if marked[name] {
-				line = "CHD_STACK_UNOPTIMIZED " + line
-			}
+		seen[name] = true
+		if marked[name] {
+			return "CHD_STACK_UNOPTIMIZED " + definition
 		}
-		if _, err := writer.WriteString(line); err != nil {
-			return err
-		}
-		if err == io.EOF {
-			break
-		}
+		return definition
+	})
+	if err != nil {
+		return err
 	}
 	for name, cost := range costs {
 		if cost > 0 && !seen[name] {
 			return errMissingRetryDefinition
 		}
 	}
-	return writer.Flush()
+	return nil
+}
+
+// rewriteC copies the C at source, after preamble, with each line changed by rewrite.
+func rewriteC(source, target, preamble string, rewrite func(line string) string) (err error) {
+	in, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.Create(target)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, out.Close()) }()
+	reader, writer := bufio.NewReader(in), bufio.NewWriter(out)
+	if _, err := writer.WriteString(preamble); err != nil {
+		return err
+	}
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if _, err := writer.WriteString(rewrite(line)); err != nil {
+			return err
+		}
+		if err == io.EOF {
+			return writer.Flush()
+		}
+	}
 }
 
 type stackFrameFailure struct {
-	name string
-	err  error
+	name    string
+	err     error
+	missing bool
 }
 
 type stackUsage struct {
@@ -171,11 +236,12 @@ func checkStackReports(frames cgen.StackFrames, source string, paths ...string) 
 	var failures []stackFrameFailure
 	add := func(name string, exact bool) {
 		u := usage[name]
-		if exact && !u.exact || !u.seen {
+		missing := exact && !u.exact || !u.seen
+		if missing {
 			u.err = fmt.Errorf("missing C stack usage report for %s", name)
 		}
 		if u.err != nil {
-			failures = append(failures, stackFrameFailure{name, u.err})
+			failures = append(failures, stackFrameFailure{name, u.err, missing})
 		}
 	}
 	for name, cost := range frames.Costs {
