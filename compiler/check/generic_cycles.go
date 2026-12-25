@@ -2,6 +2,7 @@ package check
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -64,13 +65,12 @@ func (c *checker) genericDependencies(decls []ast.Decl) map[ast.Decl][]ast.Decl 
 				edges[u.owner] = append(edges[u.owner], d)
 			}
 		case *ast.AppliedType:
-			switch t.Name.Unqualified() {
-			case ast.OptionName, ast.ResultName:
+			info := builtin.Types[t.Name.Unqualified()]
+			if info.StoresArgs {
 				for _, arg := range t.Args {
 					todo = append(todo, use{u.owner, arg})
 				}
-			case ast.ListName, ast.HandleName, ast.PoolName, ast.MapName:
-			default:
+			} else if info.Arity == 0 {
 				d := c.dependency(t.Name)
 				if g := c.generics[d]; g != nil && c.records[d] != nil && len(g.params) == len(t.Args) {
 					edges[u.owner] = append(edges[u.owner], d)

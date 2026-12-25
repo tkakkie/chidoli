@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -12,8 +13,12 @@ const vectorComponents = "xyzw"
 
 var vectors = func() [5]*checkedType {
 	var types [5]*checkedType
-	for width := 2; width <= 4; width++ {
-		record := &ast.Struct{Name: lexer.Token{Text: fmt.Sprintf("Vec%d", width)}}
+	for name, info := range builtin.Types {
+		width := info.VectorWidth
+		if width == 0 {
+			continue
+		}
+		record := &ast.Struct{Name: lexer.Token{Text: name}}
 		t := &checkedType{
 			kind: structKind, record: record, vectorWidth: width,
 			size: int64(4 * width), align: 4, depth: 1,

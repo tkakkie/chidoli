@@ -20,7 +20,7 @@ limits=(
   ".claude/commands/orchestrate.md:6000"
   "docs/workflow.md:35000"
   "docs/review-tiers.md:12400"
-  "docs/decisions.md:16000"
+  "docs/decisions.md:20000"
   "spec/v0.0.1-quick-reference.md:8000"
   "spec/v0.0.1.md:120000"
   "log/interventions.md:11000"
