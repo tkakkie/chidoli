@@ -1,0 +1,7 @@
+// rule: 28.1, 25.1
+// expect: compile-error E4020 line 5 column 20
+fn main() {
+    arena frame(64) {
+        let m: Map[boolx4, i64] = alloc_map(mut frame, 1)
+    }
+}

@@ -1,4 +1,4 @@
-// rule: 28.2, 7.3, 6.2
+// rule: 28.2, 7.3, 6.1, 6.2
 // expect: compile-error E4001 line 5 column 10
 fn main() {
     var v: f32x8 = zeroed()

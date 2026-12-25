@@ -1,4 +1,4 @@
-// rule: 28.1, 2.6, 4.2
+// rule: 28.4, 2.6, 4.2
 // expect: compile-error E3002 line 3 column 4
 fn load4() {}
 
