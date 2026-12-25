@@ -196,13 +196,13 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (also at the ends of 23 to 29; not all rules are named here):
+**13.4** Compile error codes (and at the ends of 23 to 29; not all rules are named here):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
 | E1001 | 2.1, 2.3 | Invalid byte or character, identifier starting with `_` |
 | E1002 | 2.7, 2.8 | Malformed number literal |
-| E1003 | 2.10 | Symbol Chidoli does not have |
+| E1003 | 2.10 | Symbol not in Chidoli |
 | E1004 | 1.2, 2.5 | Reserved word |
 | E1005 | 2.11 | Semicolon |
 | E1006 | 2.2 | Block comment |
