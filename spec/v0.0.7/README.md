@@ -13,6 +13,8 @@ code a conforming compiler reports. This draft starts with the rules and
 numbers of [v0.0.6](../v0.0.6/README.md), revision 13. Until a section is
 changed for v0.0.7, it keeps that text, also where it names v0.0.6.
 
+A [quick reference](../v0.0.7-quick-reference.md) for writing programs sums it up.
+
 The new syntax is confirmed ([#818](https://github.com/tkakkie/chidoli/pull/818)).
 Its design is in
 [`docs/design/syntax-v0.0.7.md`](../../docs/design/syntax-v0.0.7.md) and
