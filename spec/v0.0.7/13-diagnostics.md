@@ -196,13 +196,13 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (also at the ends of 23, 24, 26 and 27; their rules and those of 25 are not all named here):
+**13.4** Compile error codes (also at the ends of 23 to 29; not all rules are named here):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
 | E1001 | 2.1, 2.3 | Invalid byte or character, identifier starting with `_` |
 | E1002 | 2.7, 2.8 | Malformed number literal |
-| E1003 | 2.10 | Symbol that Chidoli does not have |
+| E1003 | 2.10 | Symbol Chidoli does not have |
 | E1004 | 1.2, 2.5 | Reserved word |
 | E1005 | 2.11 | Semicolon |
 | E1006 | 2.2 | Block comment |
@@ -225,11 +225,11 @@ are not such cases.
 | E3005 | 4.6, 5.16 | Name used in the wrong role |
 | E3006 | 4.7 | Missing or wrong `main` |
 | E3007 | 4.8 | Bad or repeated name in C |
-| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1–7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5, 22.4, 22.5 | Type mismatch |
+| E4001 | 5.13–5.15, 6.1, 6.2, 6.4, 6.12, 6.15, 6.16, 6.19, 7.1–7.3, 7.5, 7.6, 7.8, 7.9, 10.2, 10.8, 20.1, 20.3, 21.5, 21.10, 22.4, 22.5 | Type mismatch |
 | E4002 | 5.13, 5.15, 5.17, 6.3, 6.4, 7.5, 22.3, 22.4 | Operator not defined for the type |
 | E4003 | 7.5 | Condition is not `bool` |
 | E4004 | 6.3 | Literal out of range for its type |
-| E4005 | 5.13, 5.17, 6.11, 7.10, 20.1, 22.6 | Unknown field or case |
+| E4005 | 5.13, 5.17, 6.11, 7.10, 20.1, 21.10, 22.6 | Unknown field or case, or misused column |
 | E4006 | 6.12 | Indexing a type that has no elements, or a non-integer index |
 | E4007 | 5.13–5.15, 6.14, 6.19, 7.10, 10.2, 22.5 | Wrong number of arguments, or a payload missing or not wanted |
 | E4008 | 6.15 | Struct literal fields missing, extra, duplicated or out of order |

@@ -218,7 +218,7 @@ in an arena that is full.
 | `ps.f` in any other place that is E4005 by 21.10 | E4005 | A column can only be passed: `total(ps.f)`, or `fill(mut ps.f)`. Write `ps[i].f` for one element. |
 | `ps.len` as the argument for a slice, if the elements have a field `len` | E4001 | `ps.len` is the number of elements. Rename the field `len` to pass its column. |
 
-The fourth row is about values that have a type. An array literal that is E4001 by 21.5 has none, and needs no help line.
+The two rows with E4005 hold only if `f` is a field of the element type and `ps` a place of a column type. The fourth row is about values that have a type. An array literal that is E4001 by 21.5 has none, and needs no help line.
 
 **21.8** Translation to C. This continues 14. `T` has the fields `f1: F1` to `fm: Fm`
 with the C types `C1` to `Cm` that they have as fields (14.16); so a field `[2]u8` gives the column `uint8_t chdu_f1[N][2]`.
@@ -297,11 +297,11 @@ With `n` greater than `ps.len` it stops with R0201 at the `[` of the first `ps[i
 Accepted, but never with the pragma: the body `sum += ps[i].pos.x` for a `var sum: f32` declared before the loop (3), and the body
 `ps[i].pos = ps[i - 1].pos` (2 and 4).
 
-**21.10** Columns as arguments. If `ps` is a place of a column type whose elements have a field `f: F`, `ps.f` names the column of `f`. It is a place rooted where
+**21.10** Columns as arguments. If `ps` is a place of a column type whose elements have a field `f: F` other than `len`, `ps.f` names the column of `f`. It is a place rooted where
 `ps` is (9.2, 6.20), with no type of its own, and is written in one way only: as the whole argument for a parameter `ref []F` or `mut []F` of a function, a built-in or an external
 function, possibly in parentheses for `ref`. The parameter is then a slice of the elements of the column: its length is `ps.len` when the argument is evaluated, and its element `i` is `ps[i].f`.
 
-- **Its type.** For a parameter `ref []G` or `mut []G` with another type `G` it is E4001, at the first token of the argument (after `mut`). In 24.4 it is taken as a slice of `F`, as the rows of a pool are of their elements.
+- **Its type.** For a parameter `ref []G` or `mut []G` with another type `G` it is E4001, at the first token of the argument (after `mut`). In step 4 of 24.4, for a parameter that is written `ref []G` or `mut []G`, and for no other, it is taken as a slice of `F` first.
 - **`mut`.** 6.20 holds: `ps` is rooted in a `var` local or a `mut` parameter, otherwise E5003. A column is one piece of memory, so 21.4 never gives E5012 for it. As for any argument with a mode, `ps` must be initialized (8.1).
 - **Exclusivity.** The path of `ps.f` (8.7) is the path of `ps`, an index step and the field step `f`: that of `ps[i].f`. So while it is passed as `mut`, it overlaps
   `ps`, `ps.len`, `ps[j]`, `ps[j].f` with every part of it, `ps.f` once more, and every place that contains `ps` (E5009). It overlaps no `ps[j].g` and no `ps.g` for another field `g`: they share no byte (21.2).
@@ -309,7 +309,7 @@ function, possibly in parentheses for `ref`. The parameter is then a slice of th
 - **Escape.** The parameter is a slice like any other, and lives until the call returns. What 21.4 says of names for the same element holds for its elements too.
 - **`len`.** `ps.len` is always the number of elements. So the column of a field `len` cannot be passed: `total(ps.len)` is E4001, as for any `i64`.
 - **Every other use** of `ps.f` is **E4005**, at `f`: as a value, as a target, with `.len`, a field or an index after it, as an argument for a parameter of any other kind of type, `ref soa []T` included,
-  and if `ps` is no place. Where its expected type is unknown (13.3), as in an argument with E4021 or of a function that does not exist, it has no error of its own. A name that is no field of `T` is E4005 everywhere, a swizzle included.
+  and if `ps` is no place. Where its expected type is unknown (13.3), as in an argument with E4021 or of a function that does not exist, it has no error of its own. A name other than `len` that is no field of `T` is E4005 everywhere, a swizzle included.
 
 A field that is itself an array or a column array is one element of the slice. For a field `cells: soa [8]Cell` of the elements of `ps`, `ps.cells` is an argument for `ref []soa [8]Cell`, `ps[i].cells.heat` with
 `heat: f32` in `Cell` one for `ref []f32`, and `ps.cells.heat` is E4005 at `cells`.
@@ -351,7 +351,7 @@ fn main() {
 ```
 
 Rejected, in that `main`: `add(mut ps.x, ps.x)` and `scale(mut ps.x, ps[0].x)` with `fn scale(xs: mut []f32, by: f32)` (E5009 at the `mut`), `add(ps.x, ps.vx)` (E4021), `count(ps.x)` with
-`fn count(xs: ref []i64)` (E4001 at `ps`), `let xs = ps.x`, `print(ps.x)`, `ps.x.len`, `ps.x[0] = 1.0` and `total(make().x)` with `fn make() -> soa [3]Dot` (E4005 at `x`), `total(ps.y)` (E4005 at `y`),
+`fn count(xs: ref []i64)` (E4001 at `ps`), `let xs = ps.x`, `print(ps.x)`, `print(ps.x.len)`, `ps.x[0] = 1.0` and `print(total(make().x))` with `fn make() -> soa [3]Dot` (E4005 at `x`), `print(total(ps.y))` (E4005 at `y`),
 and `add(mut fixed.x, ps.vx)` after `let fixed = copy(ps)` (E5003 at `fixed`).
 Accepted there: `store4(mut wide.x, 0, load4(wide.vx, 0))` with `var wide: soa [4]Dot = zeroed()`.
 
