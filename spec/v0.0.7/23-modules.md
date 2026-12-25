@@ -65,7 +65,7 @@ but its name stays a module name for the grammar (3.23).
 A declaration of another module is named by the module name, `.` and its name: `score.total`. This is the only way: its
 name alone means nothing in this file, and there is no such form for the declarations of the file itself. Such a pair is a **name** wherever this specification speaks
 of the name of a function, type or global constant, that of the union in a `case_value` or a pattern too, not a field access: so `score.limit` is a constant expression (6.9) in
-`[score.limit]i32`, and a constant whose value 30.1 takes.
+`[score.limit]i32`, and in 30.1 it is the name of a global constant, with its value as the range.
 
 - A pair whose second name is no top-level declaration of that module is error **E3001**.
 - A pair in the wrong role is **E3005** (4.6), and so is a module name without a `.` after it.
