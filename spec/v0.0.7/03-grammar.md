@@ -5,10 +5,11 @@ are in double quotes. `NL` is the terminator from 2.12. The grammar does not
 describe line layout; rules 3.10 and 3.11 add it.
 
 ```ebnf
-program      = { import_decl NL } { [ "pub" ] top_decl NL } EOF ;
+program      = { import_decl NL } { ( [ "pub" ] top_decl | marked_decl ) NL } EOF ;
 import_decl  = "import" ident ;            (* section 23 *)
 top_decl     = fn_decl | struct_decl | union_decl | distinct_decl
              | resource_decl | extern_decl | global_let ;
+marked_decl  = "@noalloc" NL [ "pub" ] ( fn_decl | extern_decl ) ;    (* section 29 *)
 
 fn_decl      = "fn" ident [ type_params ] "(" [ param { "," param } [ "," ] ] ")"
                [ "->" type ] block ;

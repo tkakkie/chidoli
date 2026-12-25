@@ -170,7 +170,7 @@ fn main() {
 }
 ```
 
-**23.12** Anchors. In 13.3, 11.2, 24 and the lists of 12, "the name" of what a pair names is its second name, and "the first token" of an
+**23.12** Anchors. In 13.3, 11.2, 24, 29 and the lists of 12, "the name" of what a pair names is its second name, and "the first token" of an
 expression, a type, a pattern or a target that begins with a pair is the module name.
 
 | Code | Anchor |

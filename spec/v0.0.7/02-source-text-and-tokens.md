@@ -134,7 +134,7 @@ Rejected: `let d = a--b` (E1003).
 
 **2.10** These character sequences are error **E1003**, with the help text
 from section 13.5 where one is listed: `&&`, `||`, `!` (not followed by `=`), `++`, `--`, `:=`,
-`..=`, `?.`, `??`, `@`, `$`, `#`, `'`, `` ` ``, and `\` outside a string literal. Inside a
+`..=`, `?.`, `??`, `@` (except in the mark `@noalloc`, 29.1), `$`, `#`, `'`, `` ` ``, and `\` outside a string literal. Inside a
 string literal none of them is an error of this rule. A `&` is also error **E1003**
 when the token before it (counting the `NL` of 2.12) is not an identifier, a
 literal, `true`, `false`, `)`, `]`, `}` or `?`, or when there is no token before it — that is, when it cannot be the binary
@@ -155,7 +155,7 @@ Rejected: `let x = 1;` (E1005).
 **2.12** Automatic terminators. When the lexer reaches a newline or the end
 of the file, it inserts a terminator token `NL` if the last token on the
 line is one of: an identifier, an integer, float or string literal, `true`, `false`,
-`break`, `continue`, `return`, `)`, `]`, `}`, `?`. A comment at the end of a line
+`break`, `continue`, `return`, `)`, `]`, `}`, `?`, `@noalloc`. A comment at the end of a line
 is ignored: the last token before it decides. Lines that are blank or contain
 only a comment insert nothing. The file need not end with a newline.
 

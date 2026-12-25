@@ -169,6 +169,9 @@ is accepted ("success" tests catch rules that are too strict).
 - Columns as arguments (21.10): of column arrays and column slices, for fields of every kind of type, for `ref` and `mut`, to functions, generic functions, built-ins
   and C, inside structs and nested column arrays, of length 0; what is written through one column seen in `ps[i].f` and in no other column; 8.7 against
   every place that overlaps and one of each kind that does not; every use that is E4005, E4001, E4021, E5001 or E5003; a field `len`, also after `mut` (E5008); a column in a constant expression (E7002).
+- The mark `@noalloc` (29): each of the things that take memory, directly, over one and over several calls, through other modules, generic functions, circles, `defer`, conditions, literals
+  and arguments; the walk that ends at a mark; marked and unmarked external functions; several errors in one function and in several; everything that 29.2 allows; and that a program gives the same
+  output and the same C if an empty line takes the place of each mark on a function.
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
   ties where an operation, conversion or literal can have them; `sqrt` at run time, and E7002 for it in a constant
   expression; `a * b + c` and regrouped sums giving the results of rounding each step; `x / s` where it differs from
