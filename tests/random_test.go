@@ -1,6 +1,7 @@
 package tests
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/tkakkie/chidoli/interp"
 )
 
 const (
@@ -1867,4 +1870,169 @@ func TestVecVarDeclRe(t *testing.T) {
 			t.Errorf("vecVarDeclRe on %q = %t, want %t", line, got, want)
 		}
 	}
+}
+
+// poolSoaTarget reports whether e, the target of an assignment or an argument
+// with mut in the function fn, lies in the rows of a pool or in a column.
+func poolSoaTarget(e interp.Expr, fn string) bool {
+	switch x := e.(type) {
+	case *interp.FieldExpr:
+		return x.IsRows || poolSoaTarget(x.Base, fn)
+	case *interp.IndexExpr:
+		if isSoa(x.Base.GetType()) {
+			return true
+		}
+		// The parameter of this helper is a slice, but it always gets rows.
+		if id, ok := x.Base.(*interp.IdentExpr); ok && fn == "pool_touch_st" && id.Name == "rows" {
+			return true
+		}
+		return poolSoaTarget(x.Base, fn)
+	}
+	return false
+}
+
+func isSoa(t *interp.Type) bool {
+	return t != nil && (t.Kind == interp.TySoaArray || t.Kind == interp.TySoaSlice)
+}
+
+// writesPoolSoa reports whether the statement s of the function fn itself
+// writes to a pool or a column.
+func writesPoolSoa(s interp.Stmt, fn string) bool {
+	switch st := s.(type) {
+	case *interp.AssignStmt:
+		return poolSoaTarget(st.Target, fn)
+	case *interp.CallStmt:
+		for i, isMut := range st.Call.ArgMut {
+			if !isMut {
+				continue
+			}
+			arg := st.Call.Args[i]
+			t := arg.GetType()
+			if poolSoaTarget(arg, fn) || isSoa(t) || t != nil && (t.Kind == interp.TyPool || t.IsPoolStruct) {
+				return true
+			}
+		}
+	case *interp.MatchStmt:
+		c, ok := st.Subject.(*interp.CallExpr)
+		return ok && c.Kind == interp.CallSet
+	}
+	return false
+}
+
+// walkStmts numbers the statements of p in source order and calls visit with
+// each. If visit returns true, the statement is deleted and the walk ends.
+func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bool) {
+	n := 0
+	var walk func(b *interp.Block, fn string) bool
+	walk = func(b *interp.Block, fn string) bool {
+		if b == nil {
+			return false
+		}
+		for i, s := range b.Stmts {
+			if visit(n, s, fn) {
+				b.Stmts = append(b.Stmts[:i], b.Stmts[i+1:]...)
+				return true
+			}
+			n++
+			var inner []*interp.Block
+			switch st := s.(type) {
+			case *interp.MatchStmt:
+				for _, a := range st.Arms {
+					inner = append(inner, a.Body)
+				}
+			case *interp.IfStmt:
+				inner = append(inner, st.Then)
+				if st.Else != nil {
+					inner = append(inner, &interp.Block{Stmts: []interp.Stmt{st.Else}})
+				}
+			case *interp.Block:
+				inner = append(inner, st)
+			case *interp.ForRangeStmt:
+				inner = append(inner, st.Body)
+			case *interp.ForCondStmt:
+				inner = append(inner, st.Body)
+			case *interp.ArenaStmt:
+				inner = append(inner, st.Body)
+			}
+			for _, in := range inner {
+				if walk(in, fn) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, fn := range p.Funcs {
+		if walk(fn.Body, fn.Name) {
+			return
+		}
+	}
+}
+
+// TestRandomPoolSoaWritesObserved deletes each write to a pool or a column from
+// random programs, one at a time. A program whose output stays the same does
+// not show that the write happens, so a compiler that loses it would pass.
+// Some writes cannot show: an element copied to itself, a loop over no
+// elements, a set with a stale handle, and helpers that no program calls.
+func TestRandomPoolSoaWritesObserved(t *testing.T) {
+	t.Parallel()
+	const programs, minPercent = 60, 88
+	parse := func(src string) *interp.Program {
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("lex: %v", err)
+		}
+		p, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("parse: %v", err)
+		}
+		return p
+	}
+	run := func(p *interp.Program) string {
+		cp, err := interp.Check(p)
+		if err != nil {
+			return "rejected"
+		}
+		var out bytes.Buffer
+		stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
+			out.Write(b)
+			return nil
+		}})
+		if stop != nil {
+			out.WriteString("stop " + stop.Code)
+		}
+		return out.String()
+	}
+	total, seen := 0, 0
+	for idx, found := 0, 0; found < programs; idx++ {
+		src, _ := generateStructuredProgramWithStats(newRNG(defaultRandomSeed, idx))
+		if !strings.Contains(src, "Pool[") && !strings.Contains(src, "soa [") {
+			continue
+		}
+		found++
+		whole := parse(src)
+		want := run(whole)
+		if want == "rejected" {
+			t.Fatalf("program %d is rejected", idx)
+		}
+		var writes []int
+		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
+			if writesPoolSoa(s, fn) {
+				writes = append(writes, n)
+			}
+			return false
+		})
+		for _, w := range writes {
+			p := parse(src)
+			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+			total++
+			if run(p) != want {
+				seen++
+			}
+		}
+	}
+	if total == 0 || seen*100 < total*minPercent {
+		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%", seen, total, minPercent)
+	}
+	t.Logf("%d of %d writes to pools and columns show in the output", seen, total)
 }

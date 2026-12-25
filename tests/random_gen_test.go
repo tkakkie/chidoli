@@ -2220,7 +2220,9 @@ fn pool_touch_st(rows: mut []%s, v: %s) {
 }
 
 fn pool_read_st(rows: ref []%s) -> i64 {
-    return rows.len
+`, sT, stT, stT, valExpr, stT)
+	g.emitPrintAll("rows", g.poolStructElemType, "    ")
+	g.wf(`    return rows.len
 }
 
 fn pworld_step(w: mut PWorld, v: %s) {
@@ -2251,7 +2253,7 @@ fn pworld_peek(w: ref PWorld) {
     print(pool_read_s(w.nums.rows))
 }
 
-`, sT, stT, stT, valExpr, stT, sT)
+`, sT)
 }
 
 func (g *structGen) distinctLitPair(t genType) (string, string) {
@@ -2344,6 +2346,8 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.wf("    arena %s(%d) {\n", ar, arCap)
 
 	// 1. Standalone scalar pool
+	sv0, sv1 := g.distinctLitPair(sT)
+	stv0, stv1 := g.distinctLitPair(stT)
 	ps := g.freshVar()
 	g.cov[covPoolScalar]++
 	g.wf("%svar %s: Pool[%s] = alloc_pool(mut %s, %d)\n", ind, ps, sName, ar, capS)
@@ -2372,14 +2376,16 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 
 	// set live handle
 	g.cov[covPoolSet]++
-	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", ps, hs, g.genExpr(scope, sT, 1, true).code), sT, ind)
+	nv := g.freshVar()
+	g.wf("%slet %s: %s = select(%s.rows[1] == %s, %s, %s)\n", ind, nv, sName, ps, sv0, sv1, sv0)
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", ps, hs, nv), sT, ind)
 
 	// iterate over rows (20.1), including parenthesized forms and slice arg
 	li := g.freshVar()
 	g.cov[covPoolRowsIter]++
 	g.wf("%sfor %s in 0..%s.rows.len {\n", ind, li, ps)
 	g.wf("%s    print(%s.rows[%s])\n", ind, ps, li)
-	g.wf("%s    %s.rows[%s] = %s\n", ind, ps, li, g.genExpr(scope, sT, 1, true).code)
+	g.wf("%s    %s.rows[%s] = select(%s.rows[%s] == %s, %s, %s)\n", ind, ps, li, ps, li, sv0, sv1, sv0)
 	g.wf("%s}\n", ind)
 	g.wf("%sif (%s.rows).len > 0 {\n%s    print((%s.rows)[0])\n%s}\n", ind, ps, ind, ps, ind)
 	g.cov[covPoolRowsSlice]++
@@ -2391,8 +2397,8 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 
 	// Give rows distinct values before removing row 0, then verify moved row
 	// value, handle_at(ps, 0), and get(ps, old moved handle) right after removal.
-	sv0, sv1 := g.distinctLitPair(sT)
-	g.wf("%s%s.rows[0] = %s\n%s%s.rows[1] = %s\n", ind, ps, sv0, ind, ps, sv1)
+	g.wf("%s%s.rows[0] = select(%s.rows[0] == %s, %s, %s)\n", ind, ps, ps, sv0, sv1, sv0)
+	g.wf("%s%s.rows[1] = select(%s.rows[0] == %s, %s, %s)\n", ind, ps, ps, sv0, sv1, sv0)
 	g.cov[covPoolRemove]++
 	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", ps, hs), sT, ind)
 	g.wf("%sprint(%s.rows.len)\n%sprint(handle_at(%s, 0) == %s[1])\n%sprint(%s.rows[0])\n", ind, ps, ind, ps, hs, ind, ps)
@@ -2400,7 +2406,7 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.cov[covPoolGet]++
 	// The old bytes of the moved row still hold its value, so only a new value
 	// shows that the handle finds the row's new place.
-	g.wf("%s%s.rows[0] = %s\n", ind, ps, sv0)
+	g.wf("%s%s.rows[0] = select(%s.rows[0] == %s, %s, %s)\n", ind, ps, ps, sv0, sv1, sv0)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", ps, hs), sT, ind)
 	g.cov[covPoolGet]++
 	g.cov[covPoolSet]++
@@ -2426,31 +2432,28 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	hst := g.freshVar()
 	g.wf("%svar %s: [2]Handle[%s] = zeroed()\n", ind, hst, stName)
 	g.wf("%s%s[0] = insert(mut %s, %s)\n", ind, hst, pst, g.genExpr(scope, stT, 1, true).code)
-	g.wf("%s%s[1] = insert(mut %s, %s)\n", ind, hst, pst, g.genExpr(scope, stT, 1, true).code)
+	g.wf("%s%s[1] = insert(mut %s, %s)\n", ind, hst, pst, stv1)
 	g.cov[covPoolHandleArray]++
 	g.cov[covPoolInsert] += 2
 
 	g.cov[covPoolGet]++
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", pst, hst), stT, ind)
 	g.cov[covPoolSet]++
-	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, g.genExpr(scope, stT, 1, true).code), stT, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, stv0), stT, ind)
 
-	li2 := g.freshVar()
 	g.cov[covPoolRowsIter]++
-	g.wf("%sfor %s in 0..%s.rows.len {\n", ind, li2, pst)
-	g.emitUseValue(fmt.Sprintf("%s.rows[%s]", pst, li2), stT, ind+"    ")
-	g.wf("%s}\n", ind)
+	g.emitPrintAll(pst+".rows", stT, ind)
 	g.cov[covPoolRowsSlice] += 2
-	g.wf("%spool_touch_st(mut %s.rows, %s)\n", ind, pst, g.genExpr(scope, stT, 1, true).code)
+	g.wf("%spool_touch_st(mut %s.rows, %s)\n", ind, pst, stv1)
 	g.wf("%sprint(pool_read_st(%s.rows))\n", ind, pst)
 
-	stv0, stv1 := g.distinctLitPair(stT)
+	// The two rows trade values, so both writes show and the rows stay distinct.
 	g.wf("%s%s.rows[0] = %s\n%s%s.rows[1] = %s\n", ind, pst, stv0, ind, pst, stv1)
 	g.cov[covPoolRemove]++
 	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", pst, hst), stT, ind)
 	g.cov[covPoolHandleAt]++
 	g.wf("%sprint(handle_at(%s, 0) == %s[1])\n", ind, pst, hst)
-	g.emitUseValue(fmt.Sprintf("%s.rows[0]", pst), stT, ind)
+	g.emitPrintAll(pst+".rows", stT, ind)
 	g.cov[covPoolGet]++
 	g.wf("%s%s.rows[0] = %s\n", ind, pst, stv0)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", pst, hst), stT, ind)
@@ -2484,9 +2487,11 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 		ind, pw, h0, ind, cpv, ind, ind, ind, ind, ind, ind)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s.items, %s)", pw, wh0), stT, ind)
 
-	g.wf("%spworld_step(mut %s, %s)\n", ind, pw, g.genExpr(scope, sT, 1, true).code)
+	pv := g.freshVar()
+	g.wf("%slet %s: %s = select(%s.nums.rows[0] == %s, %s, %s)\n", ind, pv, sName, pw, sv0, sv1, sv0)
+	g.wf("%spworld_step(mut %s, %s)\n", ind, pw, pv)
 	g.wf("%spworld_peek(%s)\n", ind, pw)
-	g.wf("%spool_touch_st(mut %s.items.rows, %s)\n", ind, pw, g.genExpr(scope, stT, 1, true).code)
+	g.wf("%spool_touch_st(mut %s.items.rows, %s)\n", ind, pw, stv1)
 	g.cov[covPoolRowsSlice]++
 
 	li3 := g.freshVar()
@@ -2733,22 +2738,29 @@ func (g *structGen) emitIndexMutField(name string, t genType, idxVar, baseVar, i
 	}
 }
 
+// emitPrintAll prints every element of seq, so that no write to one is lost.
+func (g *structGen) emitPrintAll(seq string, elemT genType, ind string) {
+	li := g.freshVar()
+	g.wf("%sfor %s in 0..%s.len {\n", ind, li, seq)
+	g.emitPrintFields(fmt.Sprintf("%s[%s]", seq, li), elemT, ind+"    ")
+	g.wf("%s}\n", ind)
+}
+
+// distinctExpr returns a value for place that differs from the one it holds if
+// t is primitive; for other types it is any expression.
+func (g *structGen) distinctExpr(place string, t genType, scope []rVar) string {
+	if t.kind == gkPrim {
+		a, b := g.distinctLitPair(t)
+		return fmt.Sprintf("select(%s == %s, %s, %s)", place, a, b, a)
+	}
+	return g.genExpr(scope, t, 1, true).code
+}
+
 func (g *structGen) randMidIdx(n int) int {
 	if n >= 3 {
 		return 1 + g.rng.intn(n-2)
 	}
 	return g.rng.intn(n)
-}
-
-func uniqueIdxs(n, mid int) []int {
-	idxs := []int{0}
-	if mid > 0 && mid < n-1 {
-		idxs = append(idxs, mid)
-	}
-	if n > 1 {
-		idxs = append(idxs, n-1)
-	}
-	return idxs
 }
 
 func (g *structGen) emitVecHelper() {
@@ -2912,27 +2924,25 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	// Optional column array of vectors (21.1).
 	if g.rng.chance(1, 2) {
 		nVec := 1 + g.rng.intn(17)
-		vMid := g.randMidIdx(nVec)
 		cv := g.freshVar()
 		g.wf("    var %s: soa [%d]Vec3 = filled(Vec3{x: 1.0, y: 2.0, z: 3.0})\n", cv, nVec)
 		g.wf("    for i in 0..%s.len {\n", cv)
 		g.wf("        %s[i].y += f32(i) + 0.5\n", cv)
 		g.wf("    }\n")
-		for _, idx := range uniqueIdxs(nVec, vMid) {
-			g.wf("    print(%s[%d].x)\n    print(%s[%d].y)\n    print(%s[%d].z)\n", cv, idx, cv, idx, cv, idx)
-		}
+		g.emitPrintAll(cv, genType{kind: gkVec, vecLen: 3}, "    ")
 	}
 
 	// Field reads, writes, compound assignments and borrows on column array (21.3, 21.4).
-	g.wf("    %s[0].%s = %s\n", ca, f0.name, g.genExpr(scope, f0.typ, 1, true).code)
+	g.wf("    %s[0].%s = %s\n", ca, f0.name, g.distinctExpr(ca+"[0]."+f0.name, f0.typ, scope))
 	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", ca, caLast, f0.name), f0.typ, "    ")
 	g.wf("    soa_mut_f0(mut %s[%d].%s)\n", ca, caMid, f0.name)
 	if len(st.fields) >= 2 {
 		f1 := st.fields[1]
-		g.wf("    %s[%d].%s = %s\n", ca, caLast, f1.name, g.genExpr(scope, f1.typ, 1, true).code)
+		g.wf("    %s[%d].%s = %s\n", ca, caLast, f1.name, g.distinctExpr(fmt.Sprintf("%s[%d].%s", ca, caLast, f1.name), f1.typ, scope))
 		g.wf("    soa_borrow_pair(mut %s[0].%s, %s[0].%s)\n", ca, f0.name, ca, f1.name)
 		g.wf("    soa_borrow_pair(mut %s[%d].%s, %s[%d].%s)\n", ca, caMid, f0.name, ca, caLast, f1.name)
 	}
+	g.emitPrintAll(ca, elemT, "    ")
 
 	// Whole element read, write, and self-copy (21.3, 9.3).
 	w0 := g.freshVar()
@@ -2941,9 +2951,6 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	g.emitPrintFields(w0, elemT, "    ")
 	g.wf("    %s[%d] = %s\n", ca, caLast, elemT.placeAsValue(w0, g.structs, g.unions...))
 	g.wf("    %s[0] = %s\n", ca, elemT.placeAsValue(ca+"[0]", g.structs, g.unions...))
-	for _, idx := range uniqueIdxs(nArr, caMid) {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", ca, idx), elemT, "    ")
-	}
 
 	// Column slices in an arena: alloc_zeroed, alloc_filled, length 0, and copies between two columns (21.5, 21.6).
 	nSl0 := 1 + g.rng.intn(17)
@@ -2989,45 +2996,27 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	}
 	g.wf("        soa_seed(mut %s, 10)\n", cs0)
 	g.wf("        soa_seed(mut %s, 20)\n", cs1)
-	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", cs0, cs0Mid, f0.name), f0.typ, "        ")
-	g.wf("        soa_mut_f0(mut %s[%d].%s)\n", cs1, cs1Last, f0.name)
+	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", cs0, cs0Last, f0.name), f0.typ, "        ")
+	g.wf("        soa_mut_f0(mut %s[%d].%s)\n", cs1, cs1Mid, f0.name)
 	if len(st.fields) >= 2 {
 		f1 := st.fields[1]
 		g.wf("        soa_borrow_pair(mut %s[0].%s, %s[%d].%s)\n", cs0, f0.name, cs0, cs0Last, f1.name)
 	}
 
-	// Element copies between two columns (21.3); print every affected element before later overwrites.
+	// Element copies between two columns (21.3); print every element before later overwrites.
 	g.wf("        %s[%d] = %s\n", cs0, cs0Mid, elemT.placeAsValue(fmt.Sprintf("%s[%d]", ca, caLast), g.structs, g.unions...))
 	g.wf("        %s[0] = %s\n", ca, elemT.placeAsValue(fmt.Sprintf("%s[%d]", cs1, cs1Mid), g.structs, g.unions...))
 	g.wf("        %s[%d] = %s\n", cs1, cs1Last, elemT.placeAsValue(cs0+"[0]", g.structs, g.unions...))
-	for _, idx := range uniqueIdxs(nSl0, cs0Mid) {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs0, idx), elemT, "        ")
-	}
-	for _, idx := range uniqueIdxs(nArr, caMid) {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", ca, idx), elemT, "        ")
-	}
-	for _, idx := range uniqueIdxs(nSl1, cs1Mid) {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs1, idx), elemT, "        ")
-	}
+	g.emitPrintAll(ca, elemT, "        ")
 
 	g.wf("        soa_copy_between(mut %s, %s)\n", cs0, ca)
-	g.emitPrintFields(cs0+"[0]", elemT, "        ")
 	g.wf("        soa_step(mut %s, %s)\n", ca, g.genExpr(scope, elemT, 1, true).code)
 	g.wf("        soa_step(mut %s, %s)\n", cs1, g.genExpr(scope, elemT, 1, true).code)
 	g.wf("        print(soa_sum_len(%s))\n", cs0)
 	g.wf("        print(soa_sum_len(%s))\n", cs1)
-	g.emitPrintFields(ca+"[0]", elemT, "        ")
-	if caLast != 0 {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", ca, caLast), elemT, "        ")
-	}
-	g.emitPrintFields(cs0+"[0]", elemT, "        ")
-	if cs0Last != 0 {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs0, cs0Last), elemT, "        ")
-	}
-	g.emitPrintFields(cs1+"[0]", elemT, "        ")
-	if cs1Last != 0 {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs1, cs1Last), elemT, "        ")
-	}
+	g.emitPrintAll(ca, elemT, "        ")
+	g.emitPrintAll(cs0, elemT, "        ")
+	g.emitPrintAll(cs1, elemT, "        ")
 	g.wf("    }\n")
 }
 
