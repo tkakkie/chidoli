@@ -7,6 +7,9 @@
 // 102
 // 103
 // 4
+// -1
+// 102
+// 3
 // end
 struct P {
     x: f32
@@ -57,4 +60,20 @@ fn main() {
     for i in 0..5 {
         print(ps[i].y)
     }
+    var ps2: soa [5]P = zeroed()
+    for i in 0..5 {
+        ps2[i].x = f32(i + 1)
+        ps2[i].y = f32(i)
+    }
+    ps2[2].x = -3.0
+    match process(mut ps2) {
+        Some(t) {
+            print(t)
+        }
+        None {
+            print(-1)
+        }
+    }
+    print(ps2[2].y)
+    print(ps2[3].y)
 }

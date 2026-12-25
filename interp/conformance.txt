@@ -2132,8 +2132,10 @@ v0.0.7/21/soa_elements_copy_self_swap_valid.chi
 v0.0.7/21/soa_elements_example_valid.chi
 v0.0.7/21/soa_filled_eval_once_valid.chi
 v0.0.7/21/soa_frame_cost_r0401.chi
+v0.0.7/21/soa_loop_bounds_eval_once_past_end_r0201.chi
 v0.0.7/21/soa_loop_bounds_eval_once_run.chi
 v0.0.7/21/soa_loop_break_continue_defer_try_run.chi
+v0.0.7/21/soa_loop_break_past_end_run.chi
 v0.0.7/21/soa_loop_carried_dep_run.chi
 v0.0.7/21/soa_loop_first_copy_plus_one_r0201.chi
 v0.0.7/21/soa_loop_nonassoc_sum_run.chi
@@ -2428,10 +2430,10 @@ v0.0.7/28/special_cmp_f32x4_run.chi
 v0.0.7/28/special_cmp_f32x8_run.chi
 v0.0.7/28/sqrt_f32x4_run.chi
 v0.0.7/28/sqrt_f32x8_run.chi
-v0.0.7/28/sqrt_special_f32x4_run.chi
 v0.0.7/28/stack_cost_f32x8_r0401.chi
 v0.0.7/28/stack_cost_f32x8_run.chi
 v0.0.7/28/stack_cost_load_store_r0401.chi
+v0.0.7/28/stack_cost_load_store_run.chi
 v0.0.7/28/stack_cost_ops_f32x8_r0401.chi
 v0.0.7/28/stack_cost_ops_f32x8_run.chi
 v0.0.7/28/store4_empty_slice_r0201.chi
@@ -2595,6 +2597,7 @@ v0.0.7/30/op_assign_sub_r0101.chi
 v0.0.7/30/parens_list_len_clear_r0201.chi
 v0.0.7/30/rem_i16_neg_one_inside_r0101.chi
 v0.0.7/30/rem_i32_neg_one_inside_r0101.chi
+v0.0.7/30/rem_i64_min_neg_add_r0101.chi
 v0.0.7/30/rem_i64_min_neg_run.chi
 v0.0.7/30/rem_i64_neg_one_inside_r0101.chi
 v0.0.7/30/rem_i8_neg_one_inside_r0101.chi

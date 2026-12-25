@@ -1,19 +1,41 @@
 // rule: 28.1, 24.3, 10.1
 // expect: run
 // stdout:
+// 10
+// 80
+// true
+// false
+// false
+// true
 // 3
-// 0
+// true
+// false
+// true
+// 4
 // end
 fn pick[T](c: bool, a: T, b: T) -> T {
     return select(c, copy(a), copy(b))
 }
 
 fn main() {
-    let three: f32x8 = filled(3.0)
-    let v = pick(true, three, load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0))
+    let a = load8([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0], 0)
+    let b = load8([1.0, 5.0, 2.0, 6.0, 7.0, 3.0, 8.0, 4.0], 0)
+    let v = pick(true, a, b)
+    print(v[0])
     print(v[7])
-    let t8: boolx8 = filled(true)
-    let f8: boolx8 = zeroed()
-    let m = pick(false, t8, f8)
-    print(count_of(m))
+    let hi: f32x8 = filled(4.0)
+    let lo: f32x8 = filled(3.5)
+    let m1 = b > hi
+    let m2 = b < lo
+    let mf = pick(false, m1, m2)
+    print(mf[0])
+    print(mf[1])
+    print(mf[4])
+    print(mf[5])
+    print(count_of(mf))
+    let mt = pick(true, m1, m2)
+    print(mt[1])
+    print(mt[5])
+    print(mt[6])
+    print(count_of(mt))
 }
