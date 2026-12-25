@@ -485,7 +485,7 @@ func colElemAStr(kind string, idx int) string {
 	}
 }
 
-// probeConstIndex: item 1, a[k] with an array of length n and k from 0 to
+// probeConstIndex: 30.2 item 6, a[k] with an array of length n and k from 0 to
 // n - 1, or just outside (-1, n, n + 1), or a local that is no known number.
 func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 	var p probeCode
@@ -529,7 +529,7 @@ func (g *checksGen) indexType(k int) string {
 }
 
 // probeViewIndex: a known index into a slice, string or list (kind s, t, l),
-// to which item 1 does not apply: the check stays.
+// to which 30.2 item 6 does not apply: the check stays.
 func (g *checksGen) probeViewIndex(kind string, n, k int, f form) probeCode {
 	var p probeCode
 	name := g.name("l")
@@ -597,7 +597,7 @@ func (g *checksGen) colSeqOf(isSlice bool, n int, mut bool, p *probeCode) seqVal
 	return v
 }
 
-// probeColIndex: bounds check on a column array (12.10 item 1) or column slice
+// probeColIndex: bounds check on a column array (30.2 item 6) or column slice
 // (21.1, 21.3). When store is true, writes via make_row(77) so a stopping store
 // is seen to stop before evaluating its right-hand side or writing; on a quiet
 // store, prints both columns of the stored element and of one neighbour.
@@ -662,7 +662,7 @@ func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) pr
 	return p
 }
 
-// probeColLoop: bounds check in a loop over a column array or column slice (12.10 item 2, 21.1).
+// probeColLoop: bounds check in a loop over a column array (30.2 item 6) or column slice (30.2 item 7, 21.1).
 func (g *checksGen) probeColLoop(isSlice bool, n, kv int, kf form, mode, ev int, ef form) probeCode {
 	var p probeCode
 	c := g.colSeqOf(isSlice, n, false, &p)
@@ -743,7 +743,7 @@ const (
 	eNumber
 )
 
-// probeLoop: item 2, a[i] in `for i in k..e` over an array (e a known number
+// probeLoop: 30.2 items 6 and 7, a[i] in `for i in k..e` over an array (e a known number
 // or the .len of an array) or over a slice or string (e is a.len), with starts
 // and ends on both sides of the rule. For eSelf, ef is fLit or fParen.
 func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef form) probeCode {
@@ -793,8 +793,9 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 	return p
 }
 
-// probeDerived: a[i + 1] or a[i - 1] in `for i in 0..a.len`: the index is not
-// the loop variable, so item 2 does not apply; it stops at one end.
+// probeDerived: a[i + 1] or a[i - 1] in `for i in 0..a.len`; it stops at one
+// end. For an array the range of the index goes one past that end (30.2 item
+// 6); for the others the index is not the loop variable (item 7).
 func (g *checksGen) probeDerived(kind string, n, off int) probeCode {
 	var p probeCode
 	a, i := g.seqOf(kind, n, &p), g.name("i")
@@ -816,7 +817,7 @@ const listOther = 0
 
 var listVariants = []string{"other", "clear", "defer", "wipe", "inner", "shrink"}
 
-// probeList: item 2 for a list, whose check may be left out only if the body
+// probeList: 30.2 item 7 for a list, whose check may be left out only if the body
 // has no mut argument that is the list. Variant listOther changes another
 // list; the others clear it directly, in a defer, through a function, in an
 // inner loop when i == at, or in a call inside print (shrink, before l[i]).
@@ -873,7 +874,7 @@ func (g *checksGen) probeList(variant, n, at int) probeCode {
 	return p
 }
 
-// probeOtherLoop: item 2 with the loop variable of an inner loop over another
+// probeOtherLoop: 30.2 items 6 and 7 with the loop variable of an inner loop over another
 // sequence of length m; for arrays, the check may be left out only if m <= n.
 func (g *checksGen) probeOtherLoop(kind string, n, m int) probeCode {
 	var p probeCode
@@ -899,7 +900,7 @@ func (g *checksGen) probeOtherLoop(kind string, n, m int) probeCode {
 	return p
 }
 
-// probeDiv: item 3, x op k for op in /, %, /=, %=. With distinct, the type is
+// probeDiv: 30.2 items 2 and 3, x op k for op in /, %, /=, %=. With distinct, the type is
 // Dv, whose base type is pi. R0102 may go if k is known and not 0, R0101 if
 // k is known and not -1.
 func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f form, op string) probeCode {
@@ -944,8 +945,9 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 	return p
 }
 
-// probeShift: item 4, x op av; R0103 may go if av is known and below the bit
-// width, R0101 of << stays in any case (6.6).
+// probeShift: x op av; R0103 may go if av is known and below the bit width
+// (30.2 item 4). R0101 of << goes by the ranges of both sides (item 1), which
+// the model does not work out: it counts the check as kept.
 func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeCode {
 	var p probeCode
 	amt := g.number(av, g.pick("u32", "u8"), "u32", f, &p.pre)
@@ -1377,7 +1379,7 @@ func predeclaredDecls(src string) []string {
 }
 
 // TestChecksStoreProbe checks the required probe that stores 7 at index 3 of
-// [10, 20, 30, 40] (rule 12.10, item 1): it prints that element, which is 7, or 40
+// [10, 20, 30, 40] (rule 30.2 item 6): it prints that element, which is 7, or 40
 // if the store is lost. An element that the store does not touch prints the same
 // either way.
 func TestChecksStoreProbe(t *testing.T) {

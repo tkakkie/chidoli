@@ -1,0 +1,27 @@
+// rule: 8.8
+// expect: run
+// stdout:
+// 0
+// 0
+// done
+// end
+struct Cell {
+    x: i64
+}
+
+fn fire(b: mut Pool[Cell]) {}
+
+fn main() {
+    arena a(128) {
+        var p: Pool[Cell] = alloc_pool(mut a, 4)
+        for i in 0..2 {
+            let n = p.rows.len
+            print(n)
+            fire(mut p)
+        }
+        for i in 0..2 {
+            fire(mut p)
+        }
+        print("done")
+    }
+}
