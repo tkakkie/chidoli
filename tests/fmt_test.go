@@ -137,15 +137,67 @@ func lineColByteOffset(src []byte, line, col int) (int, error) {
 	return off + col - 1, nil
 }
 
+func precededByMove(src []byte, startOff int) bool {
+	if startOff > 0 && isWordByte(src[startOff-1]) {
+		return false
+	}
+	lastWasMove := false
+	for i := 0; i < startOff; {
+		b := src[i]
+		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+			i++
+			continue
+		}
+		if b == '/' && i+1 < startOff && src[i+1] == '/' {
+			for i < startOff && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if b == '"' {
+			lastWasMove = false
+			i++
+			for i < startOff && src[i] != '\n' {
+				if src[i] == '\\' && i+1 < startOff && src[i+1] != '\n' {
+					i += 2
+					continue
+				}
+				if src[i] == '"' {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if isWordByte(b) {
+			start := i
+			for i < startOff && isWordByte(src[i]) {
+				i++
+			}
+			lastWasMove = string(src[start:i]) == "move"
+			continue
+		}
+		lastWasMove = false
+		i++
+	}
+	return lastWasMove
+}
+
 // isPhase5E5008 reports whether the E5008 error at 1-based (line, col) in src
 // is a phase 5 .len, swizzle, or lane error (3.7, 3.14, 13.3, 22.6, 28.3)
-// rather than a phase 3 shape error. A well-formed path with at least one
-// index step in the chain itself is treated as phase 5; an index inside the
-// brackets of another step is not a step of the chain.
+// rather than a phase 3 shape error (including `move`, which requires a name
+// alone, 26.2). A well-formed path with at least one index step in the chain
+// itself is treated as phase 5. Without types, this function cannot tell a lane
+// from an element, so a wrong E5008 at a valid target such as `a[0] = 1` counts
+// as phase 5; other tests must catch that.
 func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	startOff, err := lineColByteOffset(src, line, col)
 	if err != nil {
 		return false, err
+	}
+	if precededByMove(src, startOff) {
+		return false, nil
 	}
 	s := string(src[startOff:])
 	if len(s) == 0 || s[0] < 'a' || s[0] > 'z' {
@@ -2030,16 +2082,23 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"assign_call_with_index_arg", "fn main() {\n    a.f(b[0]) = 1\n}\n", 2, 5, false, ""},
 		{"assign_literal", "fn main() {\n    1 = 2\n}\n", 2, 5, false, ""},
 		{"assign_binary", "fn main() {\n    a + b = 1\n}\n", 2, 5, false, ""},
+		{"assign_index_binary", "fn main() {\n    a[0] + b = 1\n}\n", 2, 5, false, ""},
 		{"assign_case_value", "fn main() {\n    Shape.Nothing = 1\n}\n", 2, 5, false, ""},
 		{"assign_eq_comparison", "fn main() {\n    a.len == 1\n}\n", 2, 5, false, ""},
 		{"mut_arg_paren", "fn main() {\n    f(mut (x))\n}\n", 2, 11, false, ""},
 		{"mut_arg_call", "fn main() {\n    f(mut g(1))\n}\n", 2, 11, false, ""},
 		{"mut_arg_literal", "fn main() {\n    f(mut 1)\n}\n", 2, 11, false, ""},
 		{"mut_arg_binary", "fn main() {\n    f(mut a + b)\n}\n", 2, 11, false, ""},
+		{"mut_arg_index_binary", "fn main() {\n    f(mut a[0] + b)\n}\n", 2, 11, false, ""},
 		{"mut_arg_case_value", "fn main() {\n    f(mut Shape.Nothing)\n}\n", 2, 11, false, ""},
+		{"move_index", "fn main() {\n    close_file(move files[0])\n}\n", 2, 21, false, ""},
+		{"move_index_field", "fn main() {\n    close_file(move files[0].handle)\n}\n", 2, 21, false, ""},
+		{"move_len", "fn main() {\n    close_file(move a.len)\n}\n", 2, 21, false, ""},
+		{"move_multiline_comment", "fn main() {\n    close_file(move // comment\n        files[0])\n}\n", 3, 9, false, ""},
+		{"prev_name_ends_in_move", "fn main() {\n    let x = remove\n    a.len = 1\n}\n", 3, 5, true, ""},
 		{"valid_assign_no_len", "fn main() {\n    a = 1\n}\n", 2, 5, false, "without .len, swizzle, or index"},
-		{"valid_assign_len_in_index_only", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, true, ""},
-		{"valid_mut_arg_no_len", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, true, ""},
+		{"assign_index_with_len_expr", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, true, ""},
+		{"mut_arg_index_with_len_expr", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, true, ""},
 		{"valid_assign_one_letter_field", "fn main() {\n    v.x = 1.0\n}\n", 2, 5, false, "without .len, swizzle, or index"},
 		{"valid_assign_five_letter_swizzle", "fn main() {\n    v.xyzxy = a\n}\n", 2, 5, false, "without .len, swizzle, or index"},
 		{"valid_assign_non_swizzle_letter", "fn main() {\n    v.xya = a\n}\n", 2, 5, false, "without .len, swizzle, or index"},
@@ -2047,7 +2106,7 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"nested_index_brackets_len", "fn main() {\n    a[b[0]].len = 1\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_deep_swizzle", "fn main() {\n    a[b[c[0]]].xy = v\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_mut_arg", "fn main() {\n    f(mut a[b[0]].len)\n}\n", 2, 11, true, ""},
-		{"nested_index_brackets_no_len", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, true, ""},
+		{"nested_index_brackets_with_len_expr", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_unclosed", "fn main() {\n    a[b[0] = 1\n}\n", 2, 5, false, "unclosed index bracket"},
 		// Rules 3.7, 13.3: ']' inside a string literal and multi-line index expressions.
 		{"index_rbracket_in_string", "fn main() {\n    a[f(\"]\")].len = 1\n}\n", 2, 5, true, ""},
