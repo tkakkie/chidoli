@@ -49,7 +49,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [command, tests, rest]
+        part: [command, conformance, tests, rest]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,12 +77,15 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         env:
           PART: ${{ matrix.part }}
+          # The tests of ./tests that the part "conformance" runs. The part
+          # "tests" skips exactly these, so each test runs in one of them.
+          CONFORMANCE: ^Test(Compiler|Interp)Conformance$
         run: |
           case "$PART" in
             rest)
               go vet ./...
               packages=$(go list ./...)
-              # The packages of the other two parts, by their full paths; if
+              # The packages of the other parts, by their full paths; if
               # one is gone, or nothing is left, this part fails.
               others=$(go list ./compiler/cmd/chidoli ./tests)
               rest=$(grep -vxF "$others" <<< "$packages")
@@ -90,7 +93,14 @@ jobs:
               go test $rest
               ;;
             command) go test ./compiler/cmd/chidoli ;;
-            tests) go test ./tests ;;
+            conformance)
+              # If the tests get other names, "tests" runs them again and
+              # this part fails instead of passing with nothing to run.
+              names=$(go test -list "$CONFORMANCE" ./tests | grep '^Test')
+              [ "$(wc -l <<< "$names")" -eq 2 ] || { echo "Not two tests: $names"; exit 1; }
+              go test -run "$CONFORMANCE" ./tests
+              ;;
+            tests) go test -skip "$CONFORMANCE" ./tests ;;
             *) echo "Unknown part: $PART"; exit 1 ;;
           esac
 
