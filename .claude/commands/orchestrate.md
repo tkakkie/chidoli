@@ -47,7 +47,7 @@ For every pass:
    or comment "One pass" asks for (`as-app.sh` without `--budget`);
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
-   what is done there),
+   what is done),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, open issues of the maintainer or agents, unread `trials`
    (`docs/fault-trials.md`), and the maintainer's new replies on the digest and covered
