@@ -19,6 +19,9 @@
 // 50
 // 40
 // 50
+// 30
+// 3
+// 60
 // end
 fn show(o: Option[i64]) {
     match o {
@@ -63,5 +66,8 @@ fn main() {
         print(m.values[2])
         show(get(m, f))
         show(get(m, g))
+        show(put(mut m, h, 60))
+        print(m.keys.len)
+        show(get(m, h))
     }
 }

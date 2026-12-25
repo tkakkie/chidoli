@@ -288,6 +288,9 @@ fn main() {
         print(m.values[2])
         show(get(m, f))
         show(get(m, g))
+        show(put(mut m, h, 60))
+        print(m.keys.len)
+        show(get(m, h))
     }
 }
 `
@@ -295,7 +298,7 @@ fn main() {
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
-	want := "-1\n2\n20\n30\n20\n30\n20\n-1\n2\n40\n40\n30\n-1\n3\n40\n50\n40\n50\n"
+	want := "-1\n2\n20\n30\n20\n30\n20\n-1\n2\n40\n40\n30\n-1\n3\n40\n50\n40\n50\n30\n3\n60\n"
 	if got := string(bytes.Join(writes, nil)); got != want {
 		t.Fatalf("got stdout=%q, want %q", got, want)
 	}

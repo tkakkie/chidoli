@@ -40,6 +40,11 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 			t.Fatalf("declaration uses predeclared name %q (2.6)", name)
 		}
 	}
+	checkAll := func(names []string) {
+		for _, name := range names {
+			check(name)
+		}
+	}
 	var walkBlock func(b *Block)
 	walkBlock = func(b *Block) {
 		if b == nil {
@@ -82,13 +87,18 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 		}
 	}
 	for _, s := range prog.Structs {
+		checkAll(s.TypeParams)
 		check(s.Name)
 	}
 	for _, u := range prog.Unions {
+		checkAll(u.TypeParams)
 		check(u.Name)
 	}
 	for _, d := range prog.Distincts {
 		check(d.Name)
+	}
+	for _, i := range prog.Imports {
+		check(i.Name)
 	}
 	for _, r := range prog.Resources {
 		check(r.Name)
@@ -103,6 +113,7 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 		}
 	}
 	for _, f := range prog.Funcs {
+		checkAll(f.TypeParams)
 		check(f.Name)
 		for _, p := range f.Params {
 			check(p.Name)
