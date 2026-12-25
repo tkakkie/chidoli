@@ -284,6 +284,8 @@ func alternate[T any](
 	return baseSamples, curSamples, true, nil
 }
 
+var errBaselineRemeasure = errors.New("baseline failed during slowdown re-measurement")
+
 func compareItem(
 	item string,
 	runs int,
@@ -307,7 +309,7 @@ func compareItem(
 		return stats{}, compareRow{}, false, err
 	}
 	if !hasBase2 {
-		return c1, compareRow{item: item, cur: c1, result: "no baseline"}, false, nil
+		return c1, compareRow{item: item, hasBase: true, base: b1, cur: c1, result: "slowdown (re-measurement failed)"}, false, fmt.Errorf("%w: %s", errBaselineRemeasure, item)
 	}
 	if isRegression(b1, c1, b2, c2) {
 		return c1, compareRow{item: item, hasBase: true, base: b2, cur: c2, result: "regression"}, true, nil

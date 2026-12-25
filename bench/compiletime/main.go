@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/tkakkie/chidoli/bench/benchutil"
@@ -53,7 +55,13 @@ func lateErrorPrefix(file string, src []byte) string {
 	if line <= 0 {
 		panic(fmt.Sprintf("lateErrorPrefix: no injected error line in %s", file))
 	}
-	return fmt.Sprintf("error[E4001] %s:%d:", file, line)
+	lines := strings.Split(string(src), "\n")
+	idx := strings.Index(lines[line-1], "= true")
+	if idx < 0 {
+		panic(fmt.Sprintf("lateErrorPrefix: unexpected injected line %q in %s", lines[line-1], file))
+	}
+	col := idx + len("= ") + 1
+	return fmt.Sprintf("error[E4001] %s:%d:%d:", file, line, col)
 }
 
 func buildWorkloads() []*workload {
@@ -324,7 +332,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var rows []row
 	var jsonItems []jsonItem
 	var cmpRows []compareRow
-	missed, hasRegression := false, false
+	missed, hasRegression, hasMeasureErr := false, false, false
 	cmpIdx := 0
 
 	addDur := func(displayName, stableName string, s stats, target time.Duration) {
@@ -344,7 +352,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 			baseFn = func(iter int) (time.Duration, error) {
 				d, err := measure(iter)
 				if err != nil {
-					fmt.Fprintf(os.Stderr, "compiletime: no baseline for %s: %v\n", stableName, err)
+					fmt.Fprintf(os.Stderr, "compiletime: baseline failed for %s: %v\n", stableName, err)
 				}
 				return d, err
 			}
@@ -353,7 +361,12 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		cmpIdx++
 		cur, cmp, reg, err := compareItem(stableName, cfg.runs, startBaseFirst, baseFn, curFn)
 		if err != nil {
-			return stats{}, err
+			if errors.Is(err, errBaselineRemeasure) {
+				fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
+				hasMeasureErr = true
+			} else {
+				return stats{}, err
+			}
 		}
 		cmpRows = append(cmpRows, cmp)
 		if reg {
@@ -403,14 +416,19 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		baseFE = func(iter int) (feSample, error) {
 			s, err := measure(iter)
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "compiletime: no baseline for 1: Front end: %v\n", err)
+				fmt.Fprintf(os.Stderr, "compiletime: baseline failed for 1: Front end: %v\n", err)
 			}
 			return s, err
 		}
 	}
 	feCur, feRows, feReg, err := compareFrontEnd(cfg.runs, cmpIdx%2 == 0, baseFE, makeFrontEndRunner("go", repoRoot), same)
 	if err != nil {
-		return 2, fmt.Errorf("item 1: %w", err)
+		if errors.Is(err, errBaselineRemeasure) {
+			fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
+			hasMeasureErr = true
+		} else {
+			return 2, fmt.Errorf("item 1: %w", err)
+		}
 	}
 	cmpIdx++
 	if cfg.baseline != "" {
@@ -527,7 +545,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		missedThree:        missedThree,
 		confirmOnReference: confirmOnRef,
 	})
-	return exitCode(false, hasRegression, missed), nil
+	return exitCode(hasMeasureErr, hasRegression, missed), nil
 }
 
 func printReport(rd reportData) {

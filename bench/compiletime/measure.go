@@ -29,11 +29,28 @@ const (
 	emptyMainSrc    = "fn main() {}\n"
 )
 
+func mergeEnv(base, extra []string) []string {
+	override := make(map[string]bool, len(extra))
+	for _, kv := range extra {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			override[k] = true
+		}
+	}
+	out := make([]string, 0, len(base)+len(extra))
+	for _, kv := range base {
+		if k, _, ok := strings.Cut(kv, "="); ok && override[k] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, extra...)
+}
+
 func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPrefix string) (time.Duration, error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
 	if len(extraEnv) > 0 {
-		cmd.Env = append(os.Environ(), extraEnv...)
+		cmd.Env = mergeEnv(os.Environ(), extraEnv)
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -138,14 +155,96 @@ func writeSources(dir string, files []gen.File, link []byte, linkName string) (e
 	return entry, linkName, os.WriteFile(filepath.Join(dir, linkName), link, 0o644)
 }
 
+func removeOutput(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove earlier output %s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+func checkOutputFile(path string, needExec bool) (int64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0, fmt.Errorf("missing output %s: %w", filepath.Base(path), err)
+	}
+	if !info.Mode().IsRegular() {
+		return 0, fmt.Errorf("output %s is not a regular file", filepath.Base(path))
+	}
+	if info.Size() <= 0 {
+		return 0, fmt.Errorf("output %s is empty", filepath.Base(path))
+	}
+	if needExec && info.Mode()&0o111 == 0 {
+		return 0, fmt.Errorf("output %s is not executable", filepath.Base(path))
+	}
+	return info.Size(), nil
+}
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
+// writeNoCCStub writes a stand-in CC executable that records a marker file and
+// exits non-zero, used on compile-error paths (2a, 2b) where D26 (2) forbids
+// invoking the C compiler.
+func writeNoCCStub(workDir, base string) (ccPath, markerPath string, err error) {
+	absDir, err := filepath.Abs(workDir)
+	if err != nil {
+		return "", "", err
+	}
+	ccPath = filepath.Join(absDir, base+".no-cc")
+	markerPath = filepath.Join(absDir, base+".no-cc.called")
+	script := fmt.Sprintf("#!/bin/sh\n: > %s\nexit 1\n", shellQuote(markerPath))
+	if err := os.WriteFile(ccPath, []byte(script), 0o755); err != nil {
+		return "", "", err
+	}
+	return ccPath, markerPath, nil
+}
+
 func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFile string, wantExit int, wantErrPrefix string) (func(int) (time.Duration, error), error) {
 	entry, linkName, err := writeSources(workDir, files, link, linkFile)
 	if err != nil {
 		return nil, err
 	}
-	args := buildArgs(entry, strings.TrimSuffix(entry, ".chi")+".out", linkName)
+	base := strings.TrimSuffix(entry, ".chi")
+	exe := base + ".out"
+	exePath := filepath.Join(workDir, exe)
+	args := buildArgs(entry, exe, linkName)
+	var extraEnv []string
+	var ccMarker string
+	if wantExit != 0 {
+		ccPath, markerPath, err := writeNoCCStub(workDir, base)
+		if err != nil {
+			return nil, err
+		}
+		extraEnv = []string{"CC=" + ccPath}
+		ccMarker = markerPath
+	}
 	return func(_ int) (time.Duration, error) {
-		return runTimed(workDir, bin, args, nil, wantExit, wantErrPrefix)
+		if err := removeOutput(exePath); err != nil {
+			return 0, err
+		}
+		if ccMarker != "" {
+			if err := removeOutput(ccMarker); err != nil {
+				return 0, err
+			}
+		}
+		d, err := runTimed(workDir, bin, args, extraEnv, wantExit, wantErrPrefix)
+		if ccMarker != "" {
+			if _, statErr := os.Stat(ccMarker); statErr == nil {
+				return 0, errors.New("C compiler was called on compile-error path")
+			} else if !errors.Is(statErr, os.ErrNotExist) {
+				return 0, statErr
+			}
+		}
+		if err != nil {
+			return 0, err
+		}
+		if wantExit == 0 {
+			if _, err := checkOutputFile(exePath, true); err != nil {
+				return 0, err
+			}
+		}
+		return d, nil
 	}, nil
 }
 
@@ -163,15 +262,27 @@ func emitCSize(bin, tmpDir string, files []gen.File, link []byte, linkFile strin
 		return 0, err
 	}
 	base := strings.TrimSuffix(entry, ".chi")
+	exe := base + ".out"
 	cFile := base + ".c"
-	if _, err := runTimed(tmpDir, bin, buildArgs(entry, base+".out", linkName, "--emit-c", cFile), nil, 0, ""); err != nil {
+	exePath := filepath.Join(tmpDir, exe)
+	cPath := filepath.Join(tmpDir, cFile)
+	if err := removeOutput(exePath); err != nil {
 		return 0, err
 	}
-	info, err := os.Stat(filepath.Join(tmpDir, cFile))
+	if err := removeOutput(cPath); err != nil {
+		return 0, err
+	}
+	if _, err := runTimed(tmpDir, bin, buildArgs(entry, exe, linkName, "--emit-c", cFile), nil, 0, ""); err != nil {
+		return 0, err
+	}
+	if _, err := checkOutputFile(exePath, true); err != nil {
+		return 0, err
+	}
+	sz, err := checkOutputFile(cPath, false)
 	if err != nil {
 		return 0, err
 	}
-	return int(info.Size()), nil
+	return int(sz), nil
 }
 
 type goBuildCopy struct {
@@ -320,14 +431,30 @@ func (g *goBuildCopy) prepareWarm(tmpDir string) (func(int) (time.Duration, erro
 	}
 	outBin := filepath.Join(tmpDir, "chidoli-warm")
 	env := []string{"GOCACHE=" + gocache}
+	if err := removeOutput(outBin); err != nil {
+		return nil, err
+	}
 	if _, err := runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, ""); err != nil {
+		return nil, fmt.Errorf("initial warm build: %w", err)
+	}
+	if _, err := checkOutputFile(outBin, true); err != nil {
 		return nil, fmt.Errorf("initial warm build: %w", err)
 	}
 	return func(_ int) (time.Duration, error) {
 		if err := g.touchNext(); err != nil {
 			return 0, err
 		}
-		return runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, "")
+		if err := removeOutput(outBin); err != nil {
+			return 0, err
+		}
+		d, err := runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, env, 0, "")
+		if err != nil {
+			return 0, err
+		}
+		if _, err := checkOutputFile(outBin, true); err != nil {
+			return 0, err
+		}
+		return d, nil
 	}, nil
 }
 
@@ -350,6 +477,16 @@ func (g *goBuildCopy) measureClean(tmpDir string, runs int) (stats, error) {
 			return 0, err
 		}
 		defer os.RemoveAll(gocache)
-		return runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, []string{"GOCACHE=" + gocache}, 0, "")
+		if err := removeOutput(outBin); err != nil {
+			return 0, err
+		}
+		d, err := runTimed(g.dir, "go", []string{"build", "-o", outBin, "./compiler/cmd/chidoli"}, []string{"GOCACHE=" + gocache}, 0, "")
+		if err != nil {
+			return 0, err
+		}
+		if _, err := checkOutputFile(outBin, true); err != nil {
+			return 0, err
+		}
+		return d, nil
 	})
 }

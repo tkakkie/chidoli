@@ -128,6 +128,33 @@ func TestMeasureStringTokens(t *testing.T) {
 	}
 }
 
+// TestMeasureNoallocToken checks 29.1: @noalloc is one token, while
+// @ noalloc and @noallocs are not the mark.
+func TestMeasureNoallocToken(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want int
+	}{
+		{"mark alone", "@noalloc\n", 1},
+		{"mark at EOF", "@noalloc", 1},
+		{"mark before fn", "@noalloc\nfn f() {}\n", 7},
+		{"mark with trailing comment", "@noalloc // ok\nfn f() {}\n", 7},
+		{"space after at-sign is not the mark", "@ noalloc\n", 2},
+		{"letter after noalloc is not the mark", "@noallocs\n", 2},
+		{"digit after noalloc is not the mark", "@noalloc0\n", 2},
+		{"underscore after noalloc is not the mark", "@noalloc_x\n", 2},
+		{"plain identifier noalloc", "let noalloc = 1\n", 4},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Measure([]byte(tc.src)).Tokens; got != tc.want {
+				t.Fatalf("Measure(%q).Tokens = %d, want %d", tc.src, got, tc.want)
+			}
+		})
+	}
+}
+
 const (
 	maxSourceBytes  = 4 * 1024 * 1024
 	maxSourceTokens = 1_000_000

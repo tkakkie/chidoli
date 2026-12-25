@@ -1275,6 +1275,9 @@ func Measure(src []byte) Stats {
 					break
 				}
 			}
+		} else if c == '@' && i+len("@noalloc") <= n && string(src[i:i+len("@noalloc")]) == "@noalloc" && (i+len("@noalloc") == n || !isIdent(src[i+len("@noalloc")], false)) {
+			// 29.1: @noalloc is one token when not followed by A-Z, a-z, 0-9 or _.
+			i += len("@noalloc")
 		} else if isIdent(c, true) {
 			for i++; i < n && isIdent(src[i], false); i++ {
 			}
