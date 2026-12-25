@@ -335,46 +335,58 @@ fn main() {
 	}
 }
 
+func checkLaneStackFrame(t *testing.T, source string, loops int, pragma, margin bool) {
+	t.Helper()
+	loopCounter := regexp.MustCompile(`for \(u?int(8|16|32|64)_t chdu_i = `)
+	tokens, d := lexer.Scan([]byte(source))
+	if d != nil {
+		t.Fatal(d.Format("lanes.chi"))
+	}
+	tree, d := parser.Parse(tokens)
+	if d != nil {
+		t.Fatal(d.Format("lanes.chi"))
+	}
+	var code bytes.Buffer
+	frames, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code)
+	if ds != nil || err != nil {
+		t.Fatalf("translate: %v, %v", ds, err)
+	}
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "lanes.c"), code.String(), 0600)
+	args := append(cCompilerFlags(false, unknownCompiler, runtime.GOARCH), "-O0", "-c", path, "-o", filepath.Join(dir, "lanes.o"))
+	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
+		t.Fatalf("compile: %v: %s", err, out)
+	}
+	usage := make(map[string]stackUsage)
+	if err := checkStackReport(filepath.Join(dir, "lanes.su"), path, frames, usage); err != nil {
+		t.Fatal(err)
+	}
+	u := usage["chdu_work"]
+	limit := 4 * frames.Costs["chdu_work"]
+	if got := len(loopCounter.FindAllIndex(code.Bytes(), -1)); got != loops {
+		t.Errorf("got %d loop copies, want %d", got, loops)
+	}
+	if u.exact && u.err == nil && margin && 100*u.total > 95*limit {
+		t.Errorf("frame %d leaves less than 5%% of limit %d", u.total, limit)
+	}
+	if pragma && !strings.Contains(code.String(), "#pragma clang loop vectorize(assume_safety)") {
+		t.Error("missing vectorization pragma")
+	}
+	if !u.exact || u.err != nil {
+		t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
+	}
+	t.Logf("frame including call allowance = %d, limit = %d", u.total, limit)
+}
+
 // 11.8 and 28.6. The local vectors are no part of the cost of 11.3, so the
 // unoptimized frame of each operator has to stay within its limit.
 func TestLaneStackFrames(t *testing.T) {
 	const count = 100
-	loopCounter := regexp.MustCompile(`for \(u?int(8|16|32|64)_t chdu_i = `)
 	for _, width := range []int{4, 8} {
 		run := func(name, source string, loops int) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				tokens, d := lexer.Scan([]byte(source))
-				if d != nil {
-					t.Fatal(d.Format("lanes.chi"))
-				}
-				tree, d := parser.Parse(tokens)
-				if d != nil {
-					t.Fatal(d.Format("lanes.chi"))
-				}
-				var code bytes.Buffer
-				frames, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code)
-				if ds != nil || err != nil {
-					t.Fatalf("translate: %v, %v", ds, err)
-				}
-				dir := t.TempDir()
-				path := testFile(t, filepath.Join(dir, "lanes.c"), code.String(), 0600)
-				args := append(cCompilerFlags(false, unknownCompiler, runtime.GOARCH), "-O0", "-c", path, "-o", filepath.Join(dir, "lanes.o"))
-				if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
-					t.Fatalf("compile: %v: %s", err, out)
-				}
-				usage := make(map[string]stackUsage)
-				if err := checkStackReport(filepath.Join(dir, "lanes.su"), path, frames, usage); err != nil {
-					t.Fatal(err)
-				}
-				u := usage["chdu_work"]
-				if got := len(loopCounter.FindAllIndex(code.Bytes(), -1)); got != loops {
-					t.Errorf("got %d loop copies, want %d", got, loops)
-				}
-				if !u.exact || u.err != nil {
-					t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
-				}
-				t.Logf("frame including call allowance = %d, limit = %d", u.total, 4*frames.Costs["chdu_work"])
+				checkLaneStackFrame(t, source, loops, false, false)
 			})
 		}
 		for _, stmt := range []string{"a += b", "a = -a", "a = a / b", "m = a < b", "m &= n", "m = ~m", "m = m | n",
@@ -429,7 +441,7 @@ fn main() {}
 			}
 			for _, repeats := range counts {
 				var source strings.Builder
-				fmt.Fprintf(&source, "struct D {\n    l: f32x%[1]d\n    m: boolx%[1]d\n}\n\n", width)
+				fmt.Fprintf(&source, "struct D {\n    f: f32\n    b: u8\n    l: f32x%[1]d\n    m: boolx%[1]d\n}\n\n", width)
 				bindings := fmt.Sprintf("let g: f32x%[1]d = filled(1.0)\nlet h: boolx%[1]d = filled(true)\n", width)
 				if tc.operands == "global" {
 					source.WriteString(bindings + "\n")
@@ -461,6 +473,65 @@ fn main() {}
 				}
 				run(fmt.Sprintf("lane boundary %d %s %s %d", width, tc.index, tc.name, repeats), source.String(), loops)
 			}
+		}
+	}
+}
+
+// 11.8 and 21.9. Padding before the target column exercises the
+// unoptimized address calculation in both the checked and unchecked loops.
+func TestPaddedColumnStackFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name, field, params, prefix, stmt string
+		counts                            []int
+		doubleThrough                     int // Largest tested N with two copies, or -1 without a range loop.
+		pragma, nested                    bool
+	}{
+		{"Vec4/u8", "p: Vec4", ", n: u8", "", "ps[i].p *= 2.0", []int{16, 40, 70, 100}, 16, true, false},
+		{"Vec4/i64", "p: Vec4", ", n: i64", "", "ps[i].p *= 2.0", []int{8, 16, 40, 100}, 100, true, false},
+		{"Vec4/other i64", "p: Vec4", ", n: i64, k: i64", "ps[i].b = 1", "ps[k].p *= 2.0", []int{16, 40, 50, 100}, 100, false, false},
+		{"Vec2/i8", "p: Vec2", ", n: i8", "", "ps[i].p /= 2.0", []int{8, 100}, 8, true, false},
+		{"Vec3/i16", "p: Vec3", ", n: i16, v: Vec3", "", "ps[i].p += v", []int{8, 100}, 8, true, false},
+		{"component/u16", "p: Vec4", ", n: u16", "", "ps[i].p.x *= 2.0", []int{8, 100}, 8, true, false},
+		{"other u32", "p: Vec3", ", n: i32, k: u32, v: Vec3", "ps[i].b = 1", "ps[k].p -= v", []int{100}, 0, false, false},
+		{"constant", "p: Vec2", ", n: u64", "ps[i].b = 1", "ps[1].p *= 2.0", []int{40}, 40, false, false},
+		{"typed constant", "p: Vec3", ", n: u8", "ps[i].b = 1", "ps[u8(1)].p /= 2.0", []int{16, 100}, 16, false, false},
+		{"outside", "p: Vec4", ", k: u8", "", "ps[k].p *= 2.0", []int{100}, -1, false, false},
+		{"nested", "p: Vec4", ", n: u64, again: bool", "", "ps[i].p *= 2.0", []int{40}, 40, true, true},
+		{"lanes filled", "l: f32x8", ", n: u8, k: u8", "ps[i].b = 1", "ps[k].l += filled(1.0)", []int{8, 9, 70}, 8, false, false},
+		{"mask", "m: boolx8", ", n: u64, m: boolx8", "", "ps[i].m &= m", []int{16, 17, 100}, 16, false, false},
+	} {
+		for _, n := range tc.counts {
+			t.Run(fmt.Sprintf("%s/%d", tc.name, n), func(t *testing.T) {
+				t.Parallel()
+				var source strings.Builder
+				fmt.Fprintf(&source, "struct D {\n    f: f32\n    b: u8\n    %s\n}\n\nfn work(ps: mut soa []D%s) {\n", tc.field, tc.params)
+				indent := "    "
+				if tc.nested {
+					source.WriteString("    for again {\n")
+					indent += "    "
+				}
+				loops := 0
+				if tc.doubleThrough >= 0 {
+					loops = 1
+					if n <= tc.doubleThrough {
+						loops = 2
+					}
+					fmt.Fprintln(&source, indent+"for i in 0..n {")
+					indent += "    "
+					if tc.prefix != "" {
+						fmt.Fprintln(&source, indent+tc.prefix)
+					}
+				}
+				source.WriteString(strings.Repeat(indent+tc.stmt+"\n", n))
+				if loops != 0 {
+					fmt.Fprintln(&source, indent[:len(indent)-4]+"}")
+				}
+				if tc.nested {
+					source.WriteString("        break\n    }\n")
+				}
+				source.WriteString("}\n\nfn main() {}\n")
+				checkLaneStackFrame(t, source.String(), loops, tc.pragma && loops == 2, true)
+			})
 		}
 	}
 }
