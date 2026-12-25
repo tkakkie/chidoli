@@ -106,7 +106,8 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"continue", "ps[i].pos += 1.0\n        continue", 2, false},
 		{"return", "ps[i].pos += 1.0\n        return", 2, false},
 		{"conversion check", "ps[i].pos = f32(i32(i))", 2, false},
-		{"integer check that cannot fail", "ps[i].pos = f32(i + 0)", 2, false},
+		{"proved integer check", "ps[i].pos = f32(i + 0)", 2, true},
+		{"integer check", "ps[i].pos = f32(i + 2)", 2, false},
 		{"condition", "if scalar > 0.0 {\n            ps[i].pos = 1.0\n        }", 2, false},
 		{"then branch", "if i > 0 {\n            sum += ps[i].pos\n        }", 2, false},
 		{"else if branch", "if i > 0 {\n            ps[i].pos = 1.0\n        } else if i < 0 {\n            sum += ps[i].pos\n        }", 2, false},
@@ -114,7 +115,8 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"binding", "let v = scalar\n        ps[i].pos = v", 2, false},
 		{"right operand", "ps[i].pos = 1.0 + scalar", 2, false},
 		{"struct literal", "ps[i] = Row{pos: scalar}", 2, false},
-		{"unary integer check", "ps[i].pos = f32(-i)", 2, false},
+		{"proved unary integer check", "ps[i].pos = f32(-i)", 2, true},
+		{"unary integer check", "ps[i].pos = f32(-n)", 2, false},
 		{"match", "match Some(ps[i].pos) {\n            Some(v) {\n                ps[i].pos = v\n            }\n            None {}\n        }", 2, false},
 		{"defer", "defer touch(mut sum)\n        ps[i].pos = 1.0", 2, false},
 		{"option field", "ps[i].pos = 1.0", 2, false},
@@ -137,7 +139,8 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 		{"too many calls", strings.Repeat("touch(mut ps[i].pos)\n        ", 9), 1, false},
 		{"most calls of two loops", strings.Repeat("touch(mut ps[i].pos)\n        ", 7) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 4, false},
 		{"too many calls of two loops", strings.Repeat("touch(mut ps[i].pos)\n        ", 8) + "ps[i].pos = 1.0\n    }\n    for i in 0..n {\n        touch(mut ps[i].pos)", 3, false},
-		{"compound integer check", "var k = i\n        k += 0\n        ps[i].pos = f32(k)", 2, false},
+		{"proved compound integer check", "var k = i\n        k += 0\n        ps[i].pos = f32(k)", 2, true},
+		{"compound integer check", "var k = i\n        k += 1\n        ps[i].pos = f32(k)", 2, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			source, end := header, "n"

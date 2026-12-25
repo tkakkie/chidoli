@@ -97,7 +97,7 @@ func checkAnchors(t *testing.T, annotated string) {
 	if diagnostic != nil || err != nil {
 		t.Fatalf("translation returned %v, %v", diagnostic, err)
 	}
-	compareChecksWithC(t, got, emitted.Bytes())
+	compareChecksWithC(t, want.String(), emitted.Bytes())
 }
 
 func TestRemainingCheckRules(t *testing.T) {
@@ -114,7 +114,7 @@ fn never_called(x: i64, y: u8, amount: u32, z: f64) {
     print(b[((global))])
     print(b[(-0)])
     print(b|[(2)]) // bounds check
-    print(b|[0 |+ 0]) // bounds check / overflow check
+    print(b[0 + 0])
     print(b|[huge]) // bounds check
     print(b|[-1]) // bounds check
     print(b|[minus_one]) // bounds check
@@ -122,7 +122,7 @@ fn never_called(x: i64, y: u8, amount: u32, z: f64) {
     print(x |/ (minus_one)) // overflow check
     print(x |% 0) // zero check
     print(x |/ x) // overflow check, zero check
-    print(x |/ (1 |+ 1)) // overflow check, zero check / overflow check
+    print(x / (1 + 1))
     print(y |% y) // zero check
     print(y |/ y) // zero check
     print(y |<< step) // overflow check
@@ -147,8 +147,8 @@ fn never_called(x: i64, y: u8, amount: u32, z: f64) {
     print(|u16(z)) // conversion check
     print(|u64(x)) // conversion check
     print(|i8(y)) // conversion check
-    print(|-(0)) // overflow check
-    print(x |+ 0) // overflow check
+    print(-(0))
+    print(x + 0)
     let unused = checked_div(x, x)
     print(saturating_add(x, 1))
 }
@@ -157,7 +157,7 @@ fn main() {}
 `)
 }
 
-// Rules 12.10 item 3 and 5.15 govern checks for global constant divisors.
+// Rules 30.1, 30.2 and 5.15 govern checks for global constant divisors.
 func TestRemainingChecksGlobalConstantDivisors(t *testing.T) {
 	t.Run("distinct", func(t *testing.T) {
 		checkAnchors(t, `type Count = distinct i64
@@ -165,10 +165,10 @@ func TestRemainingChecksGlobalConstantDivisors(t *testing.T) {
 let divisor: Count = 2
 
 fn divide(x: Count) {
-    let quotient = x |/ divisor // overflow check, zero check
-    let remainder = x |% divisor // overflow check, zero check
+    let quotient = x / divisor
+    let remainder = x % divisor
     var value = x
-    value |%= divisor // overflow check, zero check
+    value %= divisor
 }
 
 fn main() {}
