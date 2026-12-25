@@ -292,6 +292,51 @@ var helpDueEntries = map[string]bool{
 	"07/match_e4024_suppresses_missing_arm_e4024.chi":     true,
 	"07/match_pattern_without_union_e4024.chi":            true,
 	"07/match_unqualified_case_without_payload_e4024.chi": true,
+
+	// E4001: +, -, *, /, their op= or a comparison with lanes and an f32 or a number literal (28.7)
+	"28/add_assign_literal_e4001.chi":      true,
+	"28/add_assign_scalar_e4001.chi":       true,
+	"28/div_int_literal_e4001.chi":         true,
+	"28/lt_literal_e4001.chi":              true,
+	"28/lt_scalar_e4001.chi":               true,
+	"28/lt_scalar_left_e4001.chi":          true,
+	"28/mul_literal_left_e4001.chi":        true,
+	"28/mul_literal_right_e4001.chi":       true,
+	"28/mul_scalar_left_e4001.chi":         true,
+	"28/mul_scalar_right_e4001.chi":        true,
+	"28/scalar_mul_assign_lanes_e4001.chi": true,
+	// E4001: integer literal where f32 is expected (13.5)
+	"28/filled_int_for_lanes_e4001.chi": true,
+	// E3005: f32x8(...), boolx4(...) (28.7)
+	"28/conv_bool_to_mask_e3005.chi": true,
+	"28/conv_f32_to_lanes_e3005.chi": true,
+	// E4009: filled or zeroed beside lanes in a comparison (28.7)
+	"28/eq_zeroed_e4009.chi": true,
+	"28/lt_filled_e4009.chi": true,
+	// E4003, E4001, E4002: a mask as a condition or an argument of assert, or an operand of and, or, not (28.7)
+	"28/mask_if_cond_e4003.chi":        true,
+	"28/mask_for_cond_e4003.chi":       true,
+	"28/if_lanes_comparison_e4003.chi": true,
+	"28/mask_assert_e4001.chi":         true,
+	"28/mask_and_e4002.chi":            true,
+	"28/mask_or_e4002.chi":             true,
+	"28/mask_not_e4002.chi":            true,
+	// E5008: target or mut argument whose chain contains the index of a lane (28.7)
+	"28/lane_add_assign_e5008.chi":        true,
+	"28/lane_array_elem_assign_e5008.chi": true,
+	"28/lane_assign_e5008.chi":            true,
+	"28/lane_assign_let_e5008.chi":        true,
+	"28/lane_field_add_assign_e5008.chi":  true,
+	"28/lane_field_assign_e5008.chi":      true,
+	"28/lane_mut_arg_e5008.chi":           true,
+	"28/mask_lane_assign_e5008.chi":       true,
+	// E4020: map key type that cannot be one (25.7)
+	"28/map_key_lanes_e4020.chi": true,
+	"28/map_key_mask_e4020.chi":  true,
+	// E4020: element type that a column type does not allow (21.7)
+	"28/soa_array_lanes_e4020.chi":       true,
+	"28/soa_array_mask_e4020.chi":        true,
+	"28/soa_slice_param_lanes_e4020.chi": true,
 }
 
 // helpNotDueEntries lists diagnostics whose code is in helpPartialCodes and
@@ -602,6 +647,109 @@ var helpNotDueEntries = map[string]bool{
 	"07/match_undeclared_union_pattern_e4024.chi":           true,
 	"07/match_union_pattern_on_option_e4024.chi":            true,
 	"07/match_wrong_pattern_in_loop_e4024.chi":              true,
+
+	// Lanes and masks: no row of 13.5, 21.7, 22.7, 25.7, 27.7 or 28.7 has the trigger. (v / p has a
+	// vector on the right, but lanes are neither of the left operands of the row of 22.7.)
+	"28/add_assign_diff_width_e4001.chi":          true,
+	"28/add_diff_widths_e4001.chi":                true,
+	"28/add_filled_e4009.chi":                     true,
+	"28/add_other_expected_e4001.chi":             true,
+	"28/all_of_float_e4001.chi":                   true,
+	"28/any_of_bool_e4001.chi":                    true,
+	"28/any_of_filled_e4009.chi":                  true,
+	"28/any_of_lanes_e4001.chi":                   true,
+	"28/array_literal_for_lanes_e4001.chi":        true,
+	"28/assign_cmp_to_lanes_e4001.chi":            true,
+	"28/count_of_bool_e4001.chi":                  true,
+	"28/count_of_for_i32_e4001.chi":               true,
+	"28/distinct_lanes_e4020.chi":                 true,
+	"28/distinct_mask_e4020.chi":                  true,
+	"28/extern_lanes_param_e4020.chi":             true,
+	"28/extern_mask_result_e4020.chi":             true,
+	"28/extern_ref_array_lanes_e4020.chi":         true,
+	"28/extern_ref_lanes_e4020.chi":               true,
+	"28/extern_ref_slice_lanes_e4020.chi":         true,
+	"28/extern_struct_with_lanes_e4020.chi":       true,
+	"28/filled_bool_for_lanes_e4001.chi":          true,
+	"28/filled_float_for_mask_e4001.chi":          true,
+	"28/if_count_of_e4003.chi":                    true,
+	"28/lane_index_float_e4001.chi":               true,
+	"28/lanes_add_vec4_e4001.chi":                 true,
+	"28/lanes_and_e4002.chi":                      true,
+	"28/lanes_bitand_assign_e4002.chi":            true,
+	"28/lanes_bitand_e4002.chi":                   true,
+	"28/lanes_bitnot_e4002.chi":                   true,
+	"28/lanes_bitor_e4002.chi":                    true,
+	"28/lanes_bitxor_e4002.chi":                   true,
+	"28/lanes_comparison_for_bool_e4001.chi":      true,
+	"28/lanes_div_vec4_e4002.chi":                 true,
+	"28/lanes_for_array_e4001.chi":                true,
+	"28/lanes_for_option_e4001.chi":               true,
+	"28/lanes_mod_assign_e4002.chi":               true,
+	"28/lanes_mod_e4002.chi":                      true,
+	"28/lanes_mul_vec4_e4001.chi":                 true,
+	"28/lanes_not_e4002.chi":                      true,
+	"28/lanes_or_e4002.chi":                       true,
+	"28/lanes_shl_assign_e4002.chi":               true,
+	"28/lanes_shl_e4002.chi":                      true,
+	"28/lanes_shr_e4002.chi":                      true,
+	"28/load4_bool_index_e4001.chi":               true,
+	"28/load4_distinct_f32_array_e4001.chi":       true,
+	"28/load4_f32_index_e4001.chi":                true,
+	"28/load4_f64_array_e4001.chi":                true,
+	"28/load4_f64_column_e4001.chi":               true,
+	"28/load4_float_index_e4001.chi":              true,
+	"28/load4_for_x8_e4001.chi":                   true,
+	"28/load4_from_lanes_e4001.chi":               true,
+	"28/load4_i32_array_e4001.chi":                true,
+	"28/load4_non_slice_e4001.chi":                true,
+	"28/load4_vec4_array_e4001.chi":               true,
+	"28/mask_add_assign_e4002.chi":                true,
+	"28/mask_add_e4002.chi":                       true,
+	"28/mask_bitand_bool_e4001.chi":               true,
+	"28/mask_bitand_diff_widths_e4001.chi":        true,
+	"28/mask_bitxor_assign_e4002.chi":             true,
+	"28/mask_bitxor_e4002.chi":                    true,
+	"28/mask_eq_e4002.chi":                        true,
+	"28/mask_for_lanes_e4001.chi":                 true,
+	"28/mask_lt_e4002.chi":                        true,
+	"28/mask_mod_e4002.chi":                       true,
+	"28/mask_neg_e4002.chi":                       true,
+	"28/mask_shl_e4002.chi":                       true,
+	"28/mask_shr_assign_e4002.chi":                true,
+	"28/mask_sub_e4002.chi":                       true,
+	"28/number_for_lanes_e4001.chi":               true,
+	"28/print_lanes_e4001.chi":                    true,
+	"28/print_mask_e4001.chi":                     true,
+	"28/select_bool_diff_widths_e4001.chi":        true,
+	"28/select_cond_diff_masks_e4001.chi":         true,
+	"28/select_filled_cond_e4001.chi":             true,
+	"28/select_lanes_cond_e4001.chi":              true,
+	"28/select_mask_and_lanes_e4001.chi":          true,
+	"28/select_mask_diff_widths_e4001.chi":        true,
+	"28/select_mask_filled_no_expected_e4009.chi": true,
+	"28/select_mask_floats_e4001.chi":             true,
+	"28/select_mask_ints_e4001.chi":               true,
+	"28/select_mask_literal_first_e4001.chi":      true,
+	"28/select_mask_x4_lanes_x8_e4001.chi":        true,
+	"28/select_mask_x8_lanes_x4_e4001.chi":        true,
+	"28/select_masks_other_width_e4001.chi":       true,
+	"28/select_other_expected_e4001.chi":          true,
+	"28/sqrt_lanes_for_f32_e4001.chi":             true,
+	"28/sqrt_mask_e4001.chi":                      true,
+	"28/sqrt_wrong_width_e4001.chi":               true,
+	"28/store4_array_literal_e5008.chi":           true,
+	"28/store4_bool_index_e4001.chi":              true,
+	"28/store4_f64_array_e4001.chi":               true,
+	"28/store4_into_lanes_e4001.chi":              true,
+	"28/store4_scalar_value_e4001.chi":            true,
+	"28/store8_wrong_width_e4001.chi":             true,
+	"28/vec4_mul_lanes_e4001.chi":                 true,
+	"28/width_mismatch_arg_e4001.chi":             true,
+	"28/width_mismatch_array_elem_e4001.chi":      true,
+	"28/width_mismatch_decl_e4001.chi":            true,
+	"28/width_mismatch_field_e4001.chi":           true,
+	"28/width_mismatch_return_e4001.chi":          true,
 }
 
 func helpDiagKey(relPath string, want expectedError) string {
@@ -809,6 +957,14 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	if !ok {
 		return helpUnclassified
 	}
+	// 28.7 has rows for these codes, and which one holds is not to be read from
+	// the place of the error alone.
+	switch want.code {
+	case "E3005", "E4001", "E4002", "E4003", "E4009", "E4020", "E5008":
+		if usesLanes(src) {
+			return helpUnclassified
+		}
+	}
 	switch want.code {
 	case "E1003":
 		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'"} {
@@ -855,16 +1011,10 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !bytes.Contains(src, []byte("Vec2")) && !bytes.Contains(src, []byte("Vec3")) && !bytes.Contains(src, []byte("Vec4")) && !hasGenericFn(src) {
 			return helpNotDue
 		}
-	case "E4003":
-		if !bytes.Contains(src, []byte("boolx4")) && !bytes.Contains(src, []byte("boolx8")) && !bytes.Contains(src, []byte("f32x4")) && !bytes.Contains(src, []byte("f32x8")) {
-			return helpNotDue
-		}
+	case "E4003", "E4009":
+		return helpNotDue // only 28.7 has rows
 	case "E4005":
 		if !hasGenericFn(src) && !containsWord(src, "Map") {
-			return helpNotDue
-		}
-	case "E4009":
-		if !bytes.Contains(src, []byte("f32x4")) && !bytes.Contains(src, []byte("f32x8")) && !bytes.Contains(src, []byte("boolx4")) && !bytes.Contains(src, []byte("boolx8")) {
 			return helpNotDue
 		}
 	case "E4020":
@@ -888,6 +1038,17 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	}
 	return helpUnclassified
+}
+
+// usesLanes reports whether src names a type of lanes or masks (28.1) or a
+// built-in that gives or takes one (28.4, 28.5).
+func usesLanes(src []byte) bool {
+	for _, w := range []string{"f32x4", "f32x8", "boolx4", "boolx8", "load4", "load8", "store4", "store8", "any_of", "all_of", "count_of"} {
+		if containsWord(src, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseSpec135Codes extracts the error codes listed in the 13.5 table of
