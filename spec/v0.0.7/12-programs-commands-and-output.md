@@ -287,18 +287,9 @@ for two codes at one place the lower one comes first. The position is that of th
 context (6.9) do not, because they are evaluated at compile time. Other stops are not listed.
 
 Some checks do not exist, because of the types alone: R0101 for `/` and `%` of unsigned types and for `>>`, and
-R0104 for a conversion to a float type or to an integer type that has every value of the other one. These are all. The compiler also proves the following, and leaves these
-checks out of the C and the list. A **known number** is here an integer literal, with its folded sign (6.3), or the name of a global constant of an integer type (5.1); the name of a constant of a distinct type (5.15) is none.
-
-1. R0201 in `a[k]`, if `a` has an array type of length `N` and `k` is a known number from 0 to `N - 1`.
-2. R0201 in `a[i]`, if `i` is the loop variable of a `for i in k..e` around it, `k` is a known number that is not negative, and
-   - `a` has an array type of a length `N` greater than 0, and `e` is a known number that is at most `N`, or the `.len` of an expression with an array type of a length of at most `N`; or
-   - `a` is the name of a slice, list or string, `e` is `a.len`, and if `a` is a list, the body of the `for` has no `mut` argument that is `a`.
-3. For `a / k` and `a % k`, also as `/=` and `%=`, with a known number `k`: R0102 if `k` is not 0, and R0101 if `k` is not -1.
-4. R0103 for a shift, `<<=`, `>>=` and `wrapping_shl` included, by a known number less than the bit width.
-
-Parentheses around these parts change nothing. No other check is left out of the C or the list, even if it can never fail. It shows the checks
-in the C, not those in the machine code.
+R0104 for a conversion to a float type or to an integer type that has every value of the other one. These are all. The compiler
+also leaves out of the C and the list the checks that section 30 proves needless. No other check is left out, even if it can never fail.
+The list shows the checks in the C, not those in the machine code.
 
 Accepted, `chidoli check --checks a.chi` writes `a.chi:5:13: overflow check` and `a.chi:8:12: bounds check`:
 

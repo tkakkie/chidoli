@@ -172,6 +172,8 @@ is accepted ("success" tests catch rules that are too strict).
 - The mark `@noalloc` (29): each of the things that take memory, directly, over one and over several calls, through other modules, generic functions, circles, `defer`, conditions, literals
   and arguments; the walk that ends at a mark; marked and unmarked external functions; several errors in one function and in several; everything that 29.2 allows; and that a program gives the same
   output and the same C if an empty line takes the place of each mark on a function.
+- Checks that are left out (30): each row of 30.1 and each line of 30.2 at the two values next to its limit, in every integer type, with the smallest and the largest value of the type; ranges
+  through names, loops, `select` and conversions; and each expression that has only the range of its type.
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
   ties where an operation, conversion or literal can have them; `sqrt` at run time, and E7002 for it in a constant
   expression; `a * b + c` and regrouped sums giving the results of rounding each step; `x / s` where it differs from

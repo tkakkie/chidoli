@@ -268,7 +268,7 @@ The accepted and stopping examples of 21.3 to 21.6 apply to this translation.
 
 After `s` and `e` are evaluated, the C tests once whether `s >= 0` and, for every slice of the loop, `e <= ps.len`.
 If all of this holds, the **first copy** runs, which leaves out the check of `i` in `ps[i]` for the slices of the loop: there
-it cannot fail. Otherwise the **second copy** runs, which has exactly the checks that 14.5 asks for: all but those that 12.10 proves. The two differ in nothing
+it cannot fail. Otherwise the **second copy** runs, which has exactly the checks that 14.5 asks for: all but those that 30 proves. The two differ in nothing
 else, so every stop comes at the same point with the same position. Making two copies does not change the list of 12.10.
 
 Iterations are **independent** if all of these hold:
