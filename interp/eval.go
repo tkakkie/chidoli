@@ -564,7 +564,7 @@ func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 	if ev.mutBorrows.count > 0 {
 		if p.soaLen > 0 {
 			l := p.typ.getSoaLayout()
-			pad := p.typ.soaPadFor(l, p.soaLen&7)
+			pad := p.typ.soaPadFor(l, alignRem(p.soaLen))
 			for fi, f := range p.typ.Fields {
 				start := p.off + l.colOffset(pad, p.soaLen, fi) + p.soaIndex*f.Type.Size
 				ev.checkMutRead(borrowRec{mem: p.mem, start: start, end: start + f.Type.Size})
@@ -911,7 +911,7 @@ func (ev *evaluator) allocSoaArena(ar *arenaObj, n int64, elem *Type, pos Pos) (
 	r := arenaRange{align: 1}
 	if n > 0 {
 		l := elem.getSoaLayout()
-		pad := elem.soaPadFor(l, n&7)
+		pad := elem.soaPadFor(l, alignRem(n))
 		var totalPad uint64
 		if pad != nil {
 			totalPad = uint64(pad[len(elem.Fields)])
@@ -1400,7 +1400,7 @@ func writeVal(buf []byte, off int64, typ *Type, v Value) {
 func readSoaElem(buf []byte, baseOff int64, elem *Type, n, idx int64) Value {
 	dst := make([]byte, elem.Size)
 	l := elem.getSoaLayout()
-	pad := elem.soaPadFor(l, n&7)
+	pad := elem.soaPadFor(l, alignRem(n))
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
 		srcOff := baseOff + l.colOffset(pad, n, fi) + idx*fSz
@@ -1415,7 +1415,7 @@ func writeSoaElem(buf []byte, baseOff int64, elem *Type, n, idx int64, v Value) 
 		panic(fmt.Sprintf("value of %d bytes stored as soa element of size %d", len(src), elem.Size))
 	}
 	l := elem.getSoaLayout()
-	pad := elem.soaPadFor(l, n&7)
+	pad := elem.soaPadFor(l, alignRem(n))
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
 		dstOff := baseOff + l.colOffset(pad, n, fi) + idx*fSz
@@ -1439,7 +1439,7 @@ func fillSoaColumns(dst []byte, elem *Type, n int64, v Value) {
 	}
 	src := v.bytes()
 	l := elem.getSoaLayout()
-	pad := elem.soaPadFor(l, n&7)
+	pad := elem.soaPadFor(l, alignRem(n))
 	for fi, f := range elem.Fields {
 		fSz := f.Type.Size
 		colOff := l.colOffset(pad, n, fi)

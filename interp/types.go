@@ -92,14 +92,22 @@ type Type struct {
 
 var soaLayoutMu sync.Mutex
 
+// maxAlign is the largest alignment of any type (5.5); it is a power of two.
+const maxAlign = 8
+
+// alignRem returns n modulo maxAlign for n > 0.
+func alignRem(n int64) int64 {
+	return n & (maxAlign - 1)
+}
+
 // soaLayout holds column offset data once per struct element type (21.2).
-// For any length n > 0, column i starts at n*sizePrefix[i] + pad[n&7][i],
-// and the total size is n*sizePrefix[m] + pad[n&7][m] (m = len(Fields)).
-// Every alignment divides 8 (5.5), so padding depends only on n&7 and is
-// identically zero when n&7 == 0.
+// For any length n > 0, column i starts at n*sizePrefix[i] + pad[r][i] and the
+// total size is n*sizePrefix[m] + pad[r][m] (m = len(Fields), r = alignRem(n)).
+// Every alignment divides maxAlign (5.5), so padding depends only on alignRem(n)
+// and is identically zero when alignRem(n) == 0.
 type soaLayout struct {
 	sizePrefix  []int64
-	pad         [8]atomic.Pointer[[]int64]
+	pad         [maxAlign]atomic.Pointer[[]int64]
 	tablesBuilt atomic.Int64
 }
 
@@ -154,8 +162,8 @@ func (t *Type) soaPadFor(l *soaLayout, r int64) []int64 {
 }
 
 // colOffset returns the byte offset of column fi for length n > 0 using pad,
-// the padding table for n&7 (nil when n&7 == 0). Passing fi == len(Fields)
-// gives the whole size.
+// the padding table for alignRem(n) (nil when alignRem(n) == 0). Passing
+// fi == len(Fields) gives the whole size.
 func (l *soaLayout) colOffset(pad []int64, n int64, fi int) int64 {
 	off := n * l.sizePrefix[fi]
 	if pad != nil {
@@ -170,7 +178,7 @@ func (t *Type) SoaColOffset(length int64, fi int) int64 {
 		return int64(fi)
 	}
 	l := t.getSoaLayout()
-	return l.colOffset(t.soaPadFor(l, length&7), length, fi)
+	return l.colOffset(t.soaPadFor(l, alignRem(length)), length, fi)
 }
 
 func (t *Type) soaLayoutTables() int64 {
@@ -287,7 +295,7 @@ func NewSoaArrayType(elem *Type, length int64) *Type {
 		}
 	}
 	l := elem.getSoaLayout()
-	size := l.colOffset(elem.soaPadFor(l, length&7), length, len(elem.Fields))
+	size := l.colOffset(elem.soaPadFor(l, alignRem(length)), length, len(elem.Fields))
 	return &Type{
 		Kind:  TySoaArray,
 		Elem:  elem,
@@ -338,7 +346,7 @@ func roundUp(n, align int64) int64 {
 
 func ComputeStructLayout(name string, fields []StructField) *Type {
 	var offset int64
-	var maxAlign int64 = 1
+	var align int64 = 1
 	var isPoolStruct bool
 	var fieldIndex map[string]int
 	if len(fields) >= nameIndexMin {
@@ -350,8 +358,8 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 			isPoolStruct = true
 		}
 		a := f.Type.Align
-		if a > maxAlign {
-			maxAlign = a
+		if a > align {
+			align = a
 		}
 		offset = roundUp(offset, a)
 		laid[i] = StructField{Name: f.Name, Type: f.Type, Offset: offset}
@@ -369,8 +377,8 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	return &Type{
 		Kind:         TyStruct,
 		Name:         name,
-		Size:         roundUp(offset, maxAlign),
-		Align:        maxAlign,
+		Size:         roundUp(offset, align),
+		Align:        align,
 		Fields:       laid,
 		IsPoolStruct: isPoolStruct,
 		fieldIndex:   fieldIndex,
