@@ -303,13 +303,13 @@ fn main() {
     y: f32
 }
 
-fn put(v: mut f32) {
+fn write_val(v: mut f32) {
     v = 2.0
 }
 
 fn main() {
     var p: Point
-    put(mut p.y)
+    write_val(mut p.y)
 }
 `,
 			wantMsg: "read of uninitialized memory",

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// predeclaredNames lists all predeclared names from spec v0.0.5 section 2.6.
+// predeclaredNames lists all predeclared names from spec v0.0.7 section 2.6.
 var predeclaredNames = map[string]bool{
 	"i8": true, "i16": true, "i32": true, "i64": true,
 	"u8": true, "u16": true, "u32": true, "u64": true,
@@ -25,7 +25,11 @@ var predeclaredNames = map[string]bool{
 	"append": true, "clear": true, "copy_string": true, "is_utf8": true,
 	"alloc_pool": true, "insert": true, "get": true, "set": true,
 	"remove": true, "handle_at": true,
+	"Map": true, "alloc_map": true, "put": true,
 	"dot": true, "cross": true, "sqrt": true,
+	"f32x4": true, "f32x8": true, "boolx4": true, "boolx8": true,
+	"load4": true, "load8": true, "store4": true, "store8": true,
+	"any_of": true, "all_of": true, "count_of": true,
 }
 
 // checkNoPredeclaredDecls fails t if prog declares any predeclared name (2.6).
@@ -34,6 +38,11 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 	check := func(name string) {
 		if name != "" && predeclaredNames[name] {
 			t.Fatalf("declaration uses predeclared name %q (2.6)", name)
+		}
+	}
+	checkAll := func(names []string) {
+		for _, name := range names {
+			check(name)
 		}
 	}
 	var walkBlock func(b *Block)
@@ -78,13 +87,21 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 		}
 	}
 	for _, s := range prog.Structs {
+		checkAll(s.TypeParams)
 		check(s.Name)
 	}
 	for _, u := range prog.Unions {
+		checkAll(u.TypeParams)
 		check(u.Name)
 	}
 	for _, d := range prog.Distincts {
 		check(d.Name)
+	}
+	for _, i := range prog.Imports {
+		check(i.Name)
+	}
+	for _, r := range prog.Resources {
+		check(r.Name)
 	}
 	for _, g := range prog.Globals {
 		check(g.Name)
@@ -96,6 +113,7 @@ func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 		}
 	}
 	for _, f := range prog.Funcs {
+		checkAll(f.TypeParams)
 		check(f.Name)
 		for _, p := range f.Params {
 			check(p.Name)

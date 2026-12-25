@@ -392,29 +392,29 @@ func TestReplayOrder(t *testing.T) {
 	t.Parallel()
 	const decls = `extern "get" fn ask(x: i64) -> i64
 
-extern "put" fn put(x: i64)
+extern "put" fn say(x: i64)
 
 `
 	cases := []replayCase{
 		{"nested", "fn main() {\n    print(ask(ask(1) + ask(2)))\n}\n", "call get 1 = 10\ncall get 2 = 20\ncall get 30 = 5\n", "5\n", ""},
 		{"inner call first", "fn main() {\n    print(ask(ask(1)))\n}\n", "call get 2 = 1\n", "", "R0601 6:15"},
 		{"outer call", "fn main() {\n    print(ask(ask(1)))\n}\n", "call get 1 = 1\ncall get 2 = 1\n", "", "R0601 6:11"},
-		{"stop in an argument", "fn main() {\n    put(1 / 0)\n}\n", "", "", "R0102 6:11"},
-		{"clock as argument", "fn main() {\n    put(clock_ns())\n}\n", "clock -5\ncall put -5 =\n", "", ""},
-		{"defer", "fn main() {\n    defer put(1)\n    defer put(ask(2))\n    print(clock_ns())\n}\n", "clock 3\ncall get 2 = 7\ncall put 7 =\ncall put 1 =\n", "3\n", ""},
-		{"defer stops", "fn main() {\n    defer put(1)\n    print(8)\n}\n", "call put 2 =\n", "8\n", "R0601 6:11"},
-		{"stop keeps its code", "fn main() {\n    print(ask(1))\n    print(1 / ask(2))\n    put(3)\n}\n", "call get 1 = 4\ncall get 2 = 0\ncall put 3 =\n", "4\n", "R0102 7:13"},
+		{"stop in an argument", "fn main() {\n    say(1 / 0)\n}\n", "", "", "R0102 6:11"},
+		{"clock as argument", "fn main() {\n    say(clock_ns())\n}\n", "clock -5\ncall put -5 =\n", "", ""},
+		{"defer", "fn main() {\n    defer say(1)\n    defer say(ask(2))\n    print(clock_ns())\n}\n", "clock 3\ncall get 2 = 7\ncall put 7 =\ncall put 1 =\n", "3\n", ""},
+		{"defer stops", "fn main() {\n    defer say(1)\n    print(8)\n}\n", "call put 2 =\n", "8\n", "R0601 6:11"},
+		{"stop keeps its code", "fn main() {\n    print(ask(1))\n    print(1 / ask(2))\n    say(3)\n}\n", "call get 1 = 4\ncall get 2 = 0\ncall put 3 =\n", "4\n", "R0102 7:13"},
 		{"assert with lines left", "fn main() {\n    assert(ask(1) == 2)\n}\n", "call get 1 = 4\nclock 1\n", "", "R0301 6:5"},
 		{"later main", "fn main() {\n    if ask(1) == 1 {\n        main()\n    }\n    print(clock_ns())\n}\n", "call get 1 = 1\ncall get 1 = 0\nclock 5\nclock 6\n", "5\n6\n", ""},
-		{"return in main", "fn main() {\n    print(1)\n    if ask(1) == 1 {\n        return\n    }\n    put(1)\n}\n", "call get 1 = 1\ncall put 1 =\n", "1\n", "R0602 5:4"},
-		{"loop", "fn main() {\n    for i in 0..3 {\n        put(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\ncall put 2 =\n", "", ""},
-		{"loop one short", "fn main() {\n    for i in 0..3 {\n        put(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\n", "", "R0601 7:9"},
+		{"return in main", "fn main() {\n    print(1)\n    if ask(1) == 1 {\n        return\n    }\n    say(1)\n}\n", "call get 1 = 1\ncall put 1 =\n", "1\n", "R0602 5:4"},
+		{"loop", "fn main() {\n    for i in 0..3 {\n        say(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\ncall put 2 =\n", "", ""},
+		{"loop one short", "fn main() {\n    for i in 0..3 {\n        say(i)\n    }\n}\n", "call put 0 =\ncall put 1 =\n", "", "R0601 7:9"},
 		{"declared, not called", "fn main() {\n    print(1)\n}\n", "", "1\n", ""},
 	}
 	// A stop runs no registered call (7.12), also one of the replay.
 	cases = append(cases,
-		replayCase{"misfit with calls registered", "fn main() {\n    defer print(99)\n    defer put(1)\n    print(clock_ns())\n}\n", "call put 1 =\ncall put 1 =\n", "", "R0601 8:11"},
-		replayCase{"misfit in a registered call", "fn main() {\n    defer print(99)\n    defer put(1)\n    print(8)\n}\n", "call put 2 =\n", "8\n", "R0601 7:11"},
+		replayCase{"misfit with calls registered", "fn main() {\n    defer print(99)\n    defer say(1)\n    print(clock_ns())\n}\n", "call put 1 =\ncall put 1 =\n", "", "R0601 8:11"},
+		replayCase{"misfit in a registered call", "fn main() {\n    defer print(99)\n    defer say(1)\n    print(8)\n}\n", "call put 2 =\n", "8\n", "R0601 7:11"},
 	)
 	for i := range cases {
 		cases[i].src = decls + cases[i].src
@@ -473,13 +473,13 @@ func TestReplayValues(t *testing.T) {
 	} {
 		src := fmt.Sprintf(`extern "get" fn ask() -> %[1]s
 
-extern "put" fn put(x: %[1]s)
+extern "put" fn say(x: %[1]s)
 
 fn main() {
     let x = ask()
     print(x)
     let kept = [x, x]
-    put(kept[1])
+    say(kept[1])
 }
 `, typ)
 		for _, v := range tc.good {
@@ -500,11 +500,11 @@ fn main() {
 // equals every other, whatever made it, and -0.0 differs from 0.0.
 func TestReplayFloatArguments(t *testing.T) {
 	t.Parallel()
-	const src = `extern "put" fn put(x: %s)
+	const src = `extern "put" fn say(x: %s)
 
 fn main() {
     let zero: %s = 0.0
-    put(%s)
+    say(%s)
 }
 `
 	for _, tc := range []struct {
