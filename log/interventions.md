@@ -47,3 +47,4 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-23 | v0.0.6 | judgment | Decided the twelfth workflow review (#697, A): from the next version on, Antigravity also reads a `spec/` pull request that adds a new top-level section with at least one new rule; asked that the next workflow review look at what this finds and what it uses of Antigravity's allowance |
 | 2026-12-25 | v0.0.6 | judgment | Accepted v0.0.6 (#813), approved moving #790 to #794 to v0.0.7 and asked for its development to begin |
 | 2026-12-25 | v0.0.7 | judgment | Confirmed the syntax of v0.0.7 (#818, all seven questions A; D32), and asked for this record, the update of the roadmap, the specification and the optimization |
+| 2026-12-25 | v0.0.7 | judgment | Decided the thirteenth workflow review (#817: 1A, 2A): tests are no longer held back from the implementer; the slowest CI job is split if at least 5 of the next 40 timed pull-request runs take over 300 s |
