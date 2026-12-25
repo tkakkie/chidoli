@@ -507,6 +507,8 @@ fn main() {
 			want: "true\ntrue\n",
 		},
 		{
+			// 5.7, 9.4, 24.2: Link[Node] and Box[Handle[Node]] hold only handles,
+			// so they are not explicit-copy types.
 			name: "one_type_stays_one_type",
 			src: `struct Box[T] {
     val: T
@@ -529,8 +531,8 @@ fn main() {
     let n: Node = zeroed()
     let l: Link[Node] = Link{next: zeroed()}
     let b: Box[Handle[Node]] = Box{val: zeroed()}
-    print(same_type(copy(n.link), copy(l)))
-    print(same_type(copy(n.box), copy(b)))
+    print(same_type(n.link, l))
+    print(same_type(n.box, b))
 }
 `,
 			want: "true\ntrue\n",
@@ -665,8 +667,9 @@ func TestGenericUseByteLimit(t *testing.T) {
 
 	t.Run("bx_chain_ten_values_stops_e9001", func(t *testing.T) {
 		t.Parallel()
-		// 24.6, 24.8: with spaces after commas, the ninth Bx use has 4,602 bytes
-		// (vs 4,091 without spaces), so it exceeds the 4,096-byte limit.
+		// 5.7, 9.4, 24.2, 24.6, 24.8: Bx over i32 is not an explicit-copy type;
+		// with spaces after commas, the ninth Bx use has 4,602 bytes (vs 4,091
+		// without spaces), so it exceeds the 4,096-byte limit.
 		src := `struct Bx[A, B] {
     v: A
     w: B
@@ -675,14 +678,14 @@ func TestGenericUseByteLimit(t *testing.T) {
 fn main() {
     let a: i32 = 1
     let b = Bx{v: a, w: a}
-    let c = Bx{v: copy(b), w: copy(b)}
-    let d = Bx{v: copy(c), w: copy(c)}
-    let e = Bx{v: copy(d), w: copy(d)}
-    let f = Bx{v: copy(e), w: copy(e)}
-    let g = Bx{v: copy(f), w: copy(f)}
-    let h = Bx{v: copy(g), w: copy(g)}
-    let i = Bx{v: copy(h), w: copy(h)}
-    let j = Bx{v: copy(i), w: copy(i)}
+    let c = Bx{v: b, w: b}
+    let d = Bx{v: c, w: c}
+    let e = Bx{v: d, w: d}
+    let f = Bx{v: e, w: e}
+    let g = Bx{v: f, w: f}
+    let h = Bx{v: g, w: g}
+    let i = Bx{v: h, w: h}
+    let j = Bx{v: i, w: i}
     print(j.v.v.v.v.v.v.v.v.v)
 }
 `
@@ -700,14 +703,35 @@ fn main() {
 		}
 	})
 
-	mkBoundary := func(target int) string {
-		// 24.6, 24.8: "W[soa [1]Cell, " (15 bytes) + padName + "]" (1 byte) == target.
-		padName := "P" + strings.Repeat("a", target-17)
-		typeStr := "W[soa [1]Cell, " + padName + "]"
+	mkBoundary := func(t *testing.T, target int) string {
+		t.Helper()
+		// 12.6, 24.6, 24.8: reach target bytes using legal identifier lengths
+		// (<= 255) and open bracket count (<= 256):
+		// "W[soa [1]Cell, " (15) + 800*"[1]" (2400) + 185*"Option[" (1295)
+		// + padName (target - 3896) + 185*"]" (185) + "]" (1) == target.
+		const (
+			arrCount = 800
+			optCount = 185
+			fixedLen = 15 + arrCount*3 + optCount*8 + 1
+		)
+		wantPadLen := target - fixedLen
+		if wantPadLen < 1 || wantPadLen > 255 {
+			t.Fatalf("padName length %d outside [1, 255]", wantPadLen)
+		}
+		padName := "P" + strings.Repeat("a", wantPadLen-1)
+		if len(padName) != wantPadLen || len(padName) > 255 {
+			t.Fatalf("padName length = %d, want %d (<= 255)", len(padName), wantPadLen)
+		}
+		typeStr := "W[soa [1]Cell, " +
+			strings.Repeat("[1]", arrCount) +
+			strings.Repeat("Option[", optCount) +
+			padName +
+			strings.Repeat("]", optCount) +
+			"]"
 		if len(typeStr) != target {
 			t.Fatalf("constructed type string length %d != %d", len(typeStr), target)
 		}
-		return `struct Cell {
+		src := `struct Cell {
     x: u8
 }
 
@@ -724,11 +748,33 @@ fn main() {
     print(w.n)
 }
 `
+		toks, err := interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("Lex: %v", err)
+		}
+		open := 0
+		for _, tok := range toks {
+			if tok.Kind == interp.TokIdent && len(tok.Text) > 255 {
+				t.Fatalf("identifier %q length %d exceeds 12.6 limit 255", tok.Text, len(tok.Text))
+			}
+			switch tok.Text {
+			case "(", "[", "{":
+				open++
+				if open > 256 {
+					t.Fatalf("open brackets %d exceed 12.6 limit 256", open)
+				}
+			case ")", "]", "}":
+				if open > 0 {
+					open--
+				}
+			}
+		}
+		return src
 	}
 
 	t.Run("exact_4096_bytes_runs", func(t *testing.T) {
 		t.Parallel()
-		writes, stop := runProgramCollectWrites(t, mkBoundary(4096))
+		writes, stop := runProgramCollectWrites(t, mkBoundary(t, 4096))
 		if stop != nil {
 			t.Fatalf("unexpected stop: %+v", stop)
 		}
@@ -739,7 +785,7 @@ fn main() {
 
 	t.Run("exact_4097_bytes_stops_e9001", func(t *testing.T) {
 		t.Parallel()
-		src := mkBoundary(4097)
+		src := mkBoundary(t, 4097)
 		toks, err := interp.Lex([]byte(src))
 		if err != nil {
 			t.Fatalf("Lex: %v", err)

@@ -654,3 +654,460 @@ fn main() {
 		t.Fatalf("out = %q, stop = %+v; want %q, nil", out, stop, want)
 	}
 }
+
+// TestArithmeticBuiltinsAndBoundaries checks 6.5, 6.6, 10.1, 10.8 and 11.2:
+// wrapping, checked and saturating built-ins, plus /, %, <<, >> and unsigned
+// overflow at their limits across i8, i64, u8 and u64.
+func TestArithmeticBuiltinsAndBoundaries(t *testing.T) {
+	t.Parallel()
+
+	const (
+		i64Min    = "-9223372036854775808"
+		i64MinP1  = "-9223372036854775807"
+		i64Max    = "9223372036854775807"
+		i64MaxM1  = "9223372036854775806"
+		i64Half   = "4611686018427387904"  // 2^62
+		i64NegHlf = "-4611686018427387904" // -2^62
+		i64QtrM1  = "4611686018427387903"  // 2^62 - 1
+		u64Max    = "18446744073709551615" // 2^64 - 1
+		u64MaxM1  = "18446744073709551614" // 2^64 - 2
+		u64High   = "9223372036854775808"  // 2^63
+		u64HighM1 = "9223372036854775807"  // 2^63 - 1
+		u64Third  = "6148914691236517205"  // (2^64 - 1) / 3
+	)
+
+	type kind int
+	const (
+		kBinVal kind = iota
+		kUnaryVal
+		kShiftVal
+		kWrapShl
+		kChecked
+	)
+
+	type row struct {
+		kind     kind
+		typ      string
+		shiftTyp string
+		op       string
+		a, b     string
+		want     string
+		stopCode string
+		stopCol  int
+	}
+
+	val := func(typ, op, a, b, want string) row {
+		return row{kind: kBinVal, typ: typ, op: op, a: a, b: b, want: want}
+	}
+	binStop := func(typ, op, a, b, code string) row {
+		return row{kind: kBinVal, typ: typ, op: op, a: a, b: b, stopCode: code, stopCol: 14}
+	}
+	unary := func(typ, op, a, want string) row {
+		return row{kind: kUnaryVal, typ: typ, op: op, a: a, want: want}
+	}
+	chk := func(typ, op, a, b, want string) row {
+		return row{kind: kChecked, typ: typ, op: op, a: a, b: b, want: want}
+	}
+	shVal := func(typ, sTyp, op, a, n, want string) row {
+		return row{kind: kShiftVal, typ: typ, shiftTyp: sTyp, op: op, a: a, b: n, want: want}
+	}
+	shStop := func(typ, sTyp, op, a, n, code string) row {
+		return row{kind: kShiftVal, typ: typ, shiftTyp: sTyp, op: op, a: a, b: n, stopCode: code, stopCol: 14}
+	}
+	wshlVal := func(typ, sTyp, a, n, want string) row {
+		return row{kind: kWrapShl, typ: typ, shiftTyp: sTyp, op: "wrapping_shl", a: a, b: n, want: want}
+	}
+	wshlStop := func(typ, sTyp, a, n string) row {
+		return row{kind: kWrapShl, typ: typ, shiftTyp: sTyp, op: "wrapping_shl", a: a, b: n, stopCode: "R0103", stopCol: 12}
+	}
+
+	rows := []row{
+		// wrapping_add (10.1)
+		val("i8", "wrapping_add", "127", "1", "-128"),
+		val("i8", "wrapping_add", "127", "127", "-2"),
+		val("i8", "wrapping_add", "-128", "-1", "127"),
+		val("i8", "wrapping_add", "-128", "-128", "0"),
+		val("i64", "wrapping_add", i64Max, "1", i64Min),
+		val("i64", "wrapping_add", i64Max, i64Max, "-2"),
+		val("i64", "wrapping_add", i64Min, "-1", i64Max),
+		val("i64", "wrapping_add", i64Min, i64Min, "0"),
+		val("u8", "wrapping_add", "200", "55", "255"),
+		val("u8", "wrapping_add", "255", "1", "0"),
+		val("u8", "wrapping_add", "255", "255", "254"),
+		val("u64", "wrapping_add", u64MaxM1, "1", u64Max),
+		val("u64", "wrapping_add", u64Max, "1", "0"),
+		val("u64", "wrapping_add", u64Max, u64Max, u64MaxM1),
+
+		// wrapping_sub (10.1)
+		val("i8", "wrapping_sub", "-128", "1", "127"),
+		val("i8", "wrapping_sub", "127", "-1", "-128"),
+		val("i8", "wrapping_sub", "0", "-128", "-128"),
+		val("i64", "wrapping_sub", i64Min, "1", i64Max),
+		val("i64", "wrapping_sub", i64Max, "-1", i64Min),
+		val("i64", "wrapping_sub", "0", i64Min, i64Min),
+		val("u8", "wrapping_sub", "5", "5", "0"),
+		val("u8", "wrapping_sub", "0", "1", "255"),
+		val("u8", "wrapping_sub", "0", "255", "1"),
+		val("u64", "wrapping_sub", u64Max, u64Max, "0"),
+		val("u64", "wrapping_sub", "0", "1", u64Max),
+		val("u64", "wrapping_sub", "0", u64Max, "1"),
+
+		// wrapping_mul (10.1)
+		val("i8", "wrapping_mul", "-128", "-1", "-128"),
+		val("i8", "wrapping_mul", "127", "2", "-2"),
+		val("i8", "wrapping_mul", "-128", "2", "0"),
+		val("i8", "wrapping_mul", "64", "2", "-128"),
+		val("i64", "wrapping_mul", i64Min, "-1", i64Min),
+		val("i64", "wrapping_mul", i64Max, "2", "-2"),
+		val("i64", "wrapping_mul", i64Min, "2", "0"),
+		val("i64", "wrapping_mul", i64Half, "2", i64Min),
+		val("u8", "wrapping_mul", "255", "2", "254"),
+		val("u8", "wrapping_mul", "255", "255", "1"),
+		val("u8", "wrapping_mul", "16", "16", "0"),
+		val("u64", "wrapping_mul", u64Max, "2", u64MaxM1),
+		val("u64", "wrapping_mul", u64Max, u64Max, "1"),
+		val("u64", "wrapping_mul", u64High, "2", "0"),
+
+		// wrapping_neg (10.1)
+		unary("i8", "wrapping_neg", "0", "0"),
+		unary("i8", "wrapping_neg", "127", "-127"),
+		unary("i8", "wrapping_neg", "-128", "-128"),
+		unary("i64", "wrapping_neg", "0", "0"),
+		unary("i64", "wrapping_neg", i64Max, i64MinP1),
+		unary("i64", "wrapping_neg", i64Min, i64Min),
+		unary("u8", "wrapping_neg", "0", "0"),
+		unary("u8", "wrapping_neg", "1", "255"),
+		unary("u8", "wrapping_neg", "128", "128"),
+		unary("u8", "wrapping_neg", "255", "1"),
+		unary("u64", "wrapping_neg", "0", "0"),
+		unary("u64", "wrapping_neg", "1", u64Max),
+		unary("u64", "wrapping_neg", u64High, u64High),
+		unary("u64", "wrapping_neg", u64Max, "1"),
+
+		// wrapping_shl at 0, bit width - 1 and bit width (10.1, 11.2)
+		wshlVal("i8", "u8", "1", "0", "1"),
+		wshlVal("i8", "u8", "1", "7", "-128"),
+		wshlVal("i8", "u8", "3", "7", "-128"),
+		wshlVal("i8", "u8", "2", "7", "0"),
+		wshlVal("i8", "u8", "-1", "7", "-128"),
+		wshlStop("i8", "u8", "1", "8"),
+		wshlStop("i8", "u8", "0", "8"),
+		wshlVal("i64", "u64", "1", "0", "1"),
+		wshlVal("i64", "u64", "1", "63", i64Min),
+		wshlVal("i64", "u64", "3", "63", i64Min),
+		wshlVal("i64", "u64", "2", "63", "0"),
+		wshlVal("i64", "u64", "-1", "63", i64Min),
+		wshlStop("i64", "u64", "1", "64"),
+		wshlStop("i64", "u64", "0", "64"),
+		wshlVal("u8", "u8", "1", "0", "1"),
+		wshlVal("u8", "u8", "1", "7", "128"),
+		wshlVal("u8", "u8", "3", "7", "128"),
+		wshlVal("u8", "u8", "2", "7", "0"),
+		wshlStop("u8", "u8", "1", "8"),
+		wshlStop("u8", "u8", "0", "8"),
+		wshlVal("u64", "u64", "1", "0", "1"),
+		wshlVal("u64", "u64", "1", "63", u64High),
+		wshlVal("u64", "u64", "3", "63", u64High),
+		wshlVal("u64", "u64", "2", "63", "0"),
+		wshlStop("u64", "u64", "1", "64"),
+		wshlStop("u64", "u64", "0", "64"),
+		wshlStop("i8", "u64", "1", "256"),
+		wshlStop("i64", "u64", "1", u64High),
+		wshlStop("u64", "u64", "1", u64Max),
+
+		// checked_add (10.1, 10.8)
+		chk("i8", "checked_add", "126", "1", "127"),
+		chk("i8", "checked_add", "127", "1", "none"),
+		chk("i8", "checked_add", "-127", "-1", "-128"),
+		chk("i8", "checked_add", "-128", "-1", "none"),
+		chk("i64", "checked_add", i64MaxM1, "1", i64Max),
+		chk("i64", "checked_add", i64Max, "1", "none"),
+		chk("i64", "checked_add", i64MinP1, "-1", i64Min),
+		chk("i64", "checked_add", i64Min, "-1", "none"),
+		chk("u8", "checked_add", "254", "1", "255"),
+		chk("u8", "checked_add", "255", "1", "none"),
+		chk("u64", "checked_add", u64MaxM1, "1", u64Max),
+		chk("u64", "checked_add", u64Max, "1", "none"),
+
+		// checked_sub (10.1, 10.8)
+		chk("i8", "checked_sub", "-127", "1", "-128"),
+		chk("i8", "checked_sub", "-128", "1", "none"),
+		chk("i8", "checked_sub", "126", "-1", "127"),
+		chk("i8", "checked_sub", "127", "-1", "none"),
+		chk("i8", "checked_sub", "0", "-128", "none"),
+		chk("i64", "checked_sub", i64MinP1, "1", i64Min),
+		chk("i64", "checked_sub", i64Min, "1", "none"),
+		chk("i64", "checked_sub", i64MaxM1, "-1", i64Max),
+		chk("i64", "checked_sub", i64Max, "-1", "none"),
+		chk("i64", "checked_sub", "0", i64Min, "none"),
+		chk("u8", "checked_sub", "0", "0", "0"),
+		chk("u8", "checked_sub", "0", "1", "none"),
+		chk("u8", "checked_sub", "254", "255", "none"),
+		chk("u64", "checked_sub", "0", "0", "0"),
+		chk("u64", "checked_sub", "0", "1", "none"),
+		chk("u64", "checked_sub", u64MaxM1, u64Max, "none"),
+
+		// checked_mul (10.1, 10.8)
+		chk("i8", "checked_mul", "-64", "2", "-128"),
+		chk("i8", "checked_mul", "64", "2", "none"),
+		chk("i8", "checked_mul", "-128", "1", "-128"),
+		chk("i8", "checked_mul", "-128", "-1", "none"),
+		chk("i8", "checked_mul", "-128", "0", "0"),
+		chk("i64", "checked_mul", i64NegHlf, "2", i64Min),
+		chk("i64", "checked_mul", i64Half, "2", "none"),
+		chk("i64", "checked_mul", i64Min, "1", i64Min),
+		chk("i64", "checked_mul", i64Min, "-1", "none"),
+		chk("i64", "checked_mul", i64Min, "0", "0"),
+		chk("u8", "checked_mul", "85", "3", "255"),
+		chk("u8", "checked_mul", "128", "2", "none"),
+		chk("u8", "checked_mul", "255", "2", "none"),
+		chk("u64", "checked_mul", u64Third, "3", u64Max),
+		chk("u64", "checked_mul", u64High, "2", "none"),
+		chk("u64", "checked_mul", u64Max, "2", "none"),
+
+		// checked_div: MIN / -1 and zero divisors (10.1, 10.8, 11.2)
+		chk("i8", "checked_div", "-128", "-1", "none"),
+		chk("i8", "checked_div", "-128", "1", "-128"),
+		chk("i8", "checked_div", "-127", "-1", "127"),
+		chk("i8", "checked_div", "-128", "0", "none"),
+		chk("i8", "checked_div", "127", "0", "none"),
+		chk("i8", "checked_div", "-7", "2", "-3"),
+		chk("i64", "checked_div", i64Min, "-1", "none"),
+		chk("i64", "checked_div", i64Min, "1", i64Min),
+		chk("i64", "checked_div", i64MinP1, "-1", i64Max),
+		chk("i64", "checked_div", i64Min, "0", "none"),
+		chk("i64", "checked_div", i64Max, "0", "none"),
+		chk("i64", "checked_div", "-7", "2", "-3"),
+		chk("u8", "checked_div", "255", "0", "none"),
+		chk("u8", "checked_div", "0", "0", "none"),
+		chk("u8", "checked_div", "255", "1", "255"),
+		chk("u8", "checked_div", "255", "2", "127"),
+		chk("u64", "checked_div", u64Max, "0", "none"),
+		chk("u64", "checked_div", "0", "0", "none"),
+		chk("u64", "checked_div", u64Max, "1", u64Max),
+		chk("u64", "checked_div", u64Max, "2", u64HighM1),
+
+		// checked_rem: MIN % -1 and zero divisors (10.1, 10.8, 11.2)
+		chk("i8", "checked_rem", "-128", "-1", "none"),
+		chk("i8", "checked_rem", "-128", "1", "0"),
+		chk("i8", "checked_rem", "-127", "-1", "0"),
+		chk("i8", "checked_rem", "-127", "-2", "-1"),
+		chk("i8", "checked_rem", "-128", "0", "none"),
+		chk("i8", "checked_rem", "127", "0", "none"),
+		chk("i64", "checked_rem", i64Min, "-1", "none"),
+		chk("i64", "checked_rem", i64Min, "1", "0"),
+		chk("i64", "checked_rem", i64MinP1, "-1", "0"),
+		chk("i64", "checked_rem", i64MinP1, "-2", "-1"),
+		chk("i64", "checked_rem", i64Min, "0", "none"),
+		chk("i64", "checked_rem", i64Max, "0", "none"),
+		chk("u8", "checked_rem", "255", "0", "none"),
+		chk("u8", "checked_rem", "0", "0", "none"),
+		chk("u8", "checked_rem", "255", "2", "1"),
+		chk("u8", "checked_rem", "255", "255", "0"),
+		chk("u64", "checked_rem", u64Max, "0", "none"),
+		chk("u64", "checked_rem", "0", "0", "none"),
+		chk("u64", "checked_rem", u64Max, "2", "1"),
+		chk("u64", "checked_rem", u64Max, u64Max, "0"),
+
+		// saturating_add: both directions (10.1, 10.8)
+		val("i8", "saturating_add", "100", "20", "120"),
+		val("i8", "saturating_add", "127", "1", "127"),
+		val("i8", "saturating_add", "127", "127", "127"),
+		val("i8", "saturating_add", "-128", "-1", "-128"),
+		val("i8", "saturating_add", "-128", "-128", "-128"),
+		val("i64", "saturating_add", i64MaxM1, "1", i64Max),
+		val("i64", "saturating_add", i64Max, "1", i64Max),
+		val("i64", "saturating_add", i64Max, i64Max, i64Max),
+		val("i64", "saturating_add", i64Min, "-1", i64Min),
+		val("i64", "saturating_add", i64Min, i64Min, i64Min),
+		val("u8", "saturating_add", "254", "1", "255"),
+		val("u8", "saturating_add", "255", "1", "255"),
+		val("u8", "saturating_add", "255", "255", "255"),
+		val("u64", "saturating_add", u64MaxM1, "1", u64Max),
+		val("u64", "saturating_add", u64Max, "1", u64Max),
+		val("u64", "saturating_add", u64Max, u64Max, u64Max),
+
+		// saturating_sub: both directions (10.1, 10.8)
+		val("i8", "saturating_sub", "-127", "1", "-128"),
+		val("i8", "saturating_sub", "-128", "1", "-128"),
+		val("i8", "saturating_sub", "127", "-1", "127"),
+		val("i8", "saturating_sub", "0", "-128", "127"),
+		val("i64", "saturating_sub", i64MinP1, "1", i64Min),
+		val("i64", "saturating_sub", i64Min, "1", i64Min),
+		val("i64", "saturating_sub", i64Max, "-1", i64Max),
+		val("i64", "saturating_sub", "0", i64Min, i64Max),
+		val("u8", "saturating_sub", "5", "5", "0"),
+		val("u8", "saturating_sub", "0", "1", "0"),
+		val("u8", "saturating_sub", "10", "255", "0"),
+		val("u64", "saturating_sub", "5", "5", "0"),
+		val("u64", "saturating_sub", "0", "1", "0"),
+		val("u64", "saturating_sub", "10", u64Max, "0"),
+
+		// saturating_mul: both directions (10.1, 10.8)
+		val("i8", "saturating_mul", "-64", "2", "-128"),
+		val("i8", "saturating_mul", "64", "2", "127"),
+		val("i8", "saturating_mul", "-128", "-1", "127"),
+		val("i8", "saturating_mul", "-128", "-128", "127"),
+		val("i8", "saturating_mul", "-128", "2", "-128"),
+		val("i8", "saturating_mul", "127", "-2", "-128"),
+		val("i64", "saturating_mul", i64NegHlf, "2", i64Min),
+		val("i64", "saturating_mul", i64Half, "2", i64Max),
+		val("i64", "saturating_mul", i64Min, "-1", i64Max),
+		val("i64", "saturating_mul", i64Min, i64Min, i64Max),
+		val("i64", "saturating_mul", i64Min, "2", i64Min),
+		val("i64", "saturating_mul", i64Max, "-2", i64Min),
+		val("u8", "saturating_mul", "85", "3", "255"),
+		val("u8", "saturating_mul", "128", "2", "255"),
+		val("u8", "saturating_mul", "255", "255", "255"),
+		val("u64", "saturating_mul", u64Third, "3", u64Max),
+		val("u64", "saturating_mul", u64High, "2", u64Max),
+		val("u64", "saturating_mul", u64Max, u64Max, u64Max),
+
+		// /, % and unsigned +, -, * at their limits (6.5, 11.2)
+		val("i8", "/", "-128", "1", "-128"),
+		val("i8", "%", "-128", "1", "0"),
+		val("i8", "/", "-127", "-1", "127"),
+		val("i8", "%", "-127", "-1", "0"),
+		val("i8", "/", "-127", "-2", "63"),
+		val("i8", "%", "-127", "-2", "-1"),
+		binStop("i8", "/", "-128", "-1", "R0101"),
+		binStop("i8", "%", "-128", "-1", "R0101"),
+		binStop("i8", "/", "-128", "0", "R0102"),
+		binStop("i8", "%", "-128", "0", "R0102"),
+		val("i64", "/", i64Min, "1", i64Min),
+		val("i64", "%", i64Min, "1", "0"),
+		val("i64", "/", i64MinP1, "-1", i64Max),
+		val("i64", "%", i64MinP1, "-1", "0"),
+		val("i64", "/", i64MinP1, "-2", i64QtrM1),
+		val("i64", "%", i64MinP1, "-2", "-1"),
+		binStop("i64", "/", i64Min, "-1", "R0101"),
+		binStop("i64", "%", i64Min, "-1", "R0101"),
+		binStop("i64", "/", i64Min, "0", "R0102"),
+		binStop("i64", "%", i64Min, "0", "R0102"),
+		val("u8", "/", "255", "1", "255"),
+		val("u8", "%", "255", "1", "0"),
+		val("u8", "/", "255", "2", "127"),
+		val("u8", "%", "255", "2", "1"),
+		binStop("u8", "/", "255", "0", "R0102"),
+		binStop("u8", "%", "255", "0", "R0102"),
+		binStop("u8", "+", "255", "1", "R0101"),
+		binStop("u8", "-", "0", "1", "R0101"),
+		binStop("u8", "*", "128", "2", "R0101"),
+		val("u64", "/", u64Max, "1", u64Max),
+		val("u64", "%", u64Max, "1", "0"),
+		val("u64", "/", u64Max, "2", u64HighM1),
+		val("u64", "%", u64Max, "2", "1"),
+		binStop("u64", "/", u64Max, "0", "R0102"),
+		binStop("u64", "%", u64Max, "0", "R0102"),
+		binStop("u64", "+", u64Max, "1", "R0101"),
+		binStop("u64", "-", "0", "1", "R0101"),
+		binStop("u64", "*", u64High, "2", "R0101"),
+
+		// << and >> at bit width - 1 and bit width (6.6, 11.2)
+		shVal("i8", "u8", "<<", "0", "7", "0"),
+		shVal("i8", "u8", "<<", "-1", "7", "-128"),
+		shVal("i8", "u8", "<<", "1", "6", "64"),
+		shStop("i8", "u8", "<<", "1", "7", "R0101"),
+		shStop("i8", "u8", "<<", "-2", "7", "R0101"),
+		shStop("i8", "u8", "<<", "0", "8", "R0103"),
+		shStop("i8", "u8", "<<", "127", "8", "R0103"),
+		shVal("i8", "u8", ">>", "-128", "7", "-1"),
+		shVal("i8", "u8", ">>", "-1", "7", "-1"),
+		shVal("i8", "u8", ">>", "127", "7", "0"),
+		shStop("i8", "u8", ">>", "-128", "8", "R0103"),
+
+		shVal("i64", "u64", "<<", "0", "63", "0"),
+		shVal("i64", "u64", "<<", "-1", "63", i64Min),
+		shVal("i64", "u64", "<<", "1", "62", i64Half),
+		shStop("i64", "u64", "<<", "1", "63", "R0101"),
+		shStop("i64", "u64", "<<", "-2", "63", "R0101"),
+		shStop("i64", "u64", "<<", "0", "64", "R0103"),
+		shStop("i64", "u64", "<<", i64Max, "64", "R0103"),
+		shVal("i64", "u64", ">>", i64Min, "63", "-1"),
+		shVal("i64", "u64", ">>", "-1", "63", "-1"),
+		shVal("i64", "u64", ">>", i64Max, "63", "0"),
+		shStop("i64", "u64", ">>", i64Min, "64", "R0103"),
+
+		shVal("u8", "u8", "<<", "0", "7", "0"),
+		shVal("u8", "u8", "<<", "1", "7", "128"),
+		shStop("u8", "u8", "<<", "2", "7", "R0101"),
+		shStop("u8", "u8", "<<", "0", "8", "R0103"),
+		shStop("u8", "u8", "<<", "200", "8", "R0103"),
+		shVal("u8", "u8", ">>", "255", "7", "1"),
+		shVal("u8", "u8", ">>", "128", "7", "1"),
+		shVal("u8", "u8", ">>", "127", "7", "0"),
+		shStop("u8", "u8", ">>", "255", "8", "R0103"),
+
+		shVal("u64", "u64", "<<", "0", "63", "0"),
+		shVal("u64", "u64", "<<", "1", "63", u64High),
+		shStop("u64", "u64", "<<", "2", "63", "R0101"),
+		shStop("u64", "u64", "<<", "0", "64", "R0103"),
+		shStop("u64", "u64", "<<", u64Max, "64", "R0103"),
+		shVal("u64", "u64", ">>", u64Max, "63", "1"),
+		shVal("u64", "u64", ">>", u64High, "63", "1"),
+		shVal("u64", "u64", ">>", u64HighM1, "63", "0"),
+		shStop("u64", "u64", ">>", u64Max, "64", "R0103"),
+
+		// Amounts far above the bit width, which must not be narrowed or taken
+		// as negative before the comparison (6.6)
+		shStop("i8", "u64", "<<", "1", "256", "R0103"),
+		shStop("i64", "u64", "<<", "1", u64High, "R0103"),
+		shStop("u64", "u64", "<<", "1", u64Max, "R0103"),
+		shStop("i8", "u64", ">>", "1", "256", "R0103"),
+		shStop("i64", "u64", ">>", "1", u64High, "R0103"),
+		shStop("u64", "u64", ">>", "1", u64Max, "R0103"),
+	}
+
+	for i, r := range rows {
+		var src string
+		switch r.kind {
+		case kBinVal:
+			expr := fmt.Sprintf("%s(a, b)", r.op)
+			if len(r.op) == 1 {
+				expr = fmt.Sprintf("a %s b", r.op)
+			}
+			src = fmt.Sprintf("fn run(a: %s, b: %s) -> %s {\n    return %s\n}\n\nfn main() {\n    print(run(%s, %s))\n}\n",
+				r.typ, r.typ, r.typ, expr, r.a, r.b)
+		case kUnaryVal:
+			src = fmt.Sprintf("fn run(a: %s) -> %s {\n    return %s(a)\n}\n\nfn main() {\n    print(run(%s))\n}\n",
+				r.typ, r.typ, r.op, r.a)
+		case kShiftVal:
+			src = fmt.Sprintf("fn run(a: %s, n: %s) -> %s {\n    return a %s n\n}\n\nfn main() {\n    print(run(%s, %s))\n}\n",
+				r.typ, r.shiftTyp, r.typ, r.op, r.a, r.b)
+		case kWrapShl:
+			src = fmt.Sprintf("fn run(a: %s, n: %s) -> %s {\n    return wrapping_shl(a, n)\n}\n\nfn main() {\n    print(run(%s, %s))\n}\n",
+				r.typ, r.shiftTyp, r.typ, r.a, r.b)
+		case kChecked:
+			src = fmt.Sprintf(`fn run(a: %s, b: %s) -> Option[%s] {
+    return %s(a, b)
+}
+
+fn main() {
+    match run(%s, %s) {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+`, r.typ, r.typ, r.typ, r.op, r.a, r.b)
+		}
+
+		out, stop, _ := runCollect(t, src)
+		if r.stopCode != "" {
+			wantPos := Pos{Line: 2, Col: r.stopCol}
+			if stop == nil || stop.Code != r.stopCode || stop.Pos != wantPos || out != "" {
+				t.Fatalf("row %d (%s %s %s, %s): out=%q stop=%+v, want empty out and %s at 2:%d",
+					i, r.typ, r.op, r.a, r.b, out, stop, r.stopCode, r.stopCol)
+			}
+			continue
+		}
+		wantOut := r.want + "\n"
+		if stop != nil || out != wantOut {
+			t.Fatalf("row %d (%s %s %s, %s): out=%q stop=%+v, want %q and nil stop",
+				i, r.typ, r.op, r.a, r.b, out, stop, wantOut)
+		}
+	}
+}
