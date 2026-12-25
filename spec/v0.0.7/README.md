@@ -10,8 +10,8 @@ The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
 code a conforming compiler reports. This draft starts with the rules and
-numbers of [v0.0.6](../v0.0.6/README.md), revision 13: until a section is
-changed for v0.0.7, its text is the one of v0.0.6 and names that version.
+numbers of [v0.0.6](../v0.0.6/README.md), revision 13. Until a section is
+changed for v0.0.7, it keeps that text, also where it names v0.0.6.
 
 The new syntax is confirmed ([#818](https://github.com/tkakkie/chidoli/pull/818)).
 Its design is in
