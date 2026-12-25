@@ -237,10 +237,10 @@ static void *bench_main(void *arg) {
             handles.p[chk_idx(idx, handles.len)] = pool_insert(&pool, e);
         }
         for (int64_t i = 0; i < (int64_t)pool.len; i++) {
-            int64_t ri = chk_idx(i, (int64_t)pool.len);
-            pool.rows[ri].x += pool.rows[ri].vx * dt;
-            pool.rows[ri].y += pool.rows[ri].vy * dt;
-            pool.rows[ri].hp = chk_add_i64(pool.rows[ri].hp, 1);
+            pool.rows[chk_idx(i, (int64_t)pool.len)].x += pool.rows[chk_idx(i, (int64_t)pool.len)].vx * dt;
+            pool.rows[chk_idx(i, (int64_t)pool.len)].y += pool.rows[chk_idx(i, (int64_t)pool.len)].vy * dt;
+            int64_t *hp = &pool.rows[chk_idx(i, (int64_t)pool.len)].hp;
+            *hp = chk_add_i64(*hp, 1);
         }
         total_removed = chk_add_i64(total_removed, removed_hp);
         total_removed_pos += removed_pos;

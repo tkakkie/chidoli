@@ -5,11 +5,11 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-/* Rule 11.3: main = 1362 + 16*MEASURED_FRAMES */
+/* Rule 11.3: main = 256 base + (140 + 8*M) locals + (966 + 8*M) exprs/mode-args = 1362 + 16*M, M = MEASURED_FRAMES */
 #define COST_MAIN ((int64_t)(1362 + 16 * MEASURED_FRAMES))
-/* Rule 11.3: advance_axis = 1075 */
+/* Rule 11.3: advance_axis = 256 base + 36 params + 112 locals + 671 exprs = 1075 */
 #define COST_ADVANCE_AXIS ((int64_t)1075)
-/* Rule 11.3: bounce_lanes = 3225 */
+/* Rule 11.3: bounce_lanes = 256 base + 80 params + 537 locals + 2352 exprs = 3225 */
 #define COST_BOUNCE_LANES ((int64_t)3225)
 
 static int64_t chd_used = 0;

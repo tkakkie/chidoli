@@ -352,8 +352,8 @@ func TestSpawnUsesRemovedPositions(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := readPatchedWorkloadC(t, "spawn_checked.c", 64, 2, 5)
-	const oldX = "            pool.rows[ri].x += pool.rows[ri].vx * dt;\n"
-	const oldY = "            pool.rows[ri].y += pool.rows[ri].vy * dt;\n"
+	const oldX = "            pool.rows[chk_idx(i, (int64_t)pool.len)].x += pool.rows[chk_idx(i, (int64_t)pool.len)].vx * dt;\n"
+	const oldY = "            pool.rows[chk_idx(i, (int64_t)pool.len)].y += pool.rows[chk_idx(i, (int64_t)pool.len)].vy * dt;\n"
 	if !bytes.Contains(base, []byte(oldX)) || !bytes.Contains(base, []byte(oldY)) {
 		t.Fatal("spawn_checked.c: position update lines not found")
 	}
@@ -694,6 +694,16 @@ func TestParticlesLanesDependsOnMasksAndRest(t *testing.T) {
 			"mask4",
 			"        store4_chk(vxs, i, f32x4_select(hit, f32x4_neg(vx), vx));\n",
 			"        store4_chk(vxs, i, vx);\n",
+		},
+		{
+			"mask8_y",
+			"        store8_chk(vys, i, f32x8_select(hit, f32x8_neg(vy), vy));\n",
+			"        store8_chk(vys, i, vy);\n",
+		},
+		{
+			"mask4_y",
+			"        store4_chk(vys, i, f32x4_select(hit, f32x4_neg(vy), vy));\n",
+			"        store4_chk(vys, i, vy);\n",
 		},
 		{
 			"scalar_rest_advance",

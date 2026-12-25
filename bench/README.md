@@ -194,9 +194,9 @@ the timed loops:
 | `collision` | overflow of the hit counters | bounds (6); `i + 1` (1) |
 | `slices` | bounds of `xs[i]` in `axpy`, all four of `smooth3` | bounds of `ys[i]` in a loop over `ys.len` (7) |
 | `handles` | overflow of `stale`; the tests of a handle | bounds of `order[i]` (7) |
-| `spawn` | bounds of `perm`, `handles` and the rows; overflow of the counters | `offset + k` (1) and its `% count` (2, 3) |
+| `spawn` | bounds of `perm`, `handles` and the rows; overflow of `idx + frame` and the counters | `batch - 1 - k`, `offset + k` and `base_hp + k % 17` (1); `% count` (2, 3) |
 | `large_structs` | overflow of `ticks` and `score`; the tests of a handle | bounds of `handles[i]` (7) |
-| `frame_arena` | bounds of the slices, `a[k]` included; growth of the list | bounds of `out[i]` (7); `i * 3 + 1` (1) |
+| `frame_arena` | bounds of the slices, `a[k]` included; growth of the list | bounds of `out[i]` (7); `i * 3 + 1` (1); `% count` (2, 3) |
 | `particles_columns` | bounds of each column access | none |
 | `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
 
