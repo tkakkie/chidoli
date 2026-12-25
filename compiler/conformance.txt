@@ -5480,6 +5480,8 @@ v0.0.7/21/column_arg_lanes8_valid.chi
 v0.0.7/21/column_arg_lanes_valid.chi
 v0.0.7/21/column_arg_later_argument_other_column_valid.chi
 v0.0.7/21/column_arg_let_mut_e5003.chi
+v0.0.7/21/column_arg_list_overlap_e5009.chi
+v0.0.7/21/column_arg_list_pool_map_run.chi
 v0.0.7/21/column_arg_load4_empty_r0201.chi
 v0.0.7/21/column_arg_load4_oob_r0201.chi
 v0.0.7/21/column_arg_load4_short_r0201.chi
@@ -5632,6 +5634,13 @@ v0.0.7/21/soa_elements_copy_self_swap_valid.chi
 v0.0.7/21/soa_elements_example_valid.chi
 v0.0.7/21/soa_filled_eval_once_valid.chi
 v0.0.7/21/soa_frame_cost_r0401.chi
+v0.0.7/21/soa_loop_bounds_eval_once_past_end_r0201.chi
+v0.0.7/21/soa_loop_bounds_eval_once_run.chi
+v0.0.7/21/soa_loop_break_continue_defer_try_run.chi
+v0.0.7/21/soa_loop_break_past_end_run.chi
+v0.0.7/21/soa_loop_carried_dep_run.chi
+v0.0.7/21/soa_loop_first_copy_plus_one_r0201.chi
+v0.0.7/21/soa_loop_nonassoc_sum_run.chi
 v0.0.7/21/soa_making_passing_example_valid.chi
 v0.0.7/21/soa_max_size_type_valid.chi
 v0.0.7/21/soa_mismatch_array_type_e4001.chi
@@ -6589,6 +6598,7 @@ v0.0.7/28/array_literal_for_lanes_e4001.chi
 v0.0.7/28/assign_cmp_to_lanes_e4001.chi
 v0.0.7/28/cmp_f32x4_run.chi
 v0.0.7/28/cmp_f32x8_run.chi
+v0.0.7/28/compound_assign_oob_before_rhs_r0201.chi
 v0.0.7/28/const_ops_f32x4_run.chi
 v0.0.7/28/const_ops_f32x8_run.chi
 v0.0.7/28/containers_f32x4_run.chi
@@ -6632,6 +6642,7 @@ v0.0.7/28/filled_zeroed_f32x4_run.chi
 v0.0.7/28/filled_zeroed_f32x8_run.chi
 v0.0.7/28/generic_f32x4_run.chi
 v0.0.7/28/generic_f32x8_run.chi
+v0.0.7/28/generic_select_lanes_run.chi
 v0.0.7/28/if_count_of_e4003.chi
 v0.0.7/28/if_lanes_comparison_e4003.chi
 v0.0.7/28/lane_add_assign_e5008.chi
@@ -6784,6 +6795,7 @@ v0.0.7/28/mul_literal_left_e4001.chi
 v0.0.7/28/mul_literal_right_e4001.chi
 v0.0.7/28/mul_scalar_left_e4001.chi
 v0.0.7/28/mul_scalar_right_e4001.chi
+v0.0.7/28/no_fma_lanes_run.chi
 v0.0.7/28/number_for_lanes_e4001.chi
 v0.0.7/28/params_modes_f32x4_run.chi
 v0.0.7/28/params_modes_f32x8_run.chi
@@ -6807,6 +6819,7 @@ v0.0.7/28/select_lanes_in_const_e7002.chi
 v0.0.7/28/select_lanes_unused_e4017.chi
 v0.0.7/28/select_mask_and_lanes_e4001.chi
 v0.0.7/28/select_mask_diff_widths_e4001.chi
+v0.0.7/28/select_mask_eval_both_r0201.chi
 v0.0.7/28/select_mask_f32x4_run.chi
 v0.0.7/28/select_mask_f32x8_run.chi
 v0.0.7/28/select_mask_filled_no_expected_e4009.chi
@@ -6836,6 +6849,8 @@ v0.0.7/28/sqrt_two_args_e4007.chi
 v0.0.7/28/sqrt_wrong_width_e4001.chi
 v0.0.7/28/stack_cost_f32x8_r0401.chi
 v0.0.7/28/stack_cost_f32x8_run.chi
+v0.0.7/28/stack_cost_load_store_r0401.chi
+v0.0.7/28/stack_cost_load_store_run.chi
 v0.0.7/28/stack_cost_ops_f32x8_r0401.chi
 v0.0.7/28/stack_cost_ops_f32x8_run.chi
 v0.0.7/28/store4_array_literal_e5008.chi
@@ -6873,6 +6888,7 @@ v0.0.7/28/store8_short_slice_r0201.chi
 v0.0.7/28/store8_u64_max_r0201.chi
 v0.0.7/28/store8_u64_wrap_r0201.chi
 v0.0.7/28/store8_wrong_width_e4001.chi
+v0.0.7/28/unaligned_struct_lanes_run.chi
 v0.0.7/28/value_copy_f32x4_run.chi
 v0.0.7/28/value_copy_f32x8_run.chi
 v0.0.7/28/vec4_mul_lanes_e4001.chi
@@ -6942,7 +6958,10 @@ v0.0.7/29/multi_source_unreachable_e5006.chi
 v0.0.7/29/multi_two_marked_fns_e5018.chi
 v0.0.7/29/multi_two_sources_one_fn_e5018.chi
 v0.0.7/29/nearest_marked_through_unmarked_e5018.chi
+v0.0.7/29/noalloc_lanes_columns_run.chi
 v0.0.7/29/noalloc_ordinary_name_run.chi
+v0.0.7/29/noalloc_stops_at_marked_mid_e5018.chi
+v0.0.7/29/noalloc_through_generic_chain_e5018.chi
 v0.0.7/29/place_after_closing_brace_e2006.chi
 v0.0.7/29/place_after_pub_e2001.chi
 v0.0.7/29/place_before_global_let_e2001.chi
@@ -7067,6 +7086,11 @@ v0.0.7/30/list_loop_end_plus_one_r0201.chi
 v0.0.7/30/list_loop_neg_start_r0201.chi
 v0.0.7/30/list_mut_argument_defer_r0201.chi
 v0.0.7/30/list_mut_argument_function_r0201.chi
+v0.0.7/30/list_mut_in_arena_cap_r0201.chi
+v0.0.7/30/list_mut_in_defer_arg_r0201.chi
+v0.0.7/30/list_mut_in_nested_for_bound_r0201.chi
+v0.0.7/30/list_mut_in_select_r0201.chi
+v0.0.7/30/loop_i64_min_sub_r0101.chi
 v0.0.7/30/mul_i16_over_r0101.chi
 v0.0.7/30/mul_i32_over_r0101.chi
 v0.0.7/30/mul_i64_over_r0101.chi
@@ -7077,6 +7101,7 @@ v0.0.7/30/mul_signed_run.chi
 v0.0.7/30/mul_u16_over_r0101.chi
 v0.0.7/30/mul_u32_over_r0101.chi
 v0.0.7/30/mul_u64_over_r0101.chi
+v0.0.7/30/mul_u64_wrap_boundary_r0101.chi
 v0.0.7/30/mul_u8_over_r0101.chi
 v0.0.7/30/mul_unsigned_run.chi
 v0.0.7/30/neg_i16_min_r0101.chi
@@ -7111,8 +7136,11 @@ v0.0.7/30/op_assign_shl_over_r0101.chi
 v0.0.7/30/op_assign_shl_r0103.chi
 v0.0.7/30/op_assign_shr_r0103.chi
 v0.0.7/30/op_assign_sub_r0101.chi
+v0.0.7/30/parens_list_len_clear_r0201.chi
 v0.0.7/30/rem_i16_neg_one_inside_r0101.chi
 v0.0.7/30/rem_i32_neg_one_inside_r0101.chi
+v0.0.7/30/rem_i64_min_neg_add_r0101.chi
+v0.0.7/30/rem_i64_min_neg_run.chi
 v0.0.7/30/rem_i64_neg_one_inside_r0101.chi
 v0.0.7/30/rem_i8_neg_one_inside_r0101.chi
 v0.0.7/30/rem_index_neg_dividend_r0201.chi
