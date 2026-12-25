@@ -61,8 +61,9 @@ const (
 // matchTarget is where opMatch goes for one case: the first instruction of
 // its arm, and the slot of the payload name, or -1.
 type matchTarget struct {
-	pc   int
-	slot int
+	pc      int
+	slot    int
+	isBytes bool
 }
 
 type instr struct {
@@ -71,6 +72,7 @@ type instr struct {
 	callKind CallKind
 	flag     bool
 	isScalar bool
+	isBytes  bool
 	arg      int
 	arg2     int
 	pos      Pos
@@ -161,9 +163,9 @@ func (l *lowerer) lowerStmt(st Stmt) {
 	case *LetDecl:
 		if s.Init != nil {
 			l.lowerExpr(s.Init)
-			l.emit(instr{op: opStoreNewLocal, arg: s.Slot, typ: s.ResolvedType})
+			l.emit(instr{op: opStoreNewLocal, arg: s.Slot, isBytes: s.IsBytes, typ: s.ResolvedType})
 		} else {
-			l.emit(instr{op: opInitUninitLocal, arg: s.Slot, typ: s.ResolvedType})
+			l.emit(instr{op: opInitUninitLocal, arg: s.Slot, isBytes: s.IsBytes, typ: s.ResolvedType})
 		}
 	case *AssignStmt:
 		if id, ok := s.Target.(*IdentExpr); ok && id.Typ != nil && id.Typ.IsView() && s.Op == TokEq {
@@ -290,7 +292,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		matchPC := l.emit(instr{op: opMatch, typ: st})
 		var ends []int
 		for _, arm := range s.Arms {
-			targets[arm.CaseIdx] = matchTarget{pc: len(l.code), slot: arm.Slot}
+			targets[arm.CaseIdx] = matchTarget{pc: len(l.code), slot: arm.Slot, isBytes: arm.IsBytes}
 			l.lowerBlock(arm.Body)
 			ends = append(ends, l.emit(instr{op: opJump}))
 		}
@@ -318,7 +320,7 @@ func (l *lowerer) lowerPlace(e Expr) {
 			chain = append(chain, x)
 			cur = x.Base
 		case *IdentExpr:
-			l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+			l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 			goto emitChain
 		default:
 			panic(fmt.Sprintf("unexpected place Expr: %T", cur))
@@ -436,9 +438,9 @@ func (l *lowerer) lowerExpr(e Expr) {
 	case *StringLitExpr:
 		l.emit(instr{op: opPushString, bytes: x.Val})
 	case *IdentExpr:
-		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 	case *MoveExpr:
-		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, typ: x.Typ})
+		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 	case *ParenExpr, *FieldExpr, *IndexExpr:
 		l.lowerPostfix(e)
 	case *UnaryExpr:

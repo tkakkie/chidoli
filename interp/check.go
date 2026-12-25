@@ -15,6 +15,7 @@ type localVar struct {
 	isVar     bool
 	allowInit bool // true for `let x: T` without initializer (7.1, 7.3)
 	isScalar  bool // true for a local stored in frame.scalars
+	isBytes   bool // true for a small byte-stored local in frame.bytes
 	isLent    bool // true for ref or mut parameters (26.2)
 }
 
@@ -668,16 +669,22 @@ func (c *checker) evalConst(e Expr) (Value, *StopError) {
 func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]localVar)) }
 func (c *checker) popScope()  { c.scopes = c.scopes[:len(c.scopes)-1] }
 
-func (c *checker) addLocal(name string, typ *Type, isVar, allowInit bool) int {
-	return c.addLocalVar(name, typ, isVar, allowInit, typ.storage() == storeScalar)
+func (c *checker) addLocal(name string, typ *Type, isVar, allowInit bool) (int, bool) {
+	isBytes := isFrameByteType(typ) && c.curFn.FrameBytes+typ.Size <= maxFrameBytes
+	return c.addLocalVar(name, typ, isVar, allowInit, typ.storage() == storeScalar, isBytes), isBytes
 }
 
-func (c *checker) addLocalVar(name string, typ *Type, isVar, allowInit, isScalar bool) int {
+func (c *checker) addLocalVar(name string, typ *Type, isVar, allowInit, isScalar, isBytes bool) int {
 	var slot int
-	if isScalar {
+	switch {
+	case isScalar:
 		slot = c.curFn.NumScalars
 		c.curFn.NumScalars++
-	} else {
+	case isBytes:
+		slot = len(c.curFn.ByteSlotOffs)
+		c.curFn.ByteSlotOffs = append(c.curFn.ByteSlotOffs, c.curFn.FrameBytes)
+		c.curFn.FrameBytes += typ.Size
+	default:
 		slot = c.curFn.NumSlots
 		c.curFn.NumSlots++
 	}
@@ -687,6 +694,7 @@ func (c *checker) addLocalVar(name string, typ *Type, isVar, allowInit, isScalar
 		isVar:     isVar,
 		allowInit: allowInit,
 		isScalar:  isScalar,
+		isBytes:   isBytes,
 	}
 	return slot
 }
@@ -705,12 +713,14 @@ func (c *checker) checkFunc(fn *FnDecl) {
 	fn.NumScalars = 0
 	fn.NumScalarParams = 0
 	fn.NumSlotParams = 0
+	fn.ByteSlotOffs = nil
+	fn.FrameBytes = 0
 	c.curFn, c.scopes = fn, nil
 	c.pushScope()
 	for i, p := range fn.Params {
 		typ := fn.ParamTypes[i]
 		isScalar := (p.Mode == ModeNone || p.Mode == ModeMove) && typ.storage() == storeScalar
-		c.addLocalVar(p.Name, typ, p.Mode == ModeMut, false, isScalar)
+		c.addLocalVar(p.Name, typ, p.Mode == ModeMut, false, isScalar, false)
 		if p.Mode == ModeRef || p.Mode == ModeMut {
 			lv := c.scopes[len(c.scopes)-1][p.Name]
 			lv.isLent = true
@@ -757,7 +767,7 @@ func (c *checker) checkStmt(st Stmt) {
 			failf("E4022: resource variable %q requires an initializer at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
 		}
 		s.ResolvedType = typ
-		s.Slot = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
+		s.Slot, s.IsBytes = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
 	case *AssignStmt:
 		tTyp := c.checkExpr(s.Target, nil)
 		c.checkAssignTargetLocalMutable(s.Target, s.Op)
@@ -800,7 +810,7 @@ func (c *checker) checkStmt(st Stmt) {
 	case *ForRangeStmt:
 		s.IterType = c.checkPair(s.Start, s.End, nil)
 		c.pushScope()
-		s.Slot = c.addLocal(s.VarName, s.IterType, false, false)
+		s.Slot, _ = c.addLocal(s.VarName, s.IterType, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
 	case *ForCondStmt:
@@ -811,7 +821,7 @@ func (c *checker) checkStmt(st Stmt) {
 	case *ArenaStmt:
 		c.checkExpr(s.Capacity, TypeI64)
 		c.pushScope()
-		s.Slot = c.addLocal(s.Name, TypeArena, false, false)
+		s.Slot, _ = c.addLocal(s.Name, TypeArena, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
 	case *BreakStmt, *ContinueStmt:
@@ -848,7 +858,7 @@ func (c *checker) checkStmt(st Stmt) {
 			c.pushScope()
 			if arm.Binding != "" {
 				arm.PayloadType = st.Cases[arm.CaseIdx].Payload
-				arm.Slot = c.addLocal(arm.Binding, arm.PayloadType, false, false)
+				arm.Slot, arm.IsBytes = c.addLocal(arm.Binding, arm.PayloadType, false, false)
 			}
 			c.checkBlock(arm.Body)
 			c.popScope()
@@ -1338,7 +1348,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *IdentExpr:
 		if x.Module == "" {
 			if lv, ok := c.lookupLocal(x.Name); ok {
-				x.Slot, x.IsGlobal, x.IsScalar, x.Typ = lv.slot, false, lv.isScalar, lv.typ
+				x.Slot, x.IsGlobal, x.IsScalar, x.IsBytes, x.Typ = lv.slot, false, lv.isScalar, lv.isBytes, lv.typ
 				return lv.typ
 			}
 		}
@@ -1441,7 +1451,7 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 		if lv.isLent {
 			failf("E6005: move of lent resource %q at %d:%d", x.Name, x.NamePos.Line, x.NamePos.Col)
 		}
-		x.Slot, x.IsScalar, x.Typ = lv.slot, lv.isScalar, lv.typ
+		x.Slot, x.IsScalar, x.IsBytes, x.Typ = lv.slot, lv.isScalar, lv.isBytes, lv.typ
 		return lv.typ
 	default:
 		panic(fmt.Sprintf("unexpected Expr: %T", e))

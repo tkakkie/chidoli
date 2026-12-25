@@ -77,6 +77,7 @@ type Type struct {
 	Base *Type
 	// IsPoolStruct is true for a struct with at least one Pool[T] field (5.9).
 	IsPoolStruct bool
+	poolFieldIdx []int // field indices of Pool[T] fields when IsPoolStruct is true
 	// GenDecl and TypeArgs identify an instantiation of a generic struct or
 	// union (24.2).
 	GenDecl  any
@@ -395,6 +396,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	var offset int64
 	var align int64 = 1
 	var isPoolStruct bool
+	var poolFieldIdx []int
 	var fieldIndex map[string]int
 	if len(fields) >= nameIndexMin {
 		fieldIndex = make(map[string]int, len(fields))
@@ -403,6 +405,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 	for i, f := range fields {
 		if f.Type.Kind == TyPool {
 			isPoolStruct = true
+			poolFieldIdx = append(poolFieldIdx, i)
 		}
 		a := f.Type.Align
 		if a > align {
@@ -428,6 +431,7 @@ func ComputeStructLayout(name string, fields []StructField) *Type {
 		Align:        align,
 		Fields:       laid,
 		IsPoolStruct: isPoolStruct,
+		poolFieldIdx: poolFieldIdx,
 		fieldIndex:   fieldIndex,
 		singleInner:  singleInner,
 	}

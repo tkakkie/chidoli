@@ -16,12 +16,42 @@ const (
 	StackBudget int64 = 64 * 1024 * 1024
 	ArenaBudget int64 = 1024 * 1024 * 1024
 
-	// arenaTrackPoolMinCap is the smallest pool capacity an arena tracks to
-	// clear its tables on close. Smaller pools have small tables and are
-	// collected with the value that refers to them, so skipping them avoids
-	// growing arenaObj.pools when many small pools are made in one arena.
-	arenaTrackPoolMinCap int64 = 256
+	// maxFrameByteLocal is the largest byte-stored local variable placed in
+	// frame.bytes instead of allocating its own memObj and localSlot.
+	maxFrameByteLocal int64 = 256
+	// maxFrameBytes is the most bytes a single call frame reserves in
+	// frame.bytes. Locals that would exceed it get their own memObj.
+	maxFrameBytes int64 = 4096
 )
+
+func isFrameByteType(typ *Type) bool {
+	return typ != nil && typ.storage() == storeBytes && typ.Size <= maxFrameByteLocal
+}
+
+// appendWeak appends a weak pointer to p, first compacting away entries whose
+// targets were already collected whenever s is at capacity. When compaction
+// leaves the slice more than half full, it grows to twice the live length so
+// appends stay amortized.
+func appendWeak[T any](s []weak.Pointer[T], p *T) []weak.Pointer[T] {
+	if len(s) == cap(s) && len(s) > 0 {
+		n := 0
+		for _, wp := range s {
+			if wp.Value() != nil {
+				s[n] = wp
+				n++
+			}
+		}
+		if n > cap(s)/2 {
+			grown := make([]weak.Pointer[T], n, 2*n)
+			copy(grown, s[:n])
+			s = grown
+		} else {
+			clear(s[n:])
+			s = s[:n]
+		}
+	}
+	return append(s, weak.Make(p))
+}
 
 type arenaObj struct {
 	capacity int64
@@ -44,11 +74,12 @@ const (
 )
 
 type memObj struct {
-	arena  *arenaObj
-	buf    []byte
-	words  []wordState // non-nil for a frame's scalar block (8 bytes per word)
-	uninit bool        // whole-block uninit flag (unused when words != nil)
-	moved  bool        // whole-block moved flag for byte-stored resources (unused when words != nil)
+	arena    *arenaObj
+	buf      []byte
+	words    []wordState // non-nil for a frame's scalar or byte-local block
+	slotOffs []int64     // nil for scalar block (off>>3); sorted offsets for frame byte block
+	uninit   bool        // whole-block uninit flag (unused when words != nil)
+	moved    bool        // whole-block moved flag for byte-stored resources (unused when words != nil)
 }
 
 func newScalarMem(n int) *memObj {
@@ -57,6 +88,31 @@ func newScalarMem(n int) *memObj {
 		buf:   raw[: n*8 : n*8],
 		words: raw[n*8:],
 	}
+}
+
+func newBytesMem(totalBytes int64, slotOffs []int64) *memObj {
+	raw := make([]byte, totalBytes+int64(len(slotOffs)))
+	return &memObj{
+		buf:      raw[:totalBytes:totalBytes],
+		words:    raw[totalBytes:],
+		slotOffs: slotOffs,
+	}
+}
+
+func (m *memObj) wordIndex(off int64) int {
+	if m.slotOffs == nil {
+		return int(off >> 3)
+	}
+	lo, hi := 0, len(m.slotOffs)
+	for lo+1 < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if m.slotOffs[mid] <= off {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	return lo
 }
 
 func (m *memObj) setScalar(slot int, typ *Type, v Value) {
@@ -68,9 +124,18 @@ func (m *memObj) setScalarUninit(slot int) {
 	m.words[slot] = wordUninit
 }
 
+func (m *memObj) setBytes(slot int, typ *Type, v Value) {
+	writeVal(m.buf, m.slotOffs[slot], typ, v)
+	m.words[slot] = wordInit
+}
+
+func (m *memObj) setBytesUninit(slot int) {
+	m.words[slot] = wordUninit
+}
+
 func (m *memObj) markMoved(off int64) {
 	if m.words != nil {
-		m.words[int(off>>3)] = wordMoved
+		m.words[m.wordIndex(off)] = wordMoved
 		return
 	}
 	m.moved = true
@@ -78,7 +143,7 @@ func (m *memObj) markMoved(off int64) {
 
 func (m *memObj) markInit(off int64, whole bool) {
 	if m.words != nil {
-		w := int(off >> 3)
+		w := m.wordIndex(off)
 		if m.words[w] == wordInit {
 			return
 		}
@@ -100,14 +165,14 @@ func (m *memObj) markInit(off int64, whole bool) {
 
 func checkPlaceMem(mem *memObj, off int64) {
 	checkArena(mem)
-	if mem.words != nil && mem.words[int(off>>3)] == wordUndeclared {
+	if mem.words != nil && mem.words[mem.wordIndex(off)] == wordUndeclared {
 		internalf("access through uninitialized view or place")
 	}
 }
 
 func checkInit(mem *memObj, off int64) {
 	if mem.words != nil {
-		switch mem.words[int(off>>3)] {
+		switch mem.words[mem.wordIndex(off)] {
 		case wordUndeclared:
 			internalf("access through uninitialized view or place")
 		case wordUninit:
@@ -309,6 +374,7 @@ type frame struct {
 	code    []instr
 	pc      int
 	scalars *memObj
+	bytes   *memObj
 	locals  []localSlot
 	// item is the innermost thing still to do when the function is left: the
 	// index in code of an opDefer or opOpenArena, which names the one to do
@@ -342,6 +408,7 @@ type evaluator struct {
 	refBorrows      borrowIndex
 	borrowChecks    uint64
 	indexSteps      uint64 // tree nodes visited adding and removing borrows
+	poolFieldVisits uint64 // pool struct fields visited checking and lending
 	writeLine       func([]byte) error
 	allocArenaMem   func(int64) ([]byte, error)
 	freeArenaMem    func([]byte)
@@ -387,12 +454,29 @@ func checkMap(m *mapObj) {
 	checkArena(m.mem)
 }
 
-func checkPoolStruct(ps *poolStructObj) {
+func (ps *poolStructObj) poolCount() int {
+	if ps.typ != nil && ps.typ.poolFieldIdx != nil {
+		return len(ps.typ.poolFieldIdx)
+	}
+	return len(ps.pools)
+}
+
+func (ps *poolStructObj) poolAt(i int) *poolObj {
+	if ps.typ != nil && ps.typ.poolFieldIdx != nil {
+		return ps.pools[ps.typ.poolFieldIdx[i]]
+	}
+	return ps.pools[i]
+}
+
+func checkPoolStruct(ps *poolStructObj, visits *uint64) {
 	if ps == nil {
 		internalf("access through uninitialized pool struct")
 	}
-	for _, p := range ps.pools {
-		if p != nil {
+	for i := range ps.poolCount() {
+		if visits != nil {
+			*visits++
+		}
+		if p := ps.poolAt(i); p != nil {
 			checkArena(p.mem)
 		}
 	}
@@ -472,6 +556,14 @@ func checkRefType(typ *Type, ref any) {
 // checkRef checks that a reference/view/container value is initialized and its
 // arena(s) are still open.
 func checkRef(kind TypeKind, ref any) {
+	checkRefCounted(kind, ref, nil)
+}
+
+func (ev *evaluator) checkRef(kind TypeKind, ref any) {
+	checkRefCounted(kind, ref, &ev.poolFieldVisits)
+}
+
+func checkRefCounted(kind TypeKind, ref any, poolVisits *uint64) {
 	switch kind {
 	case TySlice:
 		sv, _ := ref.(*sliceView)
@@ -508,7 +600,7 @@ func checkRef(kind TypeKind, ref any) {
 		checkMap(m)
 	case TyStruct:
 		ps, _ := ref.(*poolStructObj)
-		checkPoolStruct(ps)
+		checkPoolStruct(ps, poolVisits)
 	default:
 		internalf("unexpected view type kind %d", kind)
 	}
@@ -565,7 +657,7 @@ func (p placeRef) checkBytePlace(verb string, needInit bool) {
 // memory is initialized, and no pending mut borrow conflicts with it.
 func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 	if p.typ.storage() == storeRef {
-		checkRef(p.typ.Kind, p.ref)
+		ev.checkRef(p.typ.Kind, p.ref)
 	} else {
 		p.checkBytePlace(verb, needInit)
 	}
@@ -620,8 +712,8 @@ func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *pool
 		capacity: n,
 		initGen:  initGen,
 	}
-	if n >= arenaTrackPoolMinCap {
-		ar.pools = append(ar.pools, weak.Make(p))
+	if n > 0 {
+		ar.pools = appendWeak(ar.pools, p)
 	}
 	return p
 }
@@ -740,8 +832,8 @@ func (ev *evaluator) allocMap(ar *arenaObj, n int64, keyTyp, valTyp *Type, pos P
 		valType:  valTyp,
 		capacity: n,
 	}
-	if n >= arenaTrackPoolMinCap {
-		ar.maps = append(ar.maps, weak.Make(m))
+	if n > 0 {
+		ar.maps = appendWeak(ar.maps, m)
 	}
 	return m
 }
@@ -986,8 +1078,8 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		if idx.poolStructs[rec.poolStruct] > 1 {
 			return
 		}
-		for _, p := range rec.poolStruct.pools {
-			if p != nil {
+		for i := range rec.poolStruct.poolCount() {
+			if p := rec.poolStruct.poolAt(i); p != nil {
 				idx.addObj(p)
 				start, end := p.rowsSpan()
 				idx.addSpan(p.mem, start, end, steps)
@@ -1018,8 +1110,8 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 			return
 		}
 		delete(idx.poolStructs, rec.poolStruct)
-		for _, p := range rec.poolStruct.pools {
-			if p != nil {
+		for i := range rec.poolStruct.poolCount() {
+			if p := rec.poolStruct.poolAt(i); p != nil {
 				idx.removeObj(p)
 				start, end := p.rowsSpan()
 				idx.removeSpan(p.mem, start, end, steps)
@@ -1039,6 +1131,9 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 }
 
 func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
+	if idx.count == 0 {
+		return false
+	}
 	if rec.obj != nil && idx.objs[rec.obj] > 0 {
 		*comparisons++
 		return true
@@ -1048,8 +1143,8 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 			*comparisons++
 			return true
 		}
-		for _, p := range rec.poolStruct.pools {
-			if p != nil {
+		for i := range rec.poolStruct.poolCount() {
+			if p := rec.poolStruct.poolAt(i); p != nil {
 				if idx.objs[p] > 0 {
 					*comparisons++
 					return true
@@ -1186,6 +1281,10 @@ func (ev *evaluator) checkMutRead(rec borrowRec) {
 }
 
 func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
+	if rec.poolStruct != nil {
+		ev.pushPoolStructBorrow(rec, callName)
+		return
+	}
 	ev.checkBorrowConflict(rec, callName)
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
 	if rec.isMut {
@@ -1193,6 +1292,79 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	} else {
 		ev.refBorrows.add(rec, &ev.indexSteps)
 	}
+}
+
+// pushPoolStructBorrow checks arenas, checks borrow
+// conflicts, and registers rec in a single pass over rec.poolStruct's pools.
+func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
+	ps := rec.poolStruct
+	dst := &ev.refBorrows
+	if rec.isMut {
+		dst = &ev.mutBorrows
+	}
+	hasMut := ev.mutBorrows.count > 0
+	checkRefIdx := rec.isMut && ev.refBorrows.count > 0
+	if hasMut {
+		if ev.mutBorrows.poolStructs[ps] > 0 {
+			ev.borrowChecks++
+			internalf("conflicting borrows in call to %s", callName)
+		}
+		if ev.mutBorrows.overlapsSpan(rec.mem, rec.start, rec.end, &ev.borrowChecks) {
+			internalf("conflicting borrows in call to %s", callName)
+		}
+	}
+	if checkRefIdx {
+		if ev.refBorrows.poolStructs[ps] > 0 {
+			ev.borrowChecks++
+			internalf("conflicting borrows in call to %s", callName)
+		}
+		if ev.refBorrows.overlapsSpan(rec.mem, rec.start, rec.end, &ev.borrowChecks) {
+			internalf("conflicting borrows in call to %s", callName)
+		}
+	}
+	if dst.poolStructs[ps] > 0 {
+		ev.pendingBorrows = append(ev.pendingBorrows, rec)
+		dst.count++
+		dst.poolStructs[ps]++
+		return
+	}
+	n := ps.poolCount()
+	for i := range n {
+		ev.poolFieldVisits++
+		p := ps.poolAt(i)
+		if p == nil {
+			continue
+		}
+		checkArena(p.mem)
+		start, end := p.rowsSpan()
+		if hasMut {
+			if ev.mutBorrows.objs[p] > 0 {
+				ev.borrowChecks++
+				internalf("conflicting borrows in call to %s", callName)
+			}
+			if ev.mutBorrows.overlapsSpan(p.mem, start, end, &ev.borrowChecks) {
+				internalf("conflicting borrows in call to %s", callName)
+			}
+		}
+		if checkRefIdx {
+			if ev.refBorrows.objs[p] > 0 {
+				ev.borrowChecks++
+				internalf("conflicting borrows in call to %s", callName)
+			}
+			if ev.refBorrows.overlapsSpan(p.mem, start, end, &ev.borrowChecks) {
+				internalf("conflicting borrows in call to %s", callName)
+			}
+		}
+		dst.addObj(p)
+		dst.addSpan(p.mem, start, end, &ev.indexSteps)
+	}
+	ev.pendingBorrows = append(ev.pendingBorrows, rec)
+	dst.count++
+	if dst.poolStructs == nil {
+		dst.poolStructs = make(map[*poolStructObj]int)
+	}
+	dst.poolStructs[ps] = 1
+	dst.addSpan(rec.mem, rec.start, rec.end, &ev.indexSteps)
 }
 
 func (ev *evaluator) newValueSlot(typ *Type, v Value) localSlot {
@@ -1234,8 +1406,9 @@ func runWithStats(cp *CheckedProgram, opts RunOptions) (*StopError, uint64) {
 // the pending borrows compared in overlap queries, indexSteps the work of
 // adding and removing them.
 type runStats struct {
-	borrowChecks uint64
-	indexSteps   uint64
+	borrowChecks    uint64
+	indexSteps      uint64
+	poolFieldVisits uint64
 }
 
 func runWithAllStats(cp *CheckedProgram, opts RunOptions) (stop *StopError, st runStats) {
@@ -1267,7 +1440,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 		freeArenaMem:   freeFn,
 	}
 	defer func() {
-		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps}
+		st = runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits}
 		// A stop runs no registered call (7.12); the memory goes back.
 		for len(ev.openArenas) > 0 {
 			ev.closeLastArena()
@@ -1301,7 +1474,7 @@ func runWithPoolState(cp *CheckedProgram, opts RunOptions, startPoolsMade, start
 	if ev.replay != nil {
 		ev.replay.finish(cp.Main.Pos)
 	}
-	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps}
+	return nil, runStats{borrowChecks: ev.borrowChecks, indexSteps: ev.indexSteps, poolFieldVisits: ev.poolFieldVisits}
 }
 
 func newConstEvaluator(numGlobals int) *evaluator {
@@ -1703,7 +1876,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			checkRef(TyStruct, p.ref)
+			ev.checkRef(TyStruct, p.ref)
 			checkRefType(pt, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}
