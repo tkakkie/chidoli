@@ -550,7 +550,6 @@ fn main() {
 		"7:51 copy of 4 bytes",
 		"8:12 copy of 4 bytes",
 		"8:21 bounds check",
-		"13:15 overflow check",
 		"13:15 zero check",
 		"14:15 soa [3]Row[u8]: size 3, alignment 1, padding 0",
 		"20:11 soa [10]Row[u8]: size 10, alignment 1, padding 0",

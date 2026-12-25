@@ -102,207 +102,234 @@ func (c *checker) runtimeType(e ast.Expr) *checkedType {
 	return c.body.expression(ungroup(e)).typ
 }
 
-// The negative flag distinguishes negative integers from large u64 values.
-// Negative values carry their two's-complement bits.
-func (c *checker) knownNumber(e ast.Expr) (bits uint64, negative, known bool) {
-	e = ungroup(e)
-	info := c.body.expression(e)
-	if !info.typ.underlying().integer() {
-		return 0, false, false
+func (c *checker) planExpression(e ast.Expr, result *expression) {
+	if !result.known() {
+		return
 	}
+	t := typeRange(result.typ.underlying())
+	if t.typ == nil {
+		if n, ok := e.(*ast.Call); ok && c.body.Call(n).Builtin.Op == builtin.PoolIndex {
+			c.body.checks[n.Callee.Position] = boundsCheck
+		}
+		return
+	}
+	var r integerRange
 	switch n := e.(type) {
+	case *ast.Literal:
+		value := c.body.expression(n).number
+		r = integerRange{value, value, t.typ}
 	case *ast.Name:
-		if _, decl := c.body.Name(n); decl != nil && info.typ.integer() {
-			if v := c.globals[decl].value; v != nil {
-				return Constant{v}.IntegerBits(), v.integer.Sign() < 0, true
+		r = c.nameRange(*result, t)
+	case *ast.Field:
+		if base := c.runtimeType(n.Base); n.Name.Text == "len" && base != nil && base.indexable() {
+			r = t
+			r.low = 0
+			if base.array() && base.length >= 0 {
+				r.low, r.high = uint64(base.length), uint64(base.length)
 			}
 		}
 	case *ast.Unary:
 		if foldedLiteral(n) != nil {
-			return info.number, int64(info.number) < 0, true
-		}
-	case *ast.Literal:
-		return info.number, false, true
-	case *ast.Group, *ast.Binary, *ast.Call, *ast.Field, *ast.Index, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
-		return 0, false, false
-	default:
-		panic("unexpected expression syntax")
-	}
-	return 0, false, false
-}
-
-func (c *checker) planExpression(e ast.Expr, result *expression) {
-	if !result.known() || result.typ == nil {
-		return
-	}
-	t := result.typ
-	switch n := e.(type) {
-	case *ast.Unary:
-		if n.Op.Kind == "-" && foldedLiteral(n) == nil {
-			c.planArithmetic(n.Op.Position, n.Op.Kind, t, nil)
+			value := c.body.expression(n).number
+			r = integerRange{value, value, t.typ}
+		} else if n.Op.Kind == "-" {
+			r = c.planArithmetic(n.Op.Position, "neg", t, c.expressionRange(n.Value), integerRange{})
 		}
 	case *ast.Binary:
-		c.planArithmetic(n.Op.Position, n.Op.Kind, t, n.Right)
+		switch n.Op.Kind {
+		case "+", "-", "*", "/", "%", "<<", ">>", "&":
+			r = c.planArithmetic(n.Op.Position, n.Op.Kind, t, c.expressionRange(n.Left), c.expressionRange(n.Right))
+		}
 	case *ast.Call:
 		target := c.body.Call(n)
-		op := target.Builtin.Op
 		switch {
-		case op == builtin.Shift && len(n.Args) == 2:
-			c.planArithmetic(n.Callee.Position, "wrapping_shl", t, n.Args[1].Value)
-		case op == builtin.PoolIndex:
-			c.body.checks[n.Callee.Position] = boundsCheck
-		case t.integer() && t == target.Conversion.t && len(n.Args) == 1:
-			from := c.runtimeType(n.Args[0].Value)
-			low, high := integerConversionLimits(t, from)
+		case target.Builtin.Op == builtin.Shift:
+			b := c.expressionRange(n.Args[1].Value)
+			c.body.checks[n.Callee.Position] = shiftChecks(t, b)
+		case target.Builtin.Op == builtin.Select:
+			a, b := c.expressionRange(n.Args[1].Value), c.expressionRange(n.Args[2].Value)
+			if a.typ != nil && b.typ != nil {
+				a, b = a.cut(t), b.cut(t)
+				r = a
+				if lessInteger(b.low, t.typ, a.low, t.typ) {
+					r.low = b.low
+				}
+				if lessInteger(a.high, t.typ, b.high, t.typ) {
+					r.high = b.high
+				}
+			}
+		case target.Conversion.t != nil:
+			arg := n.Args[0].Value
+			a := c.expressionRange(arg)
+			r = a.cut(t)
+			from := c.runtimeType(arg)
 			var checks runtimeChecks
-			if from != nil && (from.kind == floatKind || low || high) {
+			if result.typ.integer() && from != nil &&
+				(from.kind == floatKind || from.integer() && !a.within(t)) {
 				checks = conversionCheck
 			}
 			c.body.checks[n.Callee.Position] = checks
 		}
-	case *ast.Group, *ast.Literal, *ast.Name, *ast.Field, *ast.Index, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
+	case *ast.Group, *ast.Index, *ast.ArrayLiteral, *ast.StructLiteral, *ast.CaseValue, *ast.Propagate:
 	default:
 		panic("unexpected expression syntax")
 	}
+	c.ranges[e.ExprID()-c.body.fn.ExprStart] = r
 }
 
-// integerConversionLimits reports which ends of the source range extend
-// beyond the target range. The two tests share the same stop code.
+// integerConversionLimits reports the guards needed when source and target
+// types alone do not guarantee a conversion. Both guards share a stop code.
 func integerConversionLimits(to, from *checkedType) (low, high bool) {
 	if !to.integer() || !from.integer() {
 		return false, false
 	}
-	low = !from.unsigned && (to.unsigned || from.bits > to.bits)
-	high = from.bits-boolNumber(!from.unsigned) > to.bits-boolNumber(!to.unsigned)
+	target, source := typeRange(to), typeRange(from)
+	low = lessInteger(source.low, from, target.low, to)
+	high = lessInteger(target.high, to, source.high, from)
 	return low, high
 }
 
-// Assignments do not change range bounds. Compound assignments use the
-// same arithmetic checks as the corresponding binary expressions.
 func (c *checker) planAssignment(n *ast.Assign, left expression) {
-	if left.known() && n.Op.Kind != "=" {
-		if !c.wideIndex(n.Target) {
-			c.columnLoop.countValue()
+	if !left.known() || n.Op.Kind == "=" {
+		return
+	}
+	if !c.wideIndex(n.Target) {
+		c.columnLoop.countValue()
+	}
+	// The old value of an assignment target always has its type range.
+	t := typeRange(left.typ.underlying())
+	if t.typ != nil {
+		switch op := n.BinaryOp().Kind; op {
+		case "+", "-", "*", "/", "%", "<<", ">>":
+			c.planArithmetic(n.Op.Position, op, t, t, c.expressionRange(n.Value))
 		}
-		c.planArithmetic(n.Op.Position, n.BinaryOp().Kind, left.typ, n.Value)
 	}
 }
 
-func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t *checkedType, rhs ast.Expr) {
-	t = t.underlying()
-	if !t.integer() {
-		return
+func shiftChecks(t, b integerRange) runtimeChecks {
+	if b.typ == nil || b.high >= uint64(t.typ.bits) {
+		return shiftCheck
 	}
+	return 0
+}
+
+func (c *checker) planArithmetic(at lexer.Position, op lexer.Kind, t, a, b integerRange) integerRange {
 	var checks runtimeChecks
 	switch op {
-	case "+", "-", "*":
+	case "+", "-", "*", "neg":
 		checks = overflowCheck
 	case "/", "%":
-		bits, negative, known := c.knownNumber(rhs)
-		if !known || bits == 0 {
+		if !b.excludesZero() {
 			checks |= zeroCheck
 		}
-		if !t.unsigned && (!known || negative && bits == ^uint64(0)) {
+		if !t.typ.unsigned && (a.typ == nil || a.low == t.low) && b.containsMinusOne() {
 			checks |= overflowCheck
 		}
-	case "<<", ">>", "wrapping_shl":
-		bits, negative, known := c.knownNumber(rhs)
-		if !known || negative || bits >= uint64(t.bits) {
-			checks |= shiftCheck
-		}
+	case "<<", ">>":
+		checks = shiftChecks(t, b)
 		if op == "<<" {
-			checks |= overflowCheck
+			if checks == 0 && b.nonnegative() {
+				if _, fits := c.rangeMath.arithmeticRange(op, t, a, b); fits {
+					c.body.checks[at] = 0
+					return t
+				}
+			}
+			c.body.checks[at] = checks | overflowCheck
+			return t // 30.1 gives left shift the type range.
 		}
+	case "&":
 	default:
-		return
+		panic("unexpected checked operator")
 	}
-	c.body.checks[at] = checks
+	r, fits := c.rangeMath.arithmeticRange(op, t, a, b)
+	if fits && (op == "+" || op == "-" || op == "*" || op == "neg") {
+		checks = 0
+	}
+	if op != "&" {
+		c.body.checks[at] = checks
+	}
+	return r
 }
 
 type rangeProof struct {
+	counter     integerRange
+	nonnegative bool
 	arrayEnd    uint64
 	view        *local
 	mutUses     int
 	listIndices []lexer.Position
 }
 
-// Capture the bounds before introducing the counter. Each index can then
-// consult its own counter even inside another loop.
+// Capture the bounds before introducing the counter. Each index consults
+// the facts of its own counter, including inside nested loops.
 func (c *checker) declareRangeCounter(loop *ast.For, t *checkedType) *rangeProof {
 	var proof *rangeProof
-	if t != unknown {
-		proof = c.rangeBounds(loop)
+	if t.integer() {
+		a, b := c.expressionRange(loop.Start), c.expressionRange(loop.End)
+		counter := typeRange(t)
+		if lessInteger(a.low, t, b.high, t) {
+			counter.low, counter.high = a.low, b.high-1
+		}
+		proof = &rangeProof{counter: counter, nonnegative: a.nonnegative(), arrayEnd: b.high}
+		if proof.nonnegative {
+			if negative(b.high, t) {
+				proof.arrayEnd = 0
+			}
+			if end, ok := ungroup(loop.End).(*ast.Field); ok && end.Name.Text == "len" {
+				if name, ok := ungroup(end.Base).(*ast.Name); ok {
+					decl, global := c.body.Name(name)
+					if view := c.locals[decl.Text]; global == nil && view != nil && view.name.Position == decl.Position {
+						proof.view, proof.mutUses = view, view.mutUses
+					}
+				}
+			}
+		}
 	}
 	mark := len(c.localNames)
 	c.declareLocal(&loop.Counter, t, nil)
-	if counter := c.locals[loop.Counter.Text]; counter != nil && len(c.localNames) > mark {
-		counter.rangeProof = proof
+	if len(c.localNames) > mark {
+		c.locals[loop.Counter.Text].rangeProof = proof
 	}
 	return proof
 }
 
-func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
-	if _, negative, known := c.knownNumber(loop.Start); !known || negative {
-		return nil
+// fixedIndexLength identifies the fixed-size sequences of 30.2 item 6.
+func fixedIndexLength(t *checkedType) int64 {
+	if t.array() {
+		return t.length
 	}
-	if end, negative, known := c.knownNumber(loop.End); known {
-		if negative {
-			end = 0
-		}
-		return &rangeProof{arrayEnd: end}
-	}
-	if end, ok := ungroup(loop.End).(*ast.Field); ok && end.Name.Text == "len" {
-		t := c.runtimeType(end.Base)
-		if t == nil {
-			return nil
-		}
-		if t.array() && t.length >= 0 {
-			return &rangeProof{arrayEnd: uint64(t.length)}
-		}
-		if name, ok := ungroup(end.Base).(*ast.Name); ok && t.view() {
-			if view := c.locals[name.Ref.Unqualified()]; view != nil {
-				return &rangeProof{view: view, mutUses: view.mutUses}
-			}
-		}
-	}
-	return nil
+	return -1
 }
 
 func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	c.recordColumnIndex(n, base, index)
 	t := base.typ
-	if t.array() && t.length > 0 {
-		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {
+	length := fixedIndexLength(t)
+	var proof *rangeProof
+	if _, named := ungroup(n.Index).(*ast.Name); named && index.local != nil {
+		proof = index.local.rangeProof
+	}
+	if length > 0 {
+		r := c.expressionRange(n.Index)
+		if r.nonnegative() && r.high < uint64(length) ||
+			proof != nil && proof.nonnegative && proof.arrayEnd <= uint64(length) {
 			c.body.checks[n.Open] = 0
 			return
 		}
 	}
-	if _, name := ungroup(n.Index).(*ast.Name); name && index.local != nil {
-		if proof := index.local.rangeProof; proof != nil {
-			if proof.view == nil && t.array() && t.length > 0 && proof.arrayEnd <= uint64(t.length) {
-				c.body.checks[n.Open] = 0
-				return
-			}
-			if _, name := ungroup(n.Base).(*ast.Name); name && proof.view != nil && proof.view == base.local {
-				if t.kind != listKind {
-					c.body.checks[n.Open] = 0
-					return
-				}
-				// A later statement, nested loop or defer can mutate the list.
-				// Resolve these candidates after typing the whole loop body.
-				proof.listIndices = append(proof.listIndices, n.Open)
-			}
+	if _, named := ungroup(n.Base).(*ast.Name); named && proof != nil &&
+		proof.view != nil && proof.view == base.local {
+		if t.kind == sliceKind || t.kind == stringKind {
+			c.body.checks[n.Open] = 0
+			return
+		}
+		if t.kind == listKind {
+			// Resolve after typing the whole loop, including nested
+			// statements and deferred calls.
+			proof.listIndices = append(proof.listIndices, n.Open)
 		}
 	}
 	c.body.checks[n.Open] = boundsCheck
-}
-
-// Only passing the list itself as mut invalidates a list length proof.
-// Each enclosing range compares against its own snapshot of the count.
-func recordMutArgument(place expression) {
-	if place.local != nil && place.typ.kind == listKind {
-		place.local.mutUses++
-	}
 }
 
 func (c *checker) finishRange(proof *rangeProof) {

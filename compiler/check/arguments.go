@@ -98,7 +98,13 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows b
 	if field, ok := ungroup(node).(*ast.Field); ok && field.Name.Text == "keys" {
 		allowRows = true
 	}
-	return c.accessBase(node, &at, allowRows, columnWant)
+	place := c.accessBase(node, &at, allowRows, columnWant)
+	// A mutable borrow of the entire list invalidates each enclosing proof
+	// that captured its length, even if it is borrowed as a slice.
+	if _, named := ungroup(node).(*ast.Name); named && place.local != nil && place.typ.kind == listKind {
+		place.local.mutUses++
+	}
+	return place
 }
 
 func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
@@ -108,7 +114,6 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	node := arg.Value
 	if mutable {
 		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind && !want.columns || want == unknown, want)
-		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		if !c.mutableArgument(node, place) {
 			return invalid()
