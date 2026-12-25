@@ -88,6 +88,9 @@ func TestCompilerCLI(t *testing.T) {
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
 			t.Fatal(err)
 		}
+		if err := checkUsageStderr(res); err != nil {
+			t.Fatal(err)
+		}
 		if fileExists(filepath.Join(dir, "out_exe")) {
 			t.Fatal("out_exe should be removed after usage error")
 		}
@@ -100,6 +103,9 @@ func TestCompilerCLI(t *testing.T) {
 		writeCLIFile(t, filepath.Join(dir, "app.chi"), cliValidProgram)
 		res := runner.execCmd(dir, runner.bin, "build", "app.chi", "-o", filepath.Join("no_such_dir", "out_exe"), "--emit-c", "out.c")
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkUsageStderr(res); err != nil {
 			t.Fatal(err)
 		}
 		if fileExists(filepath.Join(dir, "out.c")) {
@@ -119,6 +125,9 @@ func TestCompilerCLI(t *testing.T) {
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
 			t.Fatal(err)
 		}
+		if err := checkUsageStderr(res); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	// Rule 12.2, 12.3: -o pointing to an existing directory exits 2.
@@ -133,6 +142,9 @@ func TestCompilerCLI(t *testing.T) {
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
 			t.Fatal(err)
 		}
+		if err := checkUsageStderr(res); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	// Rule 12.2: identical -o and --emit-c paths exit 2 and leave no empty file behind.
@@ -142,6 +154,9 @@ func TestCompilerCLI(t *testing.T) {
 		writeCLIFile(t, filepath.Join(dir, "app.chi"), cliValidProgram)
 		res := runner.execCmd(dir, runner.bin, "build", "app.chi", "-o", "same", "--emit-c", "same")
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkUsageStderr(res); err != nil {
 			t.Fatal(err)
 		}
 		if fileExists(filepath.Join(dir, "same")) {
@@ -159,6 +174,9 @@ func TestCompilerCLI(t *testing.T) {
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
 			t.Fatal(err)
 		}
+		if err := checkUsageStderr(res); err != nil {
+			t.Fatal(err)
+		}
 		got, err := os.ReadFile(srcPath)
 		if err != nil || string(got) != cliValidProgram {
 			t.Fatalf("source file was modified or removed (err=%v)", err)
@@ -174,6 +192,9 @@ func TestCompilerCLI(t *testing.T) {
 		res := runner.execCmd(dir, runner.bin, "build", "app.chi", "-o", "out", "--emit-c", "OUT")
 		if caseInsensitive {
 			if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkUsageStderr(res); err != nil {
 				t.Fatal(err)
 			}
 			if fileExists(filepath.Join(dir, "out")) || fileExists(filepath.Join(dir, "OUT")) {
@@ -200,6 +221,9 @@ func TestCompilerCLI(t *testing.T) {
 		}
 		res := runner.execCmd(dir, runner.bin, "build", "app.chi", "-o", "APP.CHI")
 		if err := runner.checkExecOK(res, 2, "build", nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := checkUsageStderr(res); err != nil {
 			t.Fatal(err)
 		}
 		got, err := os.ReadFile(srcPath)
@@ -258,6 +282,9 @@ func TestCompilerCLI(t *testing.T) {
 				writeCLIFile(t, scorePath, modScoreSrc)
 				res := runner.execCmd(dir, runner.bin, alias.args...)
 				if err := runner.checkExecOK(res, 2, alias.args[0], nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := checkUsageStderr(res); err != nil {
 					t.Fatal(err)
 				}
 				if res.stdout != "" {
@@ -353,6 +380,9 @@ func TestInterpCLI(t *testing.T) {
 			}
 			res := runner.execCmd(dir, runner.bin, tc.args...)
 			if err := runner.checkExecOK(res, 2, "interp", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := checkUsageStderr(res); err != nil {
 				t.Fatal(err)
 			}
 			if res.stdout != "" {

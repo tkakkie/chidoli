@@ -315,16 +315,39 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 }
 
 // checkReachedCall checks a run of the interpreter without --replay that comes to a
-// call of an external function (12.5): exit code 2, a message, and as standard output
-// what the program prints before the call.
-func (r testRunner) checkReachedCall(res execResult, hdr testHeader) error {
+// call of an external function (12.5): exit code 2, a single error line naming the
+// external function by its C name (not a crash trace), and as standard output what
+// the program prints before the call.
+func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName string) error {
 	if err := r.checkExecOK(res, 2, "run up to the first external call", nil); err != nil {
 		return err
 	}
-	if res.stderr == "" {
-		return errors.New(formatFailure("the interpreter wrote no message at the external call (12.5)", res, nil))
+	if err := checkUsageStderr(res); err != nil {
+		return err
+	}
+	nameRe := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(cName) + `(?:[^A-Za-z0-9_]|$)`)
+	if !strings.Contains(res.stderr, "external") || !nameRe.MatchString(res.stderr) {
+		return errors.New(formatFailure(fmt.Sprintf("stderr does not report the external call %q (12.5)", cName), res, nil))
 	}
 	return checkOutputStart(res, hdr)
+}
+
+// externCNameAt returns the C name of the external function called at place.
+func externCNameAt(modules []programModule, place string) (string, error) {
+	stopLoc := modules[0].file + ":" + place
+	if strings.Count(place, ":") == 2 {
+		stopLoc = place
+	}
+	line := fmt.Sprintf("stop[R0601] %s: no line left\n", stopLoc)
+	for _, m := range modules {
+		for _, decl := range externDeclRe.FindAllStringSubmatch(string(m.src), -1) {
+			cName := decodeEscapes(decl[1])
+			if got, err := checkStopAtCallInModules(line, modules, cName); err == nil && got == place {
+				return cName, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no external call begins at %s", place)
 }
 
 // checkOutputStart checks that a run that ended early printed the first lines of
@@ -403,7 +426,7 @@ func (r testRunner) firstCall(relPath string) (firstExternCall, bool) {
 // alone (15.3). A test of firstExternCalls calls one: the run ends there with exit
 // code 2 and exactly the output before it. Any other test calls none and is run as
 // every other; runExternReplays sees from the record that it calls none.
-func (r testRunner) runExternInterp(workDir, relPath string, hdr testHeader) error {
+func (r testRunner) runExternInterp(workDir, relPath string, modules []programModule, hdr testHeader) error {
 	baseName := filepath.Base(relPath)
 	res := r.execCmd(workDir, r.bin, baseName, "--virtual-clock")
 	want, ok := r.firstCall(relPath)
@@ -413,7 +436,11 @@ func (r testRunner) runExternInterp(workDir, relPath string, hdr testHeader) err
 		}
 		return nil
 	}
-	if err := r.checkReachedCall(res, hdr); err != nil {
+	cName, err := externCNameAt(modules, want.place)
+	if err != nil {
+		return fmt.Errorf("firstExternCalls[%q] (%s): %w", relPath, want.place, err)
+	}
+	if err := r.checkReachedCall(res, hdr, cName); err != nil {
 		return err
 	}
 	if res.stdout != want.stdout {
@@ -516,7 +543,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 	if r.interp == "" {
 		return nil
 	}
-	if err := r.checkReachedCall(plain, hdr); err != nil {
+	if err := r.checkReachedCall(plain, hdr, cName); err != nil {
 		return fmt.Errorf("interpreter without --replay: %w", err)
 	}
 	if plain.stdout != firstOut {
@@ -660,21 +687,26 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(101, "0\n", "stop[R0601] sample.chi:13:11: does not fit\n")
 	case "sample.chi --virtual-clock":
+		const extMsg = "interp: sample.chi:13:11: call of the external function absolute (abs): the interpreter calls no C function\n"
 		if calls && !is("plain_goes_on") {
 			switch fault {
 			case "plain_exit":
-				end(1, "0\n", "external call\n")
+				end(1, "0\n", extMsg)
 			case "plain_silent":
 				end(2, "0\n", "")
+			case "plain_crash":
+				end(2, "0\n", "panic: boom\n\ngoroutine 1 [running]:\nmain.main()\n")
+			case "plain_wrong_name":
+				end(2, "0\n", "interp: sample.chi:13:11: call of the external function other (labs): the interpreter calls no C function\n")
 			case "plain_stdout", "no_output_both":
-				end(2, "", "external call\n")
+				end(2, "", extMsg)
 			case "plain_more_stdout":
-				end(2, "0\n5\n", "external call\n")
+				end(2, "0\n5\n", extMsg)
 			}
-			end(2, "0\n", "external call\n")
+			end(2, "0\n", extMsg)
 		}
 		if is("plain_ends_early") {
-			end(2, "0\n", "external call\n")
+			end(2, "0\n", extMsg)
 		}
 		end(0, fullOut, "")
 	case "build sample.chi --virtual-clock", "build sample.chi --virtual-clock --sanitize":
@@ -767,6 +799,8 @@ func TestRunnerExternal(t *testing.T) {
 		{"cut_stdout", "not a start of the expected output", onCompiler},
 		{"plain_exit", "exited with 1", onCompiler | onInterp},
 		{"plain_silent", "no message", onCompiler | onInterp},
+		{"plain_crash", "crash trace", onCompiler | onInterp},
+		{"plain_wrong_name", "does not report the external call", onCompiler | onInterp},
 		{"plain_stdout", "stdout differs", onCompiler | onInterp},
 		{"plain_more_stdout", "not a start of the expected output", onCompiler | onInterp},
 		{"plain_goes_on", "exited with 0, want 2", onCompiler | onInterp},
@@ -1046,4 +1080,12 @@ func TestRecordHelpers(t *testing.T) {
 			t.Errorf("cutBeforeFirstCall(%q) = (%q, %q), want (%q, %q)", tc.body, cut, name, head+tc.wantCut, tc.wantName)
 		}
 	}
+
+	var r testRunner
+	hdr := testHeader{kind: expectRun, stdout: "0\n3\n"}
+	crash := "panic: runtime error: abs\n\ngoroutine 1 [running]:\nmain.main()\n"
+	good := "interp: a.chi:4:11: call of the external function absolute (abs): the interpreter calls no C function\n"
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "abs"), "")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: crash}, hdr, "abs"), "crash trace")
+	checkErrSubstr(t, r.checkReachedCall(execResult{exitCode: 2, stdout: "0\n", stderr: good}, hdr, "labs"), "does not report the external call")
 }
