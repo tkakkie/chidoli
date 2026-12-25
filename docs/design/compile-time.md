@@ -13,6 +13,9 @@ How the targets of [D26](../decisions.md) are measured. Workloads:
   10,000 lines in all, with what v0.0.6 added: generic types and functions used with
   several types, maps, resources, and C functions given with `--link`. It
   is used for (3) and (4); its build time is recorded with no target.
+- A third generator writes Lanes 1,000, with what v0.0.7 added: lanes,
+  masks, columns as arguments and `@noalloc`. It is used for (3) and (4);
+  its build time is recorded with no target.
 - The reference machine's CPU, OS, Go and Clang versions are recorded
   with the first baseline and again whenever one changes.
 
@@ -25,7 +28,7 @@ pull request that adds the part it needs.
 | (1) Front-end throughput: one in-process Go benchmark from source bytes through the last phase that exists, per-phase benchmarks beside it | The lexer | No | Every workload, and linearity |
 | (2a) Start-up: `chidoli build` on a file whose first token is a lexical error | The command line | Yes | Yes |
 | (2b) Late type error | The type checker | Yes | Yes |
-| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions and Modules 10,000 |
+| (3) Full `chidoli build` | C output | 1,000 and 10,000 lines | The samples, the programs of 1,000, 5,000 and 10,000 lines, the long functions, Modules 10,000 and Lanes 1,000 |
 | (4) Generated C size: short relative file name, fixed part = the C of `fn main() {}` | C output | Every workload built | Every workload |
 | (5) Warm `go build`: build, change one line in a file of the largest compiler package, build again | The first compiler code | Yes | Yes, and a clean build recorded with no target |
 
