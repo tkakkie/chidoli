@@ -332,3 +332,33 @@ fn main() {
 		t.Errorf("source %q: code=%d stdout=%q stderr=%q, want 2, empty, usage error / invalid source path", badSrc, code, stdout, stderr)
 	}
 }
+
+// TestCLIUnexpectedPanicExits3 checks that an unexpected panic ends with exit
+// code 3 and one internal error line, keeping output printed before the panic.
+func TestCLIUnexpectedPanicExits3(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "p.chi")
+	if err := os.WriteFile(file, []byte("fn main() {\n    print(1)\n    print(2)\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	writes := 0
+	code := runCLIWithOpts([]string{file}, interp.RunOptions{
+		WriteLine: func(b []byte) error {
+			writes++
+			if writes == 2 {
+				panic("unexpected\nboom")
+			}
+			_, err := stdout.Write(b)
+			return err
+		},
+	}, &stderr)
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3 (stderr=%q)", code, stderr.String())
+	}
+	if stdout.String() != "1\n" {
+		t.Fatalf("stdout = %q, want %q", stdout.String(), "1\n")
+	}
+	if want := "internal: unexpected boom\n"; stderr.String() != want {
+		t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+	}
+}

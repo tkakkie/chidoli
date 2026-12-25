@@ -1879,9 +1879,8 @@ func TestCValues(t *testing.T) {
 					for _, rp := range replayers {
 						res := rPlain.replay(rp, mDir, "main.chi", "misfit.rec")
 						if mf.usage {
-							if res.exitCode != 2 || res.stdout != "" {
-								t.Errorf("rule %s: %s misfit %s: expected exit 2 and empty stdout (18.4, 27.4), got exit %d stdout %q stderr %q",
-									p.rule, rp.name, mf.name, res.exitCode, res.stdout, res.stderr)
+							if err := checkRefusal(rPlain, res); err != nil {
+								t.Errorf("rule %s: %s misfit %s: %v", p.rule, rp.name, mf.name, err)
 							}
 							continue
 						}

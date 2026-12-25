@@ -438,6 +438,9 @@ func TestCompilerLayoutList(t *testing.T) {
 			if err := runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil); err != nil {
 				t.Fatal(err)
 			}
+			if err := checkUsageStderr(res); err != nil {
+				t.Fatal(err)
+			}
 			if res.stdout != "" {
 				t.Fatalf("stdout = %q, want empty", res.stdout)
 			}

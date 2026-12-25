@@ -1059,6 +1059,7 @@ func TestCheckCLI(t *testing.T) {
 			}
 			res := runner.execCmd(dir, runner.bin, tc.args...)
 			failListed(t, listed, runner.checkExecOK(res, 2, strings.Join(tc.args, " "), nil))
+			failListed(t, listed, checkUsageStderr(res))
 			if res.stdout != "" {
 				failListed(t, listed, errors.New(formatFailure("expected empty stdout", res, nil)))
 			}
