@@ -138,8 +138,10 @@ func lineColByteOffset(src []byte, line, col int) (int, error) {
 }
 
 // isPhase5E5008 reports whether the E5008 error at 1-based (line, col) in src
-// is a phase 5 .len or swizzle error (3.7, 3.14, 13.3, 22.6) rather than a
-// phase 3 shape error.
+// is a phase 5 .len, swizzle, or lane error (3.7, 3.14, 13.3, 22.6, 28.3)
+// rather than a phase 3 shape error. A well-formed path with at least one
+// index step in the chain itself is treated as phase 5; an index inside the
+// brackets of another step is not a step of the chain.
 func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	startOff, err := lineColByteOffset(src, line, col)
 	if err != nil {
@@ -153,7 +155,7 @@ func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	for i < len(s) && isWordByte(s[i]) {
 		i++
 	}
-	hasLenOrSwizzle := false
+	hasPhase5Step := false
 path:
 	for i < len(s) {
 		switch s[i] {
@@ -168,7 +170,7 @@ path:
 			}
 			field := s[start:i]
 			if field == "len" || isSwizzleName(field) {
-				hasLenOrSwizzle = true
+				hasPhase5Step = true
 			}
 		case '[':
 			depth := 1
@@ -204,6 +206,7 @@ path:
 			if depth != 0 {
 				return false, fmt.Errorf("E5008 anchor at line %d column %d has unclosed index bracket", line, col)
 			}
+			hasPhase5Step = true
 		default:
 			break path
 		}
@@ -215,10 +218,10 @@ path:
 	if !hasTargetFollow(rest) {
 		return false, nil
 	}
-	if hasLenOrSwizzle {
+	if hasPhase5Step {
 		return true, nil
 	}
-	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len or swizzle", line, col)
+	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len, swizzle, or index", line, col)
 }
 
 // isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
@@ -2013,9 +2016,18 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"mut_arg_swizzle", "fn main() {\n    turn(mut v.xy)\n}\n", 2, 14, true, ""},
 		{"assign_fields_indices_swizzle", "fn main() {\n    g.items[i + 1].pos[0].xyz = a\n}\n", 2, 5, true, ""},
 		{"assign_swizzle_then_field", "fn main() {\n    v.xy.x = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane", "fn main() {\n    v[0] = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_compound", "fn main() {\n    v[0] += 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_field", "fn main() {\n    s.v[0] = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_array_elem", "fn main() {\n    xs[1][0] = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_then_field", "fn main() {\n    v[0].x = 1.0\n}\n", 2, 5, true, ""},
+		{"assign_lane_multiline_index", "fn main() {\n    v[0 +\n        1] = 1.0\n}\n", 2, 5, true, ""},
+		{"mut_arg_lane", "fn main() {\n    raise(mut v[0])\n}\n", 2, 15, true, ""},
 		{"assign_paren", "fn main() {\n    (a)[0] = 3\n}\n", 2, 5, false, ""},
 		{"assign_paren_len", "fn main() {\n    (a.len) = 3\n}\n", 2, 5, false, ""},
+		{"assign_paren_with_index", "fn main() {\n    (v[0]) = 1.0\n}\n", 2, 5, false, ""},
 		{"assign_call", "fn main() {\n    f() = 1\n}\n", 2, 5, false, ""},
+		{"assign_call_with_index_arg", "fn main() {\n    a.f(b[0]) = 1\n}\n", 2, 5, false, ""},
 		{"assign_literal", "fn main() {\n    1 = 2\n}\n", 2, 5, false, ""},
 		{"assign_binary", "fn main() {\n    a + b = 1\n}\n", 2, 5, false, ""},
 		{"assign_case_value", "fn main() {\n    Shape.Nothing = 1\n}\n", 2, 5, false, ""},
@@ -2025,17 +2037,17 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"mut_arg_literal", "fn main() {\n    f(mut 1)\n}\n", 2, 11, false, ""},
 		{"mut_arg_binary", "fn main() {\n    f(mut a + b)\n}\n", 2, 11, false, ""},
 		{"mut_arg_case_value", "fn main() {\n    f(mut Shape.Nothing)\n}\n", 2, 11, false, ""},
-		{"valid_assign_no_len", "fn main() {\n    a = 1\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"valid_assign_len_in_index_only", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"valid_mut_arg_no_len", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, false, "without .len or swizzle"},
-		{"valid_assign_one_letter_field", "fn main() {\n    v.x = 1.0\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"valid_assign_five_letter_swizzle", "fn main() {\n    v.xyzxy = a\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"valid_assign_non_swizzle_letter", "fn main() {\n    v.xya = a\n}\n", 2, 5, false, "without .len or swizzle"},
-		{"valid_assign_upper_swizzle_letter", "fn main() {\n    v.XY = a\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"valid_assign_no_len", "fn main() {\n    a = 1\n}\n", 2, 5, false, "without .len, swizzle, or index"},
+		{"valid_assign_len_in_index_only", "fn main() {\n    a[b.len] = 1\n}\n", 2, 5, true, ""},
+		{"valid_mut_arg_no_len", "fn main() {\n    f(mut a[b.len])\n}\n", 2, 11, true, ""},
+		{"valid_assign_one_letter_field", "fn main() {\n    v.x = 1.0\n}\n", 2, 5, false, "without .len, swizzle, or index"},
+		{"valid_assign_five_letter_swizzle", "fn main() {\n    v.xyzxy = a\n}\n", 2, 5, false, "without .len, swizzle, or index"},
+		{"valid_assign_non_swizzle_letter", "fn main() {\n    v.xya = a\n}\n", 2, 5, false, "without .len, swizzle, or index"},
+		{"valid_assign_upper_swizzle_letter", "fn main() {\n    v.XY = a\n}\n", 2, 5, false, "without .len, swizzle, or index"},
 		{"nested_index_brackets_len", "fn main() {\n    a[b[0]].len = 1\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_deep_swizzle", "fn main() {\n    a[b[c[0]]].xy = v\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_mut_arg", "fn main() {\n    f(mut a[b[0]].len)\n}\n", 2, 11, true, ""},
-		{"nested_index_brackets_no_len", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, false, "without .len or swizzle"},
+		{"nested_index_brackets_no_len", "fn main() {\n    a[b[c.len]] = 1\n}\n", 2, 5, true, ""},
 		{"nested_index_brackets_unclosed", "fn main() {\n    a[b[0] = 1\n}\n", 2, 5, false, "unclosed index bracket"},
 		// Rules 3.7, 13.3: ']' inside a string literal and multi-line index expressions.
 		{"index_rbracket_in_string", "fn main() {\n    a[f(\"]\")].len = 1\n}\n", 2, 5, true, ""},

@@ -84,30 +84,31 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:2:12: bounds check\n",
 		},
 		{
-			// Rule 12.10: R0101 omitted by types alone for unsigned '/', listed for signed '/'.
+			// Rule 12.10, 30.1: R0101 omitted by types alone for unsigned '/', listed for signed '/'.
 			// For two codes at one place, the lower one (R0101) comes before R0102.
+			// Operands are parameters so their range is that of their type.
 			name: "rule_12_10/r0101_types_vs_listed",
-			src: "fn main() {\n" +
-				"    let u: u64 = 10\n" +
-				"    let v: u64 = 2\n" +
-				"    let x: i64 = 10\n" +
-				"    let y: i64 = 2\n" +
+			src: "fn divs(u: u64, v: u64, x: i64, y: i64) {\n" +
 				"    print(u / v)\n" +
 				"    print(x / y)\n" +
-				"}\n",
-			want: "a.chi:6:13: zero check\n" +
-				"a.chi:7:13: overflow check\n" +
-				"a.chi:7:13: zero check\n",
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:2:13: zero check\n" +
+				"a.chi:3:13: overflow check\n" +
+				"a.chi:3:13: zero check\n",
 		},
 		{
-			// Rule 12.10 point 3: R0101 omitted for signed '/' by -2, listed for -1.
+			// Rule 12.10, 30.1, 30.2: R0101 omitted for signed '/' by -2, listed for -1.
+			// Operand is a parameter so its range is that of its type.
 			name: "rule_12_10/r0101_proof_vs_listed",
-			src: "fn main() {\n" +
-				"    let a: i64 = 10\n" +
+			src: "fn div_neg(a: i64) {\n" +
 				"    print(a / -2)\n" +
 				"    print(a / -1)\n" +
-				"}\n",
-			want: "a.chi:4:13: overflow check\n",
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:3:13: overflow check\n",
 		},
 		{
 			// Rule 12.10 point 3: R0102 omitted for '/' by 1, listed for 0.
@@ -130,14 +131,16 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:4:13: shift check\n",
 		},
 		{
-			// Rule 12.10: R0104 omitted by types alone for i32 -> i64, listed for i32 -> i16.
+			// Rule 12.10, 30.1: R0104 omitted by types alone for i32 -> i64, listed for i32 -> i16.
+			// Operand is a parameter so its range is that of its type.
 			name: "rule_12_10/r0104_types_vs_listed",
-			src: "fn main() {\n" +
-				"    let x: i32 = 1\n" +
+			src: "fn conv(x: i32) {\n" +
 				"    print(i64(x))\n" +
 				"    print(i16(x))\n" +
-				"}\n",
-			want: "a.chi:4:11: conversion check\n",
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:3:11: conversion check\n",
 		},
 		{
 			// Rule 12.10 point 1: R0201 omitted for a[3] on [4]i32, listed for a[4].
