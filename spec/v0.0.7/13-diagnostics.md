@@ -44,7 +44,7 @@ within a declaration one is chosen by phase and then as below:
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
    E4019), E5003, E5010, E5012, E5008 for `.len`, swizzles, lanes, E6xxx, E7xxx, 24.6 for bodies.
 6. Initialization and flow in function bodies, and frame costs: E5001,
-   E5002, E5004–E5007, E5009, E5011, E4019.
+   E5002, E5004–E5007, E5009, E5011, E4019, E5018.
 7. 24.6 as stated, 24.7 for functions, and the column limit of 12.6.
 
 Phases 6 and 7 run only without earlier errors.
