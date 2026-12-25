@@ -142,7 +142,7 @@ extern "sqrt" fn root(x: f64) -> f64
 	}
 }
 
-// 4.8, 11.3, 14.7 and 19.1–19.3.
+// 4.8, 11.3, 11.8, 14.7, 14.9 and 19.1–19.3.
 func TestExternalSymbolsAndFrames(t *testing.T) {
 	dir := linkDir(t)
 	testFile(t, "names.c", `#include <stdint.h>
@@ -158,7 +158,7 @@ __attribute__((noinline)) int32_t chdu_next(void) {
 }
 int32_t EOF(void) { return chdu_next(); }
 `, 0600)
-	runProgram(t, `extern "switch" fn next(x: i32) -> i32
+	const source = `extern "switch" fn next(x: i32) -> i32
 
 extern "EOF" fn end() -> i32
 
@@ -167,8 +167,11 @@ extern "write" fn unused()
 fn main() {
     print(next(end()))
 }
-`, "43\n", "", "--link", "names.c", "--emit-c", "generated.c")
-	raw, err := os.ReadFile("generated.c")
+`
+	emitted := filepath.Join(dir, "generated.c")
+	const link = "names.c"
+	original, path := buildProgram(t, source, "--link", link, "--emit-c", emitted)
+	raw, err := os.ReadFile(emitted)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,13 +197,16 @@ fn main() {
 		}
 	}
 	// 12.2. The emitted file can be rebuilt with just its link inputs.
-	var stderr bytes.Buffer
 	exe := filepath.Join(dir, "rebuilt")
-	if _, err := interrupts(nil).compileC(compilerName(), filepath.Join(dir, "generated.c"), exe, false, &stderr, "names.c"); err != nil {
-		t.Fatalf("rebuild: %v: %s", err, &stderr)
-	}
-	if out, err := exec.Command(exe).CombinedOutput(); err != nil || string(out) != "43\n" {
-		t.Fatalf("rebuilt program: %v: %s", err, out)
+	opts := options{source: path, emitC: emitted, virtualClock: true, links: []string{link}}
+	rebuildEmittedC(t, opts, source, exe)
+	for _, image := range []string{original, exe} {
+		cmd := exec.Command(image)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if out, err := cmd.Output(); err != nil || string(out) != "43\n" || stderr.Len() != 0 {
+			t.Fatalf("%s: %v, stdout %q, stderr %q, want stdout %q and empty stderr", image, err, out, &stderr, "43\n")
+		}
 	}
 }
 
@@ -341,34 +347,31 @@ ssize_t write(int fd, const void *data, size_t n) {
 	checkExit(t, exec.Command(exe).Run(), 42)
 }
 
-// 14.7, 14.9. Rebuild without the main stack size linker flag.
+// 14.7, 14.9. The initial build checks frames. Rebuild without the main
+// stack size linker flag to exercise the runtime check of the OS stack size.
 func TestMainStackSize(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS main stack")
 	}
-	linkDir(t)
+	dir := linkDir(t)
 	buildProgram(t, "fn main() {\n    print(true)\n}\n", "--emit-c", "generated.c")
-	cc := os.Getenv("CC")
-	if cc == "" {
-		cc = "clang"
+	cc := compilerName()
+	var stdout, stderr bytes.Buffer
+	family, code, err := interrupts(nil).cCompilerFamily(cc, dir, &stderr)
+	if code != 0 || err != nil {
+		t.Fatalf("identify C compiler: exit %d, %v\n%s", code, err, &stderr)
 	}
-	args := []string{
-		"-std=c11", "-O2", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
-		"-fno-optimize-sibling-calls", "-fno-finite-loops", "-fstack-usage", "-pthread",
-	}
-	if runtime.GOARCH == "amd64" {
-		args = append(args, "-mno-red-zone")
-	}
+	args := generatedCFlags(cCompilerFlags(false, family, runtime.GOARCH), family)
 	args = append(args, "generated.c", "-o", "rebuilt", "-lm")
 	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		t.Fatalf("rebuild: %v: %s", err, out)
 	}
 	cmd := exec.Command("./rebuilt")
-	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	checkExit(t, cmd.Run(), 3)
-	if stdout.Len() != 0 || stderr.String() != "internal error: unexpected main stack size\n" {
-		t.Errorf("unexpected output: stdout %q, stderr %q", stdout.String(), stderr.String())
+	const diagnostic = "internal error: unexpected main stack size\n"
+	if stdout.Len() != 0 || stderr.String() != diagnostic {
+		t.Errorf("stdout %q, stderr %q, want empty stdout and stderr %q", &stdout, &stderr, diagnostic)
 	}
 }
 
@@ -386,4 +389,39 @@ func TestExternalStackOverflow(t *testing.T) {
 	if string(out) != "internal error: stack overflow\n" {
 		t.Fatalf("unexpected diagnostic: %q", out)
 	}
+}
+
+// 10.9, 12.3, 14.7, 18.3 and 18.5. A signal outside the stack
+// guard and arena region is an internal error and leaves an incomplete call.
+func TestExternalUnexpectedSignal(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const source = `extern "fault" fn fault()
+
+fn main() {
+    fault()
+    print("returned")
+}
+`
+	const diagnostic = "internal error: unexpected signal\n"
+	runFault := func(t *testing.T, signal string, flags ...string) {
+		t.Helper()
+		testFile(t, "fault.c", `#include <signal.h>
+void fault(void) { raise(`+signal+`); }
+`, 0600)
+		args := append([]string{"--link", "fault.c"}, flags...)
+		if got := recordRun(t, bin, source, 3, "", diagnostic, args...); got != diagnostic {
+			t.Errorf("stderr = %q, want exactly %q", got, diagnostic)
+		}
+	}
+	for _, signal := range []string{"SIGSEGV", "SIGBUS"} {
+		t.Run("ordinary/"+signal, func(t *testing.T) {
+			runFault(t, signal)
+		})
+	}
+	t.Run("record_and_replay", func(t *testing.T) {
+		runFault(t, "SIGSEGV", "--record", "r")
+		requireFileContents(t, "r", header(source)+"call fault =")
+		recordRun(t, bin, source, 101, "", "stop[R0601] p.chi:4:5: ", "--replay", "r")
+	})
 }
