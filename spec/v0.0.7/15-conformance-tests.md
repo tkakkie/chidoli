@@ -166,6 +166,9 @@ is accepted ("success" tests catch rules that are too strict).
   accepted and rejected, with its code; `alloc_zeroed` and `alloc_filled` that fill an arena exactly or by one byte too
   much, at every alignment, with counts of 0 (also in a full arena), -1 and the maximum of `i64`, and an allocation of more than
   16 MiB, which 5.6 does not limit (21.6), next to the column array of that size, which is E4012.
+- Columns as arguments (21.10): of column arrays and column slices, for fields of every kind of type, for `ref` and `mut`, to functions, generic functions, built-ins
+  and C, inside structs and nested column arrays, of length 0; what is written through one column seen in `ps[i].f` and in no other column; 8.7 against
+  every place that overlaps and one of each kind that does not; every use that is E4005, E4001, E4021, E5001 or E5003; a field `len`.
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
   ties where an operation, conversion or literal can have them; `sqrt` at run time, and E7002 for it in a constant
   expression; `a * b + c` and regrouped sums giving the results of rounding each step; `x / s` where it differs from

@@ -210,7 +210,7 @@ the same statement may use it:
   (3.9): `(p).armor` is the place `p.armor`. The length `a.len` of an array,
   slice, list or string is not a place (6.11), so there the place is `a`;
   in `b.rows.len` of a pool it is `b.rows`, whose path is `b` and the field
-  step `rows`.
+  step `rows`. The path of a column `ps.f` is that of `ps[i].f` (21.10).
 - For `if`, `for`, `arena` and `match`, only the condition, the bounds, the capacity or
   the expression belong to the statement, not the blocks, and an `else if` is a statement of
   its own.

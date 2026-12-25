@@ -34,9 +34,10 @@ errors.
 | Types for the index of one array, with a range that is checked once | reconsidered when a sample passes indices of fixed-size arrays between functions |
 | Copying a whole pool, borrowing one element of a pool for a block, growing a pool, skipping the checks of handles within a phase | not scheduled |
 | Built-ins that turn values into bytes | about v0.1.0 |
-| Pools and lists stored by column, a slice of one column, passing a whole element of such an array as `ref` or `mut` | not scheduled |
+| Pools and lists stored by column, a column in a variable, passing a whole element of such an array as `ref` or `mut` | not scheduled |
 | Matrices, quaternions, vectors of other types than `f32`, sine and cosine | not scheduled |
-| An alignment that the program chooses | reconsidered with SIMD (v0.0.7) |
+| An alignment that the program chooses | reconsidered when a C library needs one or a measurement shows a gain |
+| Lanes of integers and of `f64`, loads with a mask, swapping lanes | reconsidered when a sample needs them |
 | Modules in other directories, packages, the import of single names, a second name for a module | not scheduled |
 | Constraints on type parameters | reconsidered after the samples of v0.0.6 |
 | Values as type parameters, type arguments at a call | not scheduled |
