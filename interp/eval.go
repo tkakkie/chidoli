@@ -1518,7 +1518,10 @@ func assignToBinaryOp(op TokenKind) TokenKind {
 	}
 }
 
-var sliceU8Type = NewSliceType(TypeU8)
+var (
+	sliceU8Type  = NewSliceType(TypeU8)
+	sliceF32Type = NewSliceType(TypeF32)
+)
 
 // makeTempSlice wraps a temporary array value as a sliceView for a ref []T
 // parameter, checking the element type as makeBorrow does.
@@ -1707,7 +1710,8 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle, TyResource:
+		TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyDistinct, TyHandle, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		p.checkBytePlace("access to", true)
 		return localSlot{mem: p.mem, off: p.off, readOnly: p.readOnly}, p.borrowRec(isMut)
 	default:
@@ -1888,9 +1892,18 @@ func evalUnaryOp(op TokenKind, pos Pos, typ *Type, v Value) Value {
 	case TokNot:
 		return boolVal(v.u == 0)
 	case TokTilde:
+		if typ.IsMask() {
+			src := v.bytes()
+			dst := make([]byte, len(src))
+			for off := 0; off < len(src); off += 4 {
+				u := ^binary.LittleEndian.Uint32(src[off:])
+				binary.LittleEndian.PutUint32(dst[off:], u)
+			}
+			return Value{ref: dst}
+		}
 		return truncateInt(typ, ^v.u)
 	case TokMinus:
-		if typ.IsVector() {
+		if typ.IsVector() || typ.IsLanes() {
 			src := v.bytes()
 			dst := make([]byte, len(src))
 			for off := 0; off < len(src); off += 4 {
@@ -2160,9 +2173,95 @@ func evalSqrt(typ *Type, v Value) Value {
 	case TyF64:
 		x := math.Float64frombits(v.u)
 		return Value{u: math.Float64bits(math.Sqrt(x))}
+	case TyF32x4, TyF32x8:
+		src := v.bytes()
+		n := int(typ.Len)
+		dst := make([]byte, n*4)
+		for i := range n {
+			x := readF32(src, i)
+			writeF32(dst, i, float32(math.Sqrt(float64(x))))
+		}
+		return Value{ref: dst}
 	default:
 		panic(fmt.Sprintf("unexpected sqrt type kind: %d", typ.Kind))
 	}
+}
+
+func writeMaskLane(b []byte, i int, v bool) {
+	if v {
+		binary.LittleEndian.PutUint32(b[i*4:], 0xffffffff)
+	}
+}
+
+func evalLanesBin(op TokenKind, typ *Type, lv, rv Value) Value {
+	a, b := lv.bytes(), rv.bytes()
+	n := int(typ.Len)
+	dst := make([]byte, n*4)
+	switch op {
+	case TokPlus:
+		for i := range n {
+			writeF32(dst, i, float32(readF32(a, i)+readF32(b, i)))
+		}
+	case TokMinus:
+		for i := range n {
+			writeF32(dst, i, float32(readF32(a, i)-readF32(b, i)))
+		}
+	case TokStar:
+		for i := range n {
+			writeF32(dst, i, float32(readF32(a, i)*readF32(b, i)))
+		}
+	case TokSlash:
+		for i := range n {
+			writeF32(dst, i, float32(readF32(a, i)/readF32(b, i)))
+		}
+	case TokEqEq:
+		for i := range n {
+			writeMaskLane(dst, i, readF32(a, i) == readF32(b, i))
+		}
+	case TokNotEq:
+		for i := range n {
+			writeMaskLane(dst, i, readF32(a, i) != readF32(b, i))
+		}
+	case TokLt:
+		for i := range n {
+			writeMaskLane(dst, i, readF32(a, i) < readF32(b, i))
+		}
+	case TokLtEq:
+		for i := range n {
+			writeMaskLane(dst, i, readF32(a, i) <= readF32(b, i))
+		}
+	case TokGt:
+		for i := range n {
+			writeMaskLane(dst, i, readF32(a, i) > readF32(b, i))
+		}
+	case TokGtEq:
+		for i := range n {
+			writeMaskLane(dst, i, readF32(a, i) >= readF32(b, i))
+		}
+	default:
+		panic(fmt.Sprintf("unexpected lanes binary op: %d", op))
+	}
+	return Value{ref: dst}
+}
+
+func evalMaskBin(op TokenKind, lv, rv Value) Value {
+	a, b := lv.bytes(), rv.bytes()
+	dst := make([]byte, len(a))
+	switch op {
+	case TokAmp:
+		for off := 0; off < len(a); off += 4 {
+			u := binary.LittleEndian.Uint32(a[off:]) & binary.LittleEndian.Uint32(b[off:])
+			binary.LittleEndian.PutUint32(dst[off:], u)
+		}
+	case TokPipe:
+		for off := 0; off < len(a); off += 4 {
+			u := binary.LittleEndian.Uint32(a[off:]) | binary.LittleEndian.Uint32(b[off:])
+			binary.LittleEndian.PutUint32(dst[off:], u)
+		}
+	default:
+		panic(fmt.Sprintf("unexpected mask binary op: %d", op))
+	}
+	return Value{ref: dst}
 }
 
 func evalBinaryOp(op TokenKind, pos Pos, lt, rt *Type, lv, rv Value) Value {
@@ -2262,6 +2361,10 @@ func evalBinaryOp(op TokenKind, pos Pos, lt, rt *Type, lv, rv Value) Value {
 		default:
 			panic(fmt.Sprintf("unexpected integer binary op: %d", op))
 		}
+	case typ.IsLanes():
+		return evalLanesBin(op, typ, lv, rv)
+	case typ.IsMask():
+		return evalMaskBin(op, lv, rv)
 	default:
 		panic(fmt.Sprintf("unexpected binary op type kind: %d", typ.Kind))
 	}

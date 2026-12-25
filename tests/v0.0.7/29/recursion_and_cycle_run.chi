@@ -1,0 +1,35 @@
+// rule: 29.2, 29.3
+// expect: run
+// stdout:
+// 120
+// true
+// false
+// end
+@noalloc
+fn fact(n: i64) -> i64 {
+    if n <= 1 {
+        return 1
+    }
+    return n * fact(n - 1)
+}
+
+@noalloc
+fn is_even(n: i64) -> bool {
+    if n == 0 {
+        return true
+    }
+    return is_odd(n - 1)
+}
+
+fn is_odd(n: i64) -> bool {
+    if n == 0 {
+        return false
+    }
+    return is_even(n - 1)
+}
+
+fn main() {
+    print(fact(5))
+    print(is_even(6))
+    print(is_even(5))
+}

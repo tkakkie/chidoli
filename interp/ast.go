@@ -421,6 +421,13 @@ const (
 	CallSqrt
 	CallAllocMap
 	CallPut
+	CallLoad4
+	CallLoad8
+	CallStore4
+	CallStore8
+	CallAnyOf
+	CallAllOf
+	CallCountOf
 	callKindEnd
 )
 

@@ -44,6 +44,8 @@ var (
 	mutOwn   = builtinParam{mode: argMut}
 	refOwn   = builtinParam{mode: argRef}
 	refBytes = builtinParam{mode: argRef, typ: sliceU8Type}
+	refF32s  = builtinParam{mode: argRef, typ: sliceF32Type}
+	mutF32s  = builtinParam{mode: argMut, typ: sliceF32Type}
 	value    = builtinParam{mode: argValue}
 )
 
@@ -87,6 +89,13 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallSqrt:          {name: "sqrt", params: values(1)},
 	CallAllocMap:      {name: "alloc_map", params: []builtinParam{mutArena, value}},
 	CallPut:           {name: "put", params: []builtinParam{mutOwn, value, value}},
+	CallLoad4:         {name: "load4", params: []builtinParam{refF32s, value}},
+	CallLoad8:         {name: "load8", params: []builtinParam{refF32s, value}},
+	CallStore4:        {name: "store4", params: []builtinParam{mutF32s, value, value}},
+	CallStore8:        {name: "store8", params: []builtinParam{mutF32s, value, value}},
+	CallAnyOf:         {name: "any_of", params: values(1)},
+	CallAllOf:         {name: "all_of", params: values(1)},
+	CallCountOf:       {name: "count_of", params: values(1)},
 }
 
 var builtinByName = func() map[string]CallKind {

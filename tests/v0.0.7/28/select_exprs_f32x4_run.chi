@@ -1,0 +1,86 @@
+// rule: 28.5, 28.2, 6.2, 10.1
+// expect: run
+// stdout:
+// 10
+// 2
+// 3
+// 4
+// 1
+// 20
+// 30
+// 40
+// cond
+// a
+// b
+// 10
+// 2
+// 30
+// 4
+// cond
+// a
+// b
+// 1
+// 20
+// 3
+// 40
+// 10
+// 0
+// 30
+// 0
+// 1
+// 20
+// 1
+// 40
+// 9
+// 9
+// 9
+// 9
+// 2
+// 2
+// 2
+// 2
+// end
+fn show4(v: f32x4) {
+    for k in 0..4 {
+        print(v[k])
+    }
+}
+
+fn cond() -> boolx4 {
+    print("cond")
+    let z: f32x4 = zeroed()
+    return load4([1.0, -1.0, 1.0, -1.0], 0) > z
+}
+
+fn pick_a() -> f32x4 {
+    print("a")
+    return load4([10.0, 20.0, 30.0, 40.0], 0)
+}
+
+fn pick_b() -> f32x4 {
+    print("b")
+    return load4([1.0, 2.0, 3.0, 4.0], 0)
+}
+
+fn main() {
+    let z: f32x4 = zeroed()
+    let m = load4([1.0, -1.0, 1.0, -1.0], 0) > z
+    let n = load4([1.0, 1.0, -1.0, -1.0], 0) > z
+    let a = load4([10.0, 20.0, 30.0, 40.0], 0)
+    let b = load4([1.0, 2.0, 3.0, 4.0], 0)
+
+    show4(select(m & n, a, b))
+    show4(select(~(m & n), a, b))
+    show4(select(cond(), pick_a(), pick_b()))
+    show4(select(~cond(), pick_a(), pick_b()))
+
+    let r1: f32x4 = select(m, a, zeroed())
+    show4(r1)
+    let r2: f32x4 = select(m, filled(1.0), a)
+    show4(r2)
+    let x: f32 = 9.0
+    let r3: f32x4 = select(false, zeroed(), filled(x))
+    show4(r3)
+    let r4: f32x4 = sqrt(filled(4.0))
+    show4(r4)
+}

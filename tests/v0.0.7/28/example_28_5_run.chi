@@ -1,0 +1,20 @@
+// rule: 28.5
+// expect: run
+// stdout:
+// true
+// false
+// 2
+// 3
+// -4
+// end
+fn main() {
+    let xs: [4]f32 = [1.0, -2.0, 3.0, -4.0]
+    let v = load4(xs, 0)
+    let zero: f32x4 = zeroed()
+    let below = v < zero
+    print(any_of(below))
+    print(all_of(below))
+    print(count_of(below))
+    print(select(below, -v, v)[2])
+    print(select(true, v, -v)[3])
+}

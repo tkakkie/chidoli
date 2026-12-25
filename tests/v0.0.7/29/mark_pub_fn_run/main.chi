@@ -1,0 +1,11 @@
+// rule: 29.1, 29.2, 23.1
+// expect: run
+// stdout:
+// 14
+// end
+import math
+
+@noalloc
+fn main() {
+    print(math.add_double(4, 5))
+}

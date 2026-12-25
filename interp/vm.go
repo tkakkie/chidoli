@@ -1,6 +1,7 @@
 package interp
 
 import (
+	"encoding/binary"
 	"fmt"
 	"time"
 )
@@ -195,6 +196,23 @@ func checkIndex(iv Value, signed bool, length int64, lbr Pos) int64 {
 		stopf("R0201", lbr, "index out of bounds")
 	}
 	return int64(iv.u)
+}
+
+func checkLaneRange(iv Value, signed bool, length, n int64, pos Pos) int64 {
+	var idx uint64
+	if signed {
+		s := int64(iv.u)
+		if s < 0 {
+			stopf("R0201", pos, "index out of bounds")
+		}
+		idx = uint64(s)
+	} else {
+		idx = iv.u
+	}
+	if length < n || idx > uint64(length-n) {
+		stopf("R0201", pos, "index out of bounds")
+	}
+	return int64(idx)
 }
 
 func (ev *evaluator) identPlace(fr *frame, ins instr) placeRef {
@@ -655,6 +673,12 @@ func (ev *evaluator) exec() {
 				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
 				checkArena(sv.mem)
 				ev.pushOp(Value{u: uint64(sv.mem.buf[sv.off+idx])})
+			case TyF32x4, TyF32x8:
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				ev.pushOp(Value{u: uint64(binary.LittleEndian.Uint32(bv.bytes()[idx*4:]))})
+			case TyBoolx4, TyBoolx8:
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				ev.pushOp(boolVal(binary.LittleEndian.Uint32(bv.bytes()[idx*4:]) != 0))
 			default:
 				internalf("cannot index type kind %d", ins.typ.Kind)
 			}
@@ -869,7 +893,18 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		bv := ev.popOp()
 		av := ev.popOp()
 		cv := ev.popOp()
-		if cv.u != 0 {
+		if ins.typ2.IsMask() {
+			mb, ab, bb := cv.bytes(), av.bytes(), bv.bytes()
+			dst := make([]byte, len(ab))
+			for off := 0; off < len(ab); off += 4 {
+				if binary.LittleEndian.Uint32(mb[off:]) != 0 {
+					copy(dst[off:off+4], ab[off:off+4])
+				} else {
+					copy(dst[off:off+4], bb[off:off+4])
+				}
+			}
+			ev.pushOp(Value{ref: dst})
+		} else if cv.u != 0 {
 			ev.pushOp(av)
 		} else {
 			ev.pushOp(bv)
@@ -886,6 +921,11 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		buf := make([]byte, ins.typ.Size)
 		if ins.typ.Kind == TySoaArray {
 			fillSoaColumns(buf, ins.typ.Elem, ins.typ.Len, v)
+		} else if ins.typ.IsMask() {
+			if v.u != 0 {
+				binary.LittleEndian.PutUint32(buf[0:4], 0xffffffff)
+				repeatBytes(buf, 4)
+			}
 		} else if ins.typ.Len > 0 {
 			writeVal(buf, 0, ins.typ.Elem, v)
 			repeatBytes(buf[:ins.typ.Len*ins.typ.Elem.Size], ins.typ.Elem.Size)
@@ -1122,6 +1162,66 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		k := ev.popOp()
 		m := ev.popArg().ref.(*mapObj)
 		ev.pushOp(m.put(k, v, ins.typ, ins.pos))
+
+	case CallLoad4, CallLoad8:
+		iv := ev.popOp()
+		sv := ev.popArg().ref.(*sliceView)
+		checkArena(sv.mem)
+		n := ins.typ.Len
+		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.pos)
+		dst := make([]byte, n*4)
+		start := sv.off + idx*4
+		copy(dst, sv.mem.buf[start:start+n*4])
+		ev.pushOp(Value{ref: dst})
+
+	case CallStore4, CallStore8:
+		v := ev.popOp()
+		iv := ev.popOp()
+		slot := ev.popArg()
+		sv := slot.ref.(*sliceView)
+		checkArena(sv.mem)
+		if slot.readOnly || sv.readOnly {
+			internalf("cannot store into read-only slice")
+		}
+		var n int64 = 4
+		if ins.callKind == CallStore8 {
+			n = 8
+		}
+		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.pos)
+		start := sv.off + idx*4
+		copy(sv.mem.buf[start:start+n*4], v.bytes())
+
+	case CallAnyOf:
+		mb := ev.popOp().bytes()
+		anyTrue := false
+		for off := 0; off < len(mb); off += 4 {
+			if binary.LittleEndian.Uint32(mb[off:]) != 0 {
+				anyTrue = true
+				break
+			}
+		}
+		ev.pushOp(boolVal(anyTrue))
+
+	case CallAllOf:
+		mb := ev.popOp().bytes()
+		allTrue := true
+		for off := 0; off < len(mb); off += 4 {
+			if binary.LittleEndian.Uint32(mb[off:]) == 0 {
+				allTrue = false
+				break
+			}
+		}
+		ev.pushOp(boolVal(allTrue))
+
+	case CallCountOf:
+		mb := ev.popOp().bytes()
+		var count uint64
+		for off := 0; off < len(mb); off += 4 {
+			if binary.LittleEndian.Uint32(mb[off:]) != 0 {
+				count++
+			}
+		}
+		ev.pushOp(Value{u: count})
 
 	default:
 		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))
