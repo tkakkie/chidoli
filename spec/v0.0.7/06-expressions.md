@@ -59,7 +59,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | Range `for` bounds `a..b` | A pair with no expected type |
 | Index `a[i]`, field access `a.f`, `.len`, `i` in `handle_at(p, i)` | `a` has no expected type; `i` expects `i64` |
 | Conversion `T(x)` of 6.14, `print(x)`, `copy(x)` | No expected type |
-| `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element type of the expected array or slice type |
+| `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element or lane type of the expected type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` | Expect `i64` |
 | Array length `N` in `[N]T` | No expected type (a literal is `i64`) |
@@ -434,7 +434,7 @@ rejected, `let y = scale(1.0)` (E4007) and `let y = scale(d, 2.0)` with
 **6.20** Modes. An argument has `mut` exactly when its parameter is `mut`;
 otherwise error **E4021**, also for built-ins (10.1) and conversions. An
 argument with E4021 has an unknown expected type (13.3) and is not checked for
-E5003, nor for the E5008 of a `.len` or a swizzle (3.14, 22.6).
+E5003, nor for the E5008 of a `.len`, swizzle or lane (3.14, 22.6, 28.3).
 
 A parameter with `ref` or `mut` is a **borrow**: no element or field is copied (21.4).
 

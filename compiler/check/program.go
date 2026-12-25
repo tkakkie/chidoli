@@ -42,6 +42,13 @@ const (
 func BoolType() Type            { return Type{primitives["bool"]} }
 func VectorType(width int) Type { return Type{vectors[width]} }
 
+func (t Type) PrimitiveName() string {
+	if !t.t.numeric() && t.t.kind != boolKind {
+		panic("expected a primitive type")
+	}
+	return t.t.declaredName
+}
+
 func (t Type) Kind() TypeKind     { return t.t.kind }
 func (t Type) Bits() int          { return t.t.bits }
 func (t Type) Unsigned() bool     { return t.t.unsigned }
