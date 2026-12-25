@@ -1287,6 +1287,29 @@ func outputLate(ioEnd, waitEnd time.Time, delay time.Duration, deadline time.Tim
 	return false, ioEnd.After(limit)
 }
 
+// waitOutput waits for both output pipes to close after the first process
+// ended at waitEnd, regardless of its exit status. Go's exec.Cmd.WaitDelay only
+// reports exec.ErrWaitDelay when the first process exited with status 0.
+// ioEnd is set before ioDone is closed.
+func waitOutput(ctx context.Context, ioDone <-chan struct{}, ioEnd *time.Time, waitEnd time.Time, delay time.Duration) (timedOut, waitExpired bool) {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ioDone:
+	case <-timer.C:
+		waitExpired = true
+	case <-ctx.Done():
+		timedOut = true
+	}
+	select {
+	case <-ioDone:
+		deadline, _ := ctx.Deadline()
+		return outputLate(*ioEnd, waitEnd, delay, deadline)
+	default:
+		return timedOut, waitExpired
+	}
+}
+
 func (r testRunner) execCmd(dir, name string, args ...string) execResult {
 	return r.execCmdEnv(dir, nil, name, args...)
 }
@@ -1380,24 +1403,7 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	waitExpired := false
 	if !timedOut {
-		// Wait for both output pipes to close after the first process exits,
-		// regardless of its exit status. Go's exec.Cmd.WaitDelay only reports
-		// exec.ErrWaitDelay when the first process exited with status 0.
-		timer := time.NewTimer(waitDelay)
-		select {
-		case <-ioDone:
-		case <-timer.C:
-			waitExpired = true
-		case <-ctx.Done():
-			timedOut = true
-		}
-		timer.Stop()
-		select {
-		case <-ioDone:
-			deadline, _ := ctx.Deadline()
-			timedOut, waitExpired = outputLate(ioEnd, waitEnd, waitDelay, deadline)
-		default:
-		}
+		timedOut, waitExpired = waitOutput(ctx, ioDone, &ioEnd, waitEnd, waitDelay)
 	}
 	if cmd.Process != nil && cmd.Process.Pid > 0 {
 		// Whatever is left of the group; ESRCH if nothing is.

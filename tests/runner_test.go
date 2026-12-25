@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -1781,7 +1782,13 @@ func TestRunnerOutputLate(t *testing.T) {
 		{"at the deadline", 250 * ms, 1000 * ms, 250 * ms, true, false},
 		{"after the deadline and the delay", 2000 * ms, 1000 * ms, 250 * ms, true, false},
 	} {
-		timedOut, waitExpired := outputLate(start.Add(tc.ioEnd), start.Add(100*ms), tc.delay, start.Add(tc.deadline))
+		// The pipes are closed and every limit has passed when the runner looks.
+		ctx, cancel := context.WithDeadline(context.Background(), start.Add(tc.deadline))
+		ioDone := make(chan struct{})
+		close(ioDone)
+		ioEnd := start.Add(tc.ioEnd)
+		timedOut, waitExpired := waitOutput(ctx, ioDone, &ioEnd, start.Add(100*ms), tc.delay)
+		cancel()
 		if timedOut != tc.timedOut || waitExpired != tc.waitExpired {
 			t.Errorf("%s: timed out %t, delay ended %t; want %t, %t", tc.name, timedOut, waitExpired, tc.timedOut, tc.waitExpired)
 		}

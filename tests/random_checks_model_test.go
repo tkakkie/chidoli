@@ -439,6 +439,8 @@ func baseFloatKind(t *interp.Type) (interp.TypeKind, bool) {
 	return 0, false
 }
 
+// evalConstFloat gives false for what it does not know, such as operators with
+// two operands (6.9): the caller then fails, it never predicts a wrong list.
 func (p *checksPredictor) evalConstFloat(e interp.Expr) (float64, bool) {
 	switch x := e.(type) {
 	case *interp.ParenExpr:

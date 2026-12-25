@@ -2768,7 +2768,8 @@ func (g *structGen) emitPrintAll(seq string, elemT genType, ind string) {
 // distinctExpr returns a random value for place. If t is primitive, it differs
 // from the value that place holds, unless both are NaN, and is a variable,
 // whose declaration is written here: a call that borrows place cannot also read
-// it (E5009).
+// it (E5009). A value of another type can be equal to that of place, so a write
+// of it is not always visible in the output.
 func (g *structGen) distinctExpr(place string, t genType, scope []rVar, ind string) string {
 	e := g.genExpr(scope, t, 1, true).code
 	if t.kind != gkPrim {
