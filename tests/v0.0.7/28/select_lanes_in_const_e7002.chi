@@ -1,0 +1,8 @@
+// rule: 28.5, 6.9
+// expect: compile-error E7002 line 6 column 16
+let m: boolx4 = zeroed()
+let v: f32x4 = filled(1.0)
+let w: f32x4 = filled(2.0)
+let r: f32x4 = select(m, v, w)
+
+fn main() {}

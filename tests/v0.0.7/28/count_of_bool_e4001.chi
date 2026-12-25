@@ -1,0 +1,5 @@
+// rule: 28.5
+// expect: compile-error E4001 line 4 column 22
+fn main() {
+    let r = count_of(true)
+}

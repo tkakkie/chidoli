@@ -1,0 +1,6 @@
+// rule: 28.5, 6.9
+// expect: compile-error E7002 line 4 column 15
+let m: boolx8 = zeroed()
+let r: bool = any_of(m)
+
+fn main() {}

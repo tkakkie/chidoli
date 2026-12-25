@@ -1,0 +1,6 @@
+// rule: 28.1, 4.6, 28.7
+// expect: compile-error E3005 line 5 column 13
+fn main() {
+    let x: f32 = 1.0
+    let v = f32x8(x)
+}

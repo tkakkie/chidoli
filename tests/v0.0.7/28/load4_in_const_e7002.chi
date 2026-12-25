@@ -1,0 +1,6 @@
+// rule: 28.4, 6.9
+// expect: compile-error E7002 line 4 column 16
+let xs: [4]f32 = [1.0, 2.0, 3.0, 4.0]
+let v: f32x4 = load4(xs, 0)
+
+fn main() {}

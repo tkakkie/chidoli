@@ -1,0 +1,10 @@
+// rule: 28.3, 6.20
+// expect: compile-error E5008 line 9 column 15
+fn raise(x: mut f32) {
+    x += 1.0
+}
+
+fn main() {
+    var v: f32x4 = zeroed()
+    raise(mut v[0])
+}

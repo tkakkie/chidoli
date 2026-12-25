@@ -1,0 +1,7 @@
+// rule: 28.2, 7.3, 6.2
+// expect: compile-error E4001 line 6 column 9
+fn main() {
+    var v: f32x8 = zeroed()
+    let w: f32x8 = zeroed()
+    v = v < w
+}

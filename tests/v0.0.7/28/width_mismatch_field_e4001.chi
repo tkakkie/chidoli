@@ -1,0 +1,10 @@
+// rule: 28.1, 6.15
+// expect: compile-error E4001 line 9 column 20
+struct Box {
+    v: f32x8
+}
+
+fn main() {
+    let u: f32x4 = zeroed()
+    let b = Box{v: u}
+}
