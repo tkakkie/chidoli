@@ -450,7 +450,7 @@ For a parameter `ref []T` or `mut []T`, the whole argument may also be one of
 these, possibly in parentheses for `ref`. Any other argument has the expected
 type `[]T`.
 
-- A place of type `[N]T` or `List[T]`, `b.rows` with `b: Pool[T]`, the rows of a map (25.2) or a column (21.10).
+- A place of type `[N]T` or `List[T]`, `b.rows` with `b: Pool[T]`, the rows of a map (25.2), a column (21.10).
 - For `ref []T`, an array literal. Its expected type is `[n]T`, where `n` is
   the number of its elements, and 5.6 applies to that type at its `[`.
 
