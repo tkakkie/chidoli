@@ -1,0 +1,19 @@
+// rule: 30.2, 7.6
+// expect: stop R0201 line 15 column 25
+fn shrink(xs: mut List[i32]) -> i64 {
+    clear(mut xs)
+    return 1
+}
+
+fn main() {
+    arena a(256) {
+        var xs: List[i32] = alloc_list(mut a, 4)
+        append(mut xs, 10)
+        append(mut xs, 20)
+        for i in 0..xs.len {
+            for j in 0..shrink(mut xs) {
+                print(xs[i])
+            }
+        }
+    }
+}

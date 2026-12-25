@@ -1,0 +1,27 @@
+// rule: 21.9, 6.12
+// expect: stop R0201 line 14 column 21
+// stdout:
+// 11
+// 12
+// 13
+// end
+struct P {
+    x: f32
+}
+
+fn bad(ps: mut soa []P, n: i64) {
+    for i in 0..n {
+        ps[i].x = ps[i + 1].x
+        print(ps[i].x)
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var ps: soa []P = alloc_zeroed(mut a, 4)
+        for i in 0..4 {
+            ps[i].x = f32(i + 10)
+        }
+        bad(mut ps, 4)
+    }
+}
