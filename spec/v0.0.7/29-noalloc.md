@@ -4,7 +4,7 @@
 not followed by a letter, a digit or `_`. Any other `@` outside a comment or string literal is E1003 (2.10), so `@ noalloc` and `@noallocs` are too. `noalloc` alone is an ordinary name.
 
 The line ends after the mark (2.12), and only a comment may follow it there. Blank lines and lines with only a comment may stand between the mark and the declaration; 16.2 removes blank lines directly after the mark.
-A mark anywhere else, a second mark before the same declaration, and a mark with a declaration on the same line do not match the grammar (E2001).
+A mark anywhere else, a second mark before the same declaration, and a mark with a declaration on the same line do not match the grammar (E2001, 3.1). After the `}` of a function on the same line it is E2006 (3.10, case 5).
 
 Accepted: `main` below, and a marked `main`. Rejected (E2001): `@noalloc fn f() {}` at `fn`, `@noalloc` twice at the second one, and `@noalloc` on the line before `struct Dot {` at `struct`.
 
@@ -26,7 +26,7 @@ fn main() {
 - a call of an external function whose declaration has no mark.
 
 A function **reaches** a source if its body has one, or has a call of a function without a mark that reaches one. Every call that is written in the body counts, in whatever expression or statement it stands, the call of a `defer` included,
-and whether or not it can ever run. Each call names one declaration, in its module (23); a generic function is one declaration, whatever its uses are. For functions that call each other in a circle, this is the smallest set for which the sentence holds, so a circle without a source reaches none.
+and whether or not it can ever run. Each call names one declaration, in its module (23); a generic function is one declaration, whatever its uses are. For functions that call each other in a circle, this is the smallest set for which the sentence holds, so a circle reaches a source only if a function in it has one, or calls one outside the circle that reaches one.
 
 Everything else is allowed: so are `append`, `insert`, `put`, `set`, `remove` and `clear`, which work in memory that is there already; `print`; a call that can stop (11); recursion; and an `Arena` as a parameter that is only passed on
 to functions that reach no source.
@@ -100,10 +100,10 @@ Accepted, with `fn mix_all(out: mut []f32)` marked and calling `mix(mut out)`; r
 extern "mix_audio" fn mix(out: mut []f32)
 ```
 
-**29.5** What it means. While a function with the mark runs, the program takes no memory from the system and none from an arena. Not counted are the stack, which has its own limit (11.5), and what the runtime, the C library and the operating system need themselves
+**29.5** What it means. While a function with the mark runs, neither it nor anything that runs through its calls takes memory from the system or from an arena. What linked C code does on its own at that time, on another thread, is not meant. Not counted are the stack, which has its own limit (11.5), and what the runtime, the C library and the operating system need themselves
 for `print`, `clock_ns`, a stop, `--record` and `--replay`.
 
-The mark changes nothing else: neither a value, a stop or the output, nor the C (14), the header (27.6), a record (18) or a list of `check`. Taking the mark away from a function that is no external one never causes an error in
+The mark changes nothing else: neither a value, a stop or the output, nor the C (14), the header (27.6), a record (18) or a list of `check`. Lines are counted as always, so for this, an empty line has to take the place of the mark. Taking the mark away from a function that is no external one never causes an error in
 that function or a change in what the program does; a marked caller then has an error if the function reaches a source.
 
 **29.6** Codes and help texts, beside 13.4 and 13.5. A row of the second table goes before those of 13.5.
@@ -116,6 +116,6 @@ that function or a change in what the program does; a marked caller then has an 
 | --- | --- | --- |
 | A source in the body of the marked function: an `arena` or a built-in | E5018 | A function marked `@noalloc` takes no memory. Make the storage in a caller and pass it, as `mut List[T]` or `mut []T`, or remove the mark. |
 | The call of an external function without the mark | E5018 | Mark its declaration with `@noalloc` if the C function takes no memory from the system. |
-| A call of a function that reaches a source | E5018 | One way to a source, by the names of the functions in their order: `spawn` calls `grow`, which calls `alloc_list`. If more than 8 functions are on it, those in the middle may be left out. |
+| A call of a function that reaches a source | E5018 | One way to a source, by the names of the functions in their order: `spawn` calls `grow`, which calls `alloc_list`. The way ends with the built-in, the external function or the word `arena`; a function of another module than the marked one has its module before it, `work.grow`. If more than 8 functions are on it, those in the middle may be left out. |
 | An `@` that does not begin the mark | E1003 | The only word after `@` is `noalloc`, without a space. |
 | A token after the mark on its line | E2001 | `@noalloc` stands on a line of its own, before the function. |
