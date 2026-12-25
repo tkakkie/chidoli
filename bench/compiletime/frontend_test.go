@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -502,16 +503,15 @@ func TestCompareWorkloadsPartialBaseline(t *testing.T) {
 		t.Skip("runs go run")
 	}
 	full := writeGenModule(t, feGenerators...)
-	for i, present := range feGenerators {
-		missing := feGenerators[1-i]
-		t.Run("only_"+present.name, func(t *testing.T) {
-			partial := writeGenModule(t, present)
+	for i, missing := range feGenerators {
+		t.Run("without_"+missing.name, func(t *testing.T) {
+			partial := writeGenModule(t, slices.Delete(slices.Clone(feGenerators), i, i+1)...)
 			var stderr bytes.Buffer
 			same, err := compareWorkloads("go", partial, full, t.TempDir(), &stderr)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if out := stderr.String(); strings.Count(out, "no baseline for 1: Front end") != 1 || !strings.Contains(out, "identities for "+missing.name+" in ") {
+			if out := stderr.String(); strings.Count(out, "no baseline for part of 1: Front end") != 1 || !strings.Contains(out, "identities for "+missing.name+" in ") {
 				t.Errorf("stderr = %q, want one line naming %s", out, missing.name)
 			}
 			var bc, cc int
@@ -520,15 +520,15 @@ func TestCompareWorkloadsPartialBaseline(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !reg {
-				t.Errorf("no regression reported for %s", present.name)
+				t.Errorf("no regression reported without %s", missing.name)
 			}
 			for _, r := range rows {
-				want := "no baseline (workload changed)"
-				if strings.Contains(r.item, present.name+"/") {
-					want = "regression"
-					if r.bytes {
-						want = "recorded"
-					}
+				want := "regression"
+				if r.bytes {
+					want = "recorded"
+				}
+				if strings.Contains(r.item, missing.name+"/") {
+					want = "no baseline (workload changed)"
 				}
 				if r.result != want {
 					t.Errorf("%s: result %q, want %q", r.item, r.result, want)

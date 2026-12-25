@@ -532,7 +532,7 @@ func compareWorkloads(goCmd, baseDir, curDir, tmpDir string, stderr io.Writer) (
 	}
 	base, errs := collectFrontEndIdentities(goCmd, baseDir, tmpDir)
 	for _, err := range errs {
-		fmt.Fprintf(stderr, "compiletime: no baseline for 1: Front end: %v\n", err)
+		fmt.Fprintf(stderr, "compiletime: no baseline for part of 1: Front end: %v\n", err)
 	}
 	return sameWorkloads(base, cur), nil
 }

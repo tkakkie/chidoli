@@ -347,7 +347,7 @@ func TestHandlesTimedPassDependsOnOrder(t *testing.T) {
 		}
 	})
 
-	t.Run("memory_order", func(t *testing.T) {
+	t.Run("slot_order", func(t *testing.T) {
 		const frameLoop = "    for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {\n"
 		const callLine = "        total += lookup_pass(&pool, order, scale);\n"
 		const rowsLoop = "    for (int64_t r = 0; r < (int64_t)pool.len; r++) {\n"
