@@ -10,7 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -42,7 +44,11 @@ func (g *goCommand) files(packages []string) ([]string, error) {
 		return nil, fmt.Errorf("go list: %w: %s", err, stderr)
 	}
 	var files []string
-	for _, path := range strings.Fields(string(stdout)) {
+	for path := range strings.Lines(string(stdout)) {
+		path = strings.TrimSuffix(path, "\n")
+		if path == "" {
+			continue
+		}
 		name, err := filepath.Rel(g.root, path)
 		if err != nil {
 			return nil, err
@@ -56,6 +62,9 @@ func (g *goCommand) files(packages []string) ([]string, error) {
 func (g *goCommand) build() (outcome, string, error) {
 	_, stderr, err := g.run("build", "./...")
 	var exit *exec.ExitError
+	if err != nil && killed.Match(stderr) {
+		return passed, "", fmt.Errorf("go build: %w: %s", err, tail(stderr))
+	}
 	// The go command puts the errors of a package below a line "# package".
 	if errors.As(err, &exit) && exit.ExitCode() == 1 && (bytes.HasPrefix(stderr, []byte("# ")) || bytes.Contains(stderr, []byte("\n# "))) {
 		return notBuilt, tail(stderr), nil
@@ -65,6 +74,14 @@ func (g *goCommand) build() (outcome, string, error) {
 	}
 	return passed, "", nil
 }
+
+// crashed matches what a test program prints if it ends itself outside of a
+// test: a panic, also that of the time limit, or an error of the Go runtime.
+var crashed = regexp.MustCompile(`(?m)^(panic: |fatal error: |SIG[A-Z]+: )`)
+
+// killed matches the message of the go command about a compiler or linker
+// that the system ended. The fault did not cause that.
+var killed = regexp.MustCompile(`signal: killed|resource temporarily unavailable|cannot allocate memory|no space left on device`)
 
 // test runs the tests of the packages and names the first one that failed.
 func (g *goCommand) test(packages []string) (outcome, string, error) {
@@ -80,6 +97,7 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 		return passed, "", fmt.Errorf("go test: %w: %s", err, tail(stderr))
 	}
 	first, broken, output := "", "", []byte(nil)
+	why := make(map[string]string) // the output of each package that belongs to no test
 	lines := bufio.NewScanner(bytes.NewReader(stdout))
 	lines.Buffer(nil, len(stdout)+1)
 	for lines.Scan() {
@@ -92,11 +110,20 @@ func (g *goCommand) test(packages []string) (outcome, string, error) {
 			broken = event.ImportPath
 		case event.Action == "output" || event.Action == "build-output":
 			output = append(output, event.Output...)
+			if event.Action == "output" {
+				why[event.Package] += event.Output
+			}
 		case event.Action == "fail" && event.FailedBuild == "" && first == "":
-			first = strings.TrimSpace(event.Package + " " + event.Test)
+			// A package can also fail because the system ended its program or
+			// could not start it. That says nothing about the fault.
+			if event.Test != "" || crashed.MatchString(why[event.Package]) {
+				first = strings.TrimSpace(event.Package + " " + event.Test)
+			}
 		}
 	}
 	switch {
+	case broken != "" && killed.Match(output):
+		return passed, "", fmt.Errorf("go test: %s", tail(output))
 	// A package can fail before another one turns out not to compile.
 	case broken != "":
 		return notBuilt, broken + "\n" + tail(output), nil
@@ -152,25 +179,34 @@ func (g *goCommand) run(args ...string) (stdout, stderr []byte, err error) {
 
 // killMarked ends what a failed or stopped command left running. The tests
 // start programs in process groups of their own, so the group of the go
-// command is not enough. It looks in /proc and does nothing without it.
+// command is not enough.
 func killMarked(mark string) {
 	for range 100 {
 		found := false
-		environments, _ := filepath.Glob("/proc/[0-9]*/environ")
-		for _, path := range environments {
-			environment, err := os.ReadFile(path)
-			if err != nil || !slices.Contains(strings.Split(string(environment), "\x00"), mark) {
-				continue
-			}
-			var pid int
-			if _, err := fmt.Sscanf(path, "/proc/%d/", &pid); err == nil && pid != os.Getpid() {
-				// Again and again, since it may start another one meanwhile.
-				found = syscall.Kill(pid, syscall.SIGKILL) == nil || found
-			}
+		for _, pid := range marked(mark) {
+			// Again and again, since it may start another one meanwhile.
+			found = syscall.Kill(pid, syscall.SIGKILL) == nil || found
 		}
 		if !found {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// marked lists the other processes with the mark in their environment. It
+// looks in /proc, so main refuses to run on other systems.
+func marked(mark string) []int {
+	var pids []int
+	environments, _ := filepath.Glob("/proc/[0-9]*/environ")
+	for _, path := range environments {
+		environment, err := os.ReadFile(path)
+		if err != nil || !slices.Contains(strings.Split(string(environment), "\x00"), mark) {
+			continue
+		}
+		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(path))); err == nil && pid != os.Getpid() {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
 }

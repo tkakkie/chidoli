@@ -22,7 +22,8 @@ or Copilot request with `start <token>`. 121 from any: the checkpoint;
 finish as "Checkpoints" in `docs/workflow.md` says. 123: start nothing
 new; update the digest, release, report. 122: try again,
 at most three times, then stop as for 125. 120 from `as-app.sh` (no App
-token): the same, then start nothing new, release, report. 2: stop and report.
+token): try again, at most three times, then start nothing new, release,
+report. 2: stop and report.
 `release <token>` when you finish.
 
 For every pass:
@@ -46,7 +47,7 @@ For every pass:
    or comment "One pass" asks for (`as-app.sh` without `--budget`);
    `gh pr list`, the CI and labels of each open pull request,
    the App's latest `Checkpoint:` comment on each open item (a hint: skip
-   steps whose result is on GitHub),
+   what is done there),
    the project board (`gh project item-list 1 --owner tkakkie`), new files in
    `inbox/`, open issues of the maintainer or agents, unread `trials`
    (`docs/fault-trials.md`), and the maintainer's new replies on the digest and covered

@@ -6,7 +6,7 @@
 //
 // The report, in Markdown, goes to standard output, also after an error. A
 // fault that no test notices is no error. The program fails if the tests fail
-// without a fault or if it cannot do its work.
+// without a fault or if it cannot do its work. It runs only on Linux.
 package main
 
 import (
@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -50,8 +51,8 @@ type report struct {
 type options struct {
 	seed  uint64
 	limit time.Duration
-	count int             // 0: only the time counts
-	save  func(r *report) // after each fault, so that a killed run leaves a report
+	count int                   // 0: only the time counts
+	save  func(r *report) error // after each fault, so that a killed run leaves a report
 	log   io.Writer
 }
 
@@ -61,16 +62,17 @@ func main() {
 	count := flag.Int("count", 0, "stop after this many faults (0: only the time counts)")
 	out := flag.String("json", "", "also write the report to this file")
 	flag.Parse()
-	save := func(r *report) {
-		if *out != "" {
-			if err := r.write(*out); err != nil {
-				fmt.Fprintln(os.Stderr, "trials:", err)
-				os.Exit(1)
-			}
+	if runtime.GOOS != "linux" {
+		fmt.Fprintln(os.Stderr, "trials: only on Linux: elsewhere it could not end what a stopped test leaves running")
+		os.Exit(1)
+	}
+	save := func(r *report) error {
+		if *out == "" {
+			return nil
 		}
+		return r.write(*out)
 	}
 	r := run(".", options{*seed, *limit, *count, save, os.Stderr})
-	save(r)
 	fmt.Print(r.markdown())
 	if r.Error != "" {
 		fmt.Fprintln(os.Stderr, "trials:", r.Error)
@@ -89,6 +91,9 @@ func run(root string, o options) *report {
 		r.Error = err.Error()
 	}
 	update()
+	if err := o.save(r); err != nil && r.Error == "" {
+		r.Error = err.Error()
+	}
 	return r
 }
 
@@ -157,13 +162,15 @@ func try(r *report, g *goCommand, o options, update func()) error {
 		}
 		if outcome == notBuilt {
 			r.NoProgram++
-			continue
+		} else {
+			res := result{Fault: f, Noticed: outcome == failed, By: by, Seconds: time.Since(start).Seconds()}
+			r.Results = append(r.Results, res)
+			fmt.Fprintf(o.log, "noticed %-5t %4.0f s  %s\n", res.Noticed, res.Seconds, f)
 		}
-		res := result{Fault: f, Noticed: outcome == failed, By: by, Seconds: time.Since(start).Seconds()}
-		r.Results = append(r.Results, res)
 		update()
-		o.save(r)
-		fmt.Fprintf(o.log, "noticed %-5t %4.0f s  %s\n", res.Noticed, res.Seconds, f)
+		if err := o.save(r); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -198,7 +205,12 @@ func (r *report) write(path string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(data, '\n'), 0o644)
+	// A failed or stopped write must not destroy the report before it.
+	next := path + ".new"
+	if err := os.WriteFile(next, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(next, path)
 }
 
 func (r *report) markdown() string {

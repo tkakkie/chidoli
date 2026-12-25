@@ -15,7 +15,7 @@ test, or says why none is possible.
 ## Trials of faults
 
 [`.github/workflows/trials.yml`](../.github/workflows/trials.yml) runs every
-night and on request. It is no required check, and no pull request waits for
+night and on request, only on Linux. It is no required check, and no pull request waits for
 it. [`scripts/trials`](../scripts/trials/main.go) puts one small fault at a
 time into the compiler or the interpreter, such as `<` for `<=`, a condition
 that never holds or a statement left out, and runs the tests until one fails.
@@ -34,7 +34,7 @@ that never holds or a statement left out, and runs the tests until one fails.
 
 **After a run.** At the start of a session the orchestrator looks for finished
 runs of `trials` on `main`, passed or failed, that no comment of the App on
-#905 names, open or closed. It checks each fault that was not noticed by hand:
+#905 names, open or closed. A failed one is handled as a failed run first. Then it checks each fault that was not noticed by hand:
 
 1. Does it change the meaning? If not, its line goes into
    `scripts/trials/equal.txt` with the reason, in a `human/` pull request that
@@ -42,7 +42,7 @@ runs of `trials` on `main`, passed or failed, that no comment of the App on
 2. Does a rule or a promise of the documents cover the difference? If not,
    nothing follows.
 3. Otherwise it becomes an issue labeled `found-in-review` for the missing
-   test, one for each kind, with the line `Source: trials, run <id>`.
+   test, one for each kind, with its [source](review-tiers.md#blocking-or-not).
 
 Then the comment on #905 names the run, its figures and what followed from
 each fault.
