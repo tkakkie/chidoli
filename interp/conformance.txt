@@ -1703,6 +1703,7 @@ v0.0.7/08/match_init_var_every_arm_valid.chi
 v0.0.7/08/match_let_assigned_once_per_arm_valid.chi
 v0.0.7/08/match_one_arm_falls_through_statement_after_valid.chi
 v0.0.7/08/pool_loop_example_valid.chi
+v0.0.7/08/pool_loop_len_read_body_run.chi
 v0.0.7/08/pool_loop_other_field_and_nested_valid.chi
 v0.0.7/08/pool_loop_uncovered_var_bound_r0201.chi
 v0.0.7/08/pool_rows_elem_disjoint_fields_valid.chi
@@ -2275,7 +2276,6 @@ v0.0.7/25/map_put_zero_cap_r0508.chi
 v0.0.7/25/map_struct_and_array_values_run.chi
 v0.0.7/25/map_table_align_u8_r0503.chi
 v0.0.7/25/map_values_oob_r0201.chi
-v0.0.7/25/pool_loop_len_read_body_run.chi
 v0.0.7/26/borrow_forward_ref_mut_run.chi
 v0.0.7/26/defer_inner_block_run.chi
 v0.0.7/26/defer_loop_exits_run.chi

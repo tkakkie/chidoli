@@ -425,8 +425,10 @@ func TestCompilerChecksList(t *testing.T) {
 				"    print(a[ok])\n" +
 				"    let bad = select(c, 0, 4)\n" +
 				"    print(a[bad])\n" +
+				"    let first = select(c, 4, 0)\n" +
+				"    print(a[first])\n" +
 				"}\n",
-			want: "a.chi:7:12: bounds check\n",
+			want: "a.chi:7:12: bounds check\na.chi:9:12: bounds check\n",
 		},
 		{
 			// Rule 30.2 item 6: R0201 proved through a chain of two let bindings.

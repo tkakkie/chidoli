@@ -793,8 +793,9 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 	return p
 }
 
-// probeDerived: a[i + 1] or a[i - 1] in `for i in 0..a.len`: the index is not
-// the loop variable, so 30.2 item 6/7 does not apply; it stops at one end.
+// probeDerived: a[i + 1] or a[i - 1] in `for i in 0..a.len`; it stops at one
+// end. For an array the range of the index goes one past that end (30.2 item
+// 6); for the others the index is not the loop variable (item 7).
 func (g *checksGen) probeDerived(kind string, n, off int) probeCode {
 	var p probeCode
 	a, i := g.seqOf(kind, n, &p), g.name("i")
@@ -873,7 +874,7 @@ func (g *checksGen) probeList(variant, n, at int) probeCode {
 	return p
 }
 
-// probeOtherLoop: 30.2 item 6 with the loop variable of an inner loop over another
+// probeOtherLoop: 30.2 items 6 and 7 with the loop variable of an inner loop over another
 // sequence of length m; for arrays, the check may be left out only if m <= n.
 func (g *checksGen) probeOtherLoop(kind string, n, m int) probeCode {
 	var p probeCode
@@ -944,8 +945,9 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 	return p
 }
 
-// probeShift: 30.2 item 4, x op av; R0103 may go if av is known and below the bit
-// width, R0101 of << stays in any case (6.6).
+// probeShift: x op av; R0103 may go if av is known and below the bit width
+// (30.2 item 4). R0101 of << goes by the ranges of both sides (item 1), which
+// the model does not work out: it counts the check as kept.
 func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeCode {
 	var p probeCode
 	amt := g.number(av, g.pick("u32", "u8"), "u32", f, &p.pre)
