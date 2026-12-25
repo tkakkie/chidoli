@@ -5479,6 +5479,7 @@ v0.0.7/21/column_arg_let_mut_e5003.chi
 v0.0.7/21/column_arg_missing_mut_e4021.chi
 v0.0.7/21/column_arg_mut_paren_e5008.chi
 v0.0.7/21/column_arg_nested_let_mut_e5003.chi
+v0.0.7/21/column_arg_module_valid/main.chi
 v0.0.7/21/column_arg_nested_places_valid.chi
 v0.0.7/21/column_arg_nested_ref_param_mut_e5003.chi
 v0.0.7/21/column_arg_non_place_e4005.chi
