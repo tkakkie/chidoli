@@ -2264,6 +2264,7 @@ v0.0.7/25/alloc_map_zero_cap_oom_r0503.chi
 v0.0.7/25/map_cached_len_remove_r0201.chi
 v0.0.7/25/map_full_and_empty_run.chi
 v0.0.7/25/map_generic_handle_key_run.chi
+v0.0.7/25/map_handle_clear_remove_run.chi
 v0.0.7/25/map_handle_keys_two_pools_run.chi
 v0.0.7/25/map_key_limits_run.chi
 v0.0.7/25/map_key_types_run.chi
