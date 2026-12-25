@@ -477,6 +477,90 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 			}
 		})
 	}
+
+	// 18.4, 27.4: an oversized mutable word (> recordBufSize, forcing the
+	// unbuffered two-pass path) followed by a malformed, missing or extra word
+	// or no LF, or malformed at its own end, must also write nothing. The first
+	// line is right, and shows that the others fail only for what they change.
+	// The check before the program starts (18.4) refuses a word with "zz"
+	// earlier; here it tests the reader alone.
+	const bigLen = recordBufSize // 16 KiB bytes -> 32 KiB hex > recordBufSize
+	sSeed := make([]byte, bigLen)
+	for i := range sSeed {
+		sSeed[i] = byte(0x20 + (i % 200))
+	}
+	inHex := hex.EncodeToString(sSeed)
+	outHex := strings.Repeat("cc", bigLen)
+	extBig := &ExternDecl{
+		CName: "f",
+		Name:  "f",
+		Params: []Param{
+			{Name: "a", Mode: ModeMut},
+			{Name: "b", Mode: ModeMut},
+			{Name: "s", Mode: ModeMut},
+			{Name: "tail", Mode: ModeMut},
+		},
+		ParamTypes: []*Type{TypeU8, TypeF32, NewSliceType(TypeU8), TypeU8},
+		ReturnType: TypeU8,
+	}
+	bigPfx := "call f x11 x0000803f x" + inHex + " x44 = 1 xaa x00000000 "
+	bigCases := []struct {
+		name string
+		line string
+	}{
+		{"oversized mut well formed", bigPfx + "x" + outHex + " xee\n"},
+		{"oversized mut then final mut too short", bigPfx + "x" + outHex + " x\n"},
+		{"oversized mut then final mut too long", bigPfx + "x" + outHex + " xeeff\n"},
+		{"oversized mut then final mut wrong form", bigPfx + "x" + outHex + " 238\n"},
+		{"oversized mut then missing final mut", bigPfx + "x" + outHex + "\n"},
+		{"oversized mut then extra mut word", bigPfx + "x" + outHex + " xee xff\n"},
+		{"oversized mut then missing LF", bigPfx + "x" + outHex + " xee"},
+		{"oversized mut truncated at last byte", bigPfx + "x" + outHex[:len(outHex)-2] + " xee\n"},
+		{"oversized mut invalid hex at last byte", bigPfx + "x" + outHex[:len(outHex)-2] + "zz xee\n"},
+	}
+	for _, tc := range bigCases {
+		t.Run(tc.name, func(t *testing.T) {
+			aBuf := []byte{0x11}
+			bBuf := make([]byte, 4)
+			binary.LittleEndian.PutUint32(bBuf, math.Float32bits(1.0))
+			sBuf := append([]byte(nil), sSeed...)
+			tailBuf := []byte{0x44}
+			aOrig := append([]byte(nil), aBuf...)
+			bOrig := append([]byte(nil), bBuf...)
+			sOrig := append([]byte(nil), sBuf...)
+			tailOrig := append([]byte(nil), tailBuf...)
+
+			slots := []localSlot{
+				{mem: &memObj{buf: aBuf}, off: 0},
+				{mem: &memObj{buf: bBuf}, off: 0},
+				{ref: &sliceView{mem: &memObj{buf: sBuf}, off: 0, elemType: TypeU8, length: bigLen}},
+				{mem: &memObj{buf: tailBuf}, off: 0},
+			}
+			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gotStop := catchStop(func() {
+				rec.call(Pos{Line: 1, Col: 1}, extBig, nil, slots)
+			})
+			if tc.name == "oversized mut well formed" {
+				if gotStop != nil {
+					t.Fatalf("got stop %+v, want none", gotStop)
+				}
+				if aBuf[0] != 0xaa || !bytes.Equal(bBuf, make([]byte, 4)) || !bytes.Equal(sBuf, bytes.Repeat([]byte{0xcc}, bigLen)) || tailBuf[0] != 0xee {
+					t.Fatalf("mut arguments were not all written: a=%x b=%x tail=%x", aBuf, bBuf, tailBuf)
+				}
+				return
+			}
+			if gotStop == nil || gotStop.Code != "R0601" {
+				t.Fatalf("got stop %+v, want R0601", gotStop)
+			}
+			if !bytes.Equal(aBuf, aOrig) || !bytes.Equal(bBuf, bOrig) || !bytes.Equal(sBuf, sOrig) || !bytes.Equal(tailBuf, tailOrig) {
+				t.Fatalf("mut argument was modified on R0601: a=%x b=%x sSame=%v tail=%x",
+					aBuf, bBuf, bytes.Equal(sBuf, sOrig), tailBuf)
+			}
+		})
+	}
 }
 
 // TestReplayExternRefBoolInvalidByte checks 27.4: a ref bool argument only
