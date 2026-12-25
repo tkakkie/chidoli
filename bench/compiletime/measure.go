@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/tkakkie/chidoli/bench/gen"
@@ -156,8 +157,11 @@ func checkOutputFile(path string, needExec bool) (int64, error) {
 	if info.Size() <= 0 {
 		return 0, fmt.Errorf("output %s is empty", filepath.Base(path))
 	}
-	if needExec && info.Mode()&0o111 == 0 {
-		return 0, fmt.Errorf("output %s is not executable", filepath.Base(path))
+	if needExec {
+		const accessXOK = 1
+		if info.Mode()&0o111 == 0 || syscall.Access(path, accessXOK) != nil {
+			return 0, fmt.Errorf("output %s is not executable", filepath.Base(path))
+		}
 	}
 	return info.Size(), nil
 }
@@ -226,6 +230,10 @@ func makeBuildRunner(bin, workDir string, files []gen.File, link []byte, linkFil
 			if _, err := checkOutputFile(exePath, true); err != nil {
 				return 0, err
 			}
+		} else if _, statErr := os.Lstat(exePath); statErr == nil {
+			return 0, fmt.Errorf("unexpected output %s on compile-error path", exe)
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return 0, statErr
 		}
 		return d, nil
 	}, nil

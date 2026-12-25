@@ -285,7 +285,7 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 		case c.bytes:
 			row.result = "recorded"
 		case counts(i, b1, c1):
-			if remeasureFailed || !b2[i].present {
+			if b2 == nil || !b2[i].present {
 				remeasureFailed = true
 				row.result = "slowdown (re-measurement failed)"
 			} else {
