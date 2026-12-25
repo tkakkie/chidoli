@@ -1,0 +1,4 @@
+pub union Shape {
+    Dot
+    Ring(i64)
+}
