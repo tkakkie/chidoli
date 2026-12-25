@@ -550,58 +550,99 @@ wait
 	waitFIFONoReaders(t, blockFIFO, 5*time.Second)
 }
 
-// TestRunnerChildHoldsOutput checks that when the first process exits with
-// status 0 and leaves a child holding stdout/stderr open, execCmdEnv kills the
-// remaining process group after WaitDelay and checkExecOK reports that a child
-// held the output open rather than "failed to start".
+// TestRunnerChildHoldsOutput checks that when the first process exits (with
+// status 0, 1, or 101) and leaves a child holding stdout/stderr open,
+// execCmdEnv kills the remaining process group after WaitDelay and checkExecOK
+// (and checkRuntime for a stop) reports that a child held the output open
+// rather than accepting the exit status or saying "failed to start".
 func TestRunnerChildHoldsOutput(t *testing.T) {
 	t.Parallel()
 	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
 		t.Skip("process-group test runs on macOS and Linux only")
 	}
 
-	dir := t.TempDir()
-	pidFile := filepath.Join(dir, "child.pid")
-	blockFIFO := filepath.Join(dir, "block.fifo")
-	if err := syscall.Mkfifo(blockFIFO, 0o600); err != nil {
-		t.Fatalf("mkfifo: %v", err)
+	cases := []struct {
+		name     string
+		exitCode int
+		phase    string
+		stderr   string
+		stopHdr  *testHeader
+	}{
+		{
+			name:     "exit_0",
+			exitCode: 0,
+			phase:    "run",
+		},
+		{
+			name:     "exit_1",
+			exitCode: 1,
+			phase:    "compile",
+			stderr:   "error[E3001] sample.chi:4:15: undefined name\n",
+		},
+		{
+			name:     "exit_101",
+			exitCode: 101,
+			phase:    "run",
+			stderr:   "stop[R0201] sample.chi:9:12: bounds\n",
+			stopHdr:  &testHeader{kind: expectStop, code: "R0201", line: 9, column: 12},
+		},
 	}
 
-	defer func() {
-		if f, err := os.OpenFile(blockFIFO, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
-			_, _ = f.Write([]byte("\n"))
-			_ = f.Close()
-		}
-	}()
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			pidFile := filepath.Join(dir, "child.pid")
+			blockFIFO := filepath.Join(dir, "block.fifo")
+			if err := syscall.Mkfifo(blockFIFO, 0o600); err != nil {
+				t.Fatalf("mkfifo: %v", err)
+			}
 
-	const script = `
+			defer func() {
+				if f, err := os.OpenFile(blockFIFO, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+					_, _ = f.Write([]byte("\n"))
+					_ = f.Close()
+				}
+			}()
+
+			script := fmt.Sprintf(`
 sh -c 'trap "" HUP TERM INT; exec 3<>"$2"; echo $$ > "$1.tmp" && mv "$1.tmp" "$1"; read line <&3' _ "$1" "$2" &
 while [ ! -f "$1" ]; do :; done
-exit 0
-`
-	r := testRunner{timeout: 10 * time.Second, waitDelay: 300 * time.Millisecond}
-	res := r.execCmd(dir, "sh", "-c", script, "_", pidFile, blockFIFO)
+printf '%%s' "$3" >&2
+exit %d
+`, tc.exitCode)
+			r := testRunner{timeout: 10 * time.Second, waitDelay: 300 * time.Millisecond}
+			res := r.execCmd(dir, "sh", "-c", script, "_", pidFile, blockFIFO, tc.stderr)
 
-	if res.timedOut {
-		t.Fatalf("expected WaitDelay failure, not timeout")
-	}
-	err := r.checkExecOK(res, 0, "run", nil)
-	if err == nil {
-		t.Fatal("expected error when child holds output open after command exits")
-	}
-	if !strings.Contains(err.Error(), "child held the output open after the command ended") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if strings.Contains(err.Error(), "failed to start") {
-		t.Fatalf("error must not say failed to start: %v", err)
-	}
+			if res.timedOut {
+				t.Fatalf("expected WaitDelay failure, not timeout")
+			}
+			err := r.checkExecOK(res, tc.exitCode, tc.phase, nil)
+			if err == nil {
+				t.Fatalf("expected error when child holds output open after command exits with %d", tc.exitCode)
+			}
+			if !strings.Contains(err.Error(), "child held the output open after the command ended") {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if strings.Contains(err.Error(), "failed to start") {
+				t.Fatalf("error must not say failed to start: %v", err)
+			}
+			if tc.stopHdr != nil {
+				rtErr := r.checkRuntime(res, "sample.chi", *tc.stopHdr)
+				if rtErr == nil || !strings.Contains(rtErr.Error(), "child held the output open after the command ended") {
+					t.Fatalf("checkRuntime on stop with open pipe: got %v, want child held the output open error", rtErr)
+				}
+			}
 
-	rawPID, readErr := os.ReadFile(pidFile)
-	if readErr != nil || strings.TrimSpace(string(rawPID)) == "" {
-		t.Fatalf("child pid file missing or empty: err=%v content=%q", readErr, string(rawPID))
-	}
+			rawPID, readErr := os.ReadFile(pidFile)
+			if readErr != nil || strings.TrimSpace(string(rawPID)) == "" {
+				t.Fatalf("child pid file missing or empty: err=%v content=%q", readErr, string(rawPID))
+			}
 
-	waitFIFONoReaders(t, blockFIFO, 5*time.Second)
+			waitFIFONoReaders(t, blockFIFO, 5*time.Second)
+		})
+	}
 }
 
 func makeFakeCC(t *testing.T) string {
