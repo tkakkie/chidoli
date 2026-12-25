@@ -22,7 +22,7 @@ func sourceToC(opts options, source []byte, openC func() (io.Writer, error)) (ma
 	if diagnostic != nil || err != nil {
 		return nil, diagnostic, err
 	}
-	frames, diagnostic, err := translateSource(opts, program, openC)
+	frames, diagnostic, err := translateSource(opts, program, nil, openC)
 	return frames.Costs, diagnostic, err
 }
 

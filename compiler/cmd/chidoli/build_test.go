@@ -465,7 +465,7 @@ func rebuildEmittedC(t *testing.T, opts options, source, exe string) {
 		t.Fatalf("load %s for frame metadata: %v, %v", opts.source, diagnostic, err)
 	}
 	var translated bytes.Buffer
-	frames, diagnostic, err := translateSource(opts, program, func() (io.Writer, error) {
+	frames, diagnostic, err := translateSource(opts, program, nil, func() (io.Writer, error) {
 		return &translated, nil
 	})
 	if diagnostic != nil || err != nil {
@@ -485,7 +485,7 @@ func rebuildEmittedC(t *testing.T, opts options, source, exe string) {
 		t.Fatalf("identify C compiler: exit %d, %v\n%s", code, err, &stderr)
 	}
 	flags := cCompilerFlags(false, family, runtime.GOARCH)
-	code, err, stackErr := signals.compileCheckedC(cc, opts.emitC, exe, generatedCFlags(flags, family), flags, &stderr, frames, opts.links...)
+	code, err, stackErr := signals.compileCheckedC(cc, opts.emitC, exe, generatedCFlags(flags, family), flags, &stderr, frames, singleLoopsC(opts, program), opts.links...)
 	if stackErr != nil {
 		t.Fatalf("rebuild stack check: %v", stackErr)
 	}

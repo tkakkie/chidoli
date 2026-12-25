@@ -25,16 +25,19 @@ type StackFrames struct {
 }
 
 // Translate checks program and, on success, writes its standalone C translation.
-func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, out io.Writer) (StackFrames, *check.Diagnostics, error) {
+// The functions in singleLoops, by their C names, have each loop over column
+// slices once: the last build of rule 11.8 does not optimize them, and there
+// each copy would have its own storage for temporary values.
+func (trace Recording) Translate(program *ast.Program, path string, virtualClock bool, singleLoops map[string]bool, out io.Writer) (StackFrames, *check.Diagnostics, error) {
 	checked, diagnostic := check.AnalyzeForTranslation(program)
 	if diagnostic != nil {
 		return StackFrames{}, diagnostic, nil
 	}
-	frames, err := trace.generateC(program, checked, path, virtualClock, out)
+	frames, err := trace.generateC(program, checked, path, virtualClock, singleLoops, out)
 	return frames, nil, err
 }
 
-func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, out io.Writer) (StackFrames, error) {
+func (trace Recording) generateC(tree *ast.Program, checked check.Program, path string, virtualClock bool, singleLoops map[string]bool, out io.Writer) (StackFrames, error) {
 	frames := StackFrames{
 		Costs:   make(map[string]int64),
 		Columns: make(map[string]bool),
@@ -151,6 +154,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		fn := function.fn
 		g.body = function.body
 		names := g.functionNames(fn.Name, g.body.UseNumber())
+		g.singleLoops = singleLoops[names.symbol]
 		// Buffer one body to learn which shared storage it needs.
 		// The storage declarations use the signature's source line,
 		// leaving the same starting position for either body pass.
@@ -211,6 +215,7 @@ type generator struct {
 	body    *check.Body
 	Recording
 	bodyState
+	singleLoops    bool // The loops of the current function over column slices are not doubled.
 	abi            cABI
 	fragment       [cLineLimit]byte
 	directive      [32]byte
@@ -1271,7 +1276,7 @@ func (g *generator) loopCode(n *ast.For) {
 		t := g.body.Counter(n)
 		header := fmt.Sprintf("for (%s %s = %s; %s < %s; ++%s) {", g.cType(t), counter, start, counter, end, counter)
 		plan := g.body.ColumnLoop(n)
-		if len(plan.Slices) != 0 {
+		if len(plan.Slices) != 0 && !g.singleLoops {
 			g.columnRangeCode(n, t, plan, start, end, header)
 			return
 		}

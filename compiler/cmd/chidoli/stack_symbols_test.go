@@ -60,7 +60,7 @@ fn main() {
 				t.Fatalf("load: %v, %v", diagnostic, err)
 			}
 			var c bytes.Buffer
-			frames, diagnostic, err := translateSource(opts, tree, func() (io.Writer, error) { return &c, nil })
+			frames, diagnostic, err := translateSource(opts, tree, nil, func() (io.Writer, error) { return &c, nil })
 			if diagnostic != nil || err != nil {
 				t.Fatalf("translate: %v, %v", diagnostic, err)
 			}
