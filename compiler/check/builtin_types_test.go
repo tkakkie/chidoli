@@ -7,6 +7,7 @@ import (
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 func TestBuiltinTypes(t *testing.T) {
@@ -47,6 +48,32 @@ func TestBuiltinTypes(t *testing.T) {
 			typ := program.Body(fn).types[fn.Params[0].Type]
 			if got := typ.spellingPrefix(); got != name {
 				t.Errorf("resolved as %q, want %q", got, name)
+			}
+		})
+	}
+}
+
+func TestBuiltinTypeContainment(t *testing.T) {
+	// Rule 5.4 rejects containment cycles. Some field types have other errors.
+	for _, tt := range []struct {
+		field     string
+		recursive bool
+	}{
+		{"Pool[Node]", false},
+		{"List[Node]", false},
+		{"Map[i32, Node]", false},
+		{"Handle[Node]", false},
+		{"Option[Node]", true},
+		{"Result[Node, i32]", true},
+		{"Result[i32, Node]", true},
+	} {
+		t.Run(tt.field, func(t *testing.T) {
+			source := "struct Node {\n    next: " + tt.field + "\n}\n\nfn main() {}\n"
+			_, ds := analyzeAll(parse(t, source))
+			recursive := ds != nil && (ds.Code == "E4011" ||
+				slices.ContainsFunc(ds.Rest, func(d lexer.Diagnostic) bool { return d.Code == "E4011" }))
+			if recursive != tt.recursive {
+				t.Errorf("E4011 present = %t, want %t (diagnostics: %v)", recursive, tt.recursive, ds)
 			}
 		})
 	}

@@ -38,7 +38,10 @@ var primitives = func() map[string]*checkedType {
 			types[name] = &checkedType{kind: boolKind, declaredName: name, size: 1, align: 1}
 			continue
 		}
-		bits, _ := strconv.Atoi(name[1:])
+		bits, err := strconv.Atoi(name[1:])
+		if err != nil {
+			panic(fmt.Sprintf("invalid primitive type name %q: %v", name, err))
+		}
 		size := int64(bits / 8)
 		kind := integerKind
 		if name[0] == 'f' {

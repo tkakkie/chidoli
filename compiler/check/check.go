@@ -111,7 +111,18 @@ func (t *checkedType) managed() bool { return t.kind == poolKind || t.poolStruct
 
 // Value types include those requiring explicit copy. Unknown suppresses follow-on errors.
 func (t *checkedType) valueOrUnknown() bool {
-	return !t.view() && !t.managed() && !t.owns() && t.kind != arenaKind
+	switch t.kind {
+	case stringKind, sliceKind, listKind, mapKind, poolKind, arenaKind, resourceKind:
+		return false
+	case structKind:
+		return !t.poolStruct
+	case optionKind, resultKind:
+		return !t.owns()
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, handleKind, unionKind, distinctKind, parameterKind:
+		return true
+	default:
+		panic("unexpected type kind")
+	}
 }
 
 func (t *checkedType) indexable() bool {
