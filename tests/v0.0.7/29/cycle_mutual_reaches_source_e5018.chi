@@ -1,0 +1,23 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 5 column 5
+@noalloc
+fn f() {
+    first(2)
+}
+
+fn first(n: i64) {
+    if n > 0 {
+        second(n - 1)
+    }
+}
+
+fn second(n: i64) {
+    if n > 0 {
+        first(n - 1)
+    }
+    arena a(64) {}
+}
+
+fn main() {
+    f()
+}

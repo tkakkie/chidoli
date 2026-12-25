@@ -1,0 +1,22 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 14 column 25
+@noalloc
+fn update(a: mut Arena) {
+    spawn(mut a)
+}
+
+fn spawn(a: mut Arena) {
+    grow(mut a)
+}
+
+@noalloc
+fn grow(a: mut Arena) {
+    let xs: List[i64] = alloc_list(mut a, 4)
+    print(xs.len)
+}
+
+fn main() {
+    arena storage(256) {
+        update(mut storage)
+    }
+}

@@ -1,0 +1,17 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 5 column 5
+@noalloc
+fn f(a: mut Arena) {
+    take(mut a)
+}
+
+fn take(a: mut Arena) {
+    let ps: Pool[i64] = alloc_pool(mut a, 4)
+    print(ps.rows.len)
+}
+
+fn main() {
+    arena storage(256) {
+        f(mut storage)
+    }
+}
