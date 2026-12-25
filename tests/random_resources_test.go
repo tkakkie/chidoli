@@ -647,6 +647,9 @@ func TestRandomResources(t *testing.T) {
 	if cfg.sanitize == sanitizeAddress {
 		t.Skip("CHIDOLI_SANITIZE=address compiles build C without --record/--replay")
 	}
+	// Each program takes seven or more processes, and the nightly suite has
+	// nine minutes, so a long run makes one of twenty programs here.
+	cfg.count = max(min(cfg.count, defaultRandomCount), cfg.count/20)
 	const compilerDir, interpDir = "../compiler/cmd/chidoli", "../interp/cmd/interp"
 	requireImplDir(t, "compiler", compilerDir)
 	requireImplDir(t, "interpreter", interpDir)
