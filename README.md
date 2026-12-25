@@ -5,21 +5,24 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.0.5 is complete: single-file
-> programs of numbers, booleans, vectors, structs, fixed-size arrays, slices,
-> structures of arrays, lists, strings, tagged unions, `Option`, `Result`, and
-> pools whose elements are reached through handles compile and run, and they
-> can call C functions that take and return only numbers and `bool`. Slices
-> (column slices included), lists and strings cannot be stored in a struct;
-> neither they nor pools, nor structs that hold pools, can be returned from a
-> function. A whole element that lies in a structure of arrays cannot be
-> passed by reference. The
+> **Status:** early and experimental. v0.0.6 is accepted: programs of several
+> files, with numbers, booleans, vectors, structs, fixed-size arrays, slices,
+> structures of arrays, lists, maps, strings, tagged unions, `Option`,
+> `Result`, generic functions and types, and pools whose elements are reached
+> through handles compile and run. They can call C functions with numbers,
+> `bool` and pointers. A resource that C opens, such as a file, has one owner,
+> and the compiler checks that it is closed exactly once, unless the program
+> stops with an error first. Slices (column slices included), lists, maps and
+> strings cannot be stored in a struct; neither they nor pools, nor structs
+> that hold pools, can be returned from a function. Resources cannot be stored
+> in other types than `Option` and `Result`, and a whole element that lies in
+> a structure of arrays cannot be passed by reference. The
 > [roadmap](docs/design/roadmap.md) says what each later version adds, and
 > everything may still change.
 
 ## What it aims for
 
-These are the goals; v0.0.5 has only some of them.
+These are the goals; v0.0.6 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
@@ -70,7 +73,8 @@ It prints `0`, because every position and velocity starts at zero.
 The other commands are `build`, which writes an executable, `check`, which
 reports errors without building (with `--checks` it also lists the checks left
 in the program, and with `--layout` how its structs, unions and column arrays
-lie in memory), and `fmt`, which writes the one canonical layout (`fmt
+lie in memory, or with `--c-header` the C declarations of its external
+functions), and `fmt`, which writes the one canonical layout (`fmt
 --check` only says whether a file has it). `run` and `build` take C files of
 external functions with `--link`; `run --record` saves what came from outside,
 and `run --replay` runs the program again with it. Builds without `--link` may
@@ -80,9 +84,12 @@ Longer programs are the
 [room sample](spec/v0.0.3/appendix-c-room-sample.md), which needs a C file
 that defines `draw_tile`, the
 [bodies sample](spec/v0.0.4/appendix-d-bodies-sample.md), which spawns and
-removes the elements of a pool, and the
+removes the elements of a pool, the
 [columns sample](spec/v0.0.5/appendix-e-columns-sample.md), which runs one
-computation over an array of structs and over a structure of arrays.
+computation over an array of structs and over a structure of arrays, and the
+[level sample](spec/v0.0.6/appendix-f-level-sample.md), three modules that read
+a level through a C file and remove rows from two pools with one generic
+function.
 
 ## An AI-built language
 
