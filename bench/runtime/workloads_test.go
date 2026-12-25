@@ -151,12 +151,12 @@ int main(void) {
 	})
 
 	t.Run("handles/lookup_pass", func(t *testing.T) {
-		// Rule 11.3: lookup_pass = 548 bytes.
-		const wantCost = 548
+		// Rule 11.3: lookup_pass = 668 bytes.
+		const wantCost = 668
 		base := readPatchedWorkloadC(t, "handles_checked.c", 16, 0, 1)
 		base = append(base, []byte(`
 _Static_assert(COST_MAIN == 2269 + 16 * MEASURED_FRAMES, "COST_MAIN");
-_Static_assert(COST_LOOKUP_PASS == 548, "COST_LOOKUP_PASS");
+_Static_assert(COST_LOOKUP_PASS == 668, "COST_LOOKUP_PASS");
 `)...)
 		const target = "    chd_used = COST_MAIN;\n"
 		if !bytes.Contains(base, []byte(target)) {
@@ -321,6 +321,61 @@ func TestHandlesDependsOnShuffle(t *testing.T) {
 	if origSum == mutSum {
 		t.Fatalf("handles checksum %s unchanged when shuffle is skipped", origSum)
 	}
+}
+
+// TestHandlesTimedPassDependsOnOrder checks R-E3: reading handles in another
+// order during the timed pass must change the checksum even though
+// order_digest still sees the original shuffled order.
+func TestHandlesTimedPassDependsOnOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "handles_checked.c", 64, 2, 5)
+	origSum := runCChecksum(t, dir, "handles_order_orig", base, 5)
+
+	t.Run("reversed", func(t *testing.T) {
+		const oldGet = "        OptItem res = pool_get(pool, order.p[chk_idx(i, order.len)]);\n"
+		const revGet = "        OptItem res = pool_get(pool, order.p[chk_idx(order.len - 1 - i, order.len)]);\n"
+		if !bytes.Contains(base, []byte(oldGet)) {
+			t.Fatalf("handles_checked.c: %q not found", oldGet)
+		}
+		mut := bytes.Replace(base, []byte(oldGet), []byte(revGet), 1)
+		mutSum := runCChecksum(t, dir, "handles_order_rev", mut, 5)
+		if origSum == mutSum {
+			t.Fatalf("handles checksum %s unchanged when lookup_pass reads handles in reverse order", origSum)
+		}
+	})
+
+	t.Run("memory_order", func(t *testing.T) {
+		const frameLoop = "    for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {\n"
+		const callLine = "        total += lookup_pass(&pool, order, scale);\n"
+		const rowsLoop = "    for (int64_t r = 0; r < (int64_t)pool.len; r++) {\n"
+		if !bytes.Contains(base, []byte(frameLoop)) || !bytes.Contains(base, []byte(callLine)) || !bytes.Contains(base, []byte(rowsLoop)) {
+			t.Fatal("handles_checked.c: expected markers not found")
+		}
+		prep := `    chd_handle *sorted_p = (chd_handle *)malloc((size_t)order.len * sizeof(chd_handle));
+    if (sorted_p == NULL) _Exit(104);
+    memcpy(sorted_p, order.p, (size_t)order.len * sizeof(chd_handle));
+    for (int64_t a = 1; a < order.len; a++) {
+        chd_handle key = sorted_p[a];
+        int64_t b = a - 1;
+        while (b >= 0 && sorted_p[b].slot > key.slot) {
+            sorted_p[b + 1] = sorted_p[b];
+            b--;
+        }
+        sorted_p[b + 1] = key;
+    }
+    HandleSlice timed_order = {sorted_p, order.len};
+` + frameLoop
+		mut := bytes.Replace(base, []byte(frameLoop), []byte(prep), 1)
+		mut = bytes.Replace(mut, []byte(callLine), []byte("        total += lookup_pass(&pool, timed_order, scale);\n"), 1)
+		mut = bytes.Replace(mut, []byte(rowsLoop), []byte("    free(sorted_p);\n"+rowsLoop), 1)
+		mutSum := runCChecksum(t, dir, "handles_order_mem", mut, 5)
+		if origSum == mutSum {
+			t.Fatalf("handles checksum %s unchanged when lookup_pass reads handles in slot order", origSum)
+		}
+	})
 }
 
 // TestParticlesSoADetectsTruncatedTail checks E3-8 (rule 7.6): at sizes that

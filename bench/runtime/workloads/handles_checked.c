@@ -7,8 +7,8 @@
 #define CHD_BUDGET ((int64_t)67108864)
 /* Rule 11.3: main = 256 base + (316 + 8*MEASURED_FRAMES) locals/arena/payloads + (1697 + 8*MEASURED_FRAMES) exprs/mode-args = 2269 + 16*MEASURED_FRAMES */
 #define COST_MAIN ((int64_t)(2269 + 16 * MEASURED_FRAMES))
-/* Rule 11.3: lookup_pass = 256 base + 36 params + 8 result + 40 locals/payload + 208 exprs/mode-args = 548 */
-#define COST_LOOKUP_PASS ((int64_t)548)
+/* Rule 11.3: lookup_pass = 256 base + 36 params + 8 result + 48 locals/payload + 320 exprs/mode-args = 668 */
+#define COST_LOOKUP_PASS ((int64_t)668)
 
 #define CHD_ARENA_BUDGET ((int64_t)1073741824)
 #define SLOT_FREE_BIT ((uint32_t)0x80000000u)
@@ -172,17 +172,20 @@ static HandleSlice alloc_zeroed_handles(Arena *a, int64_t n) {
 static double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) {
     double acc = 0.0;
     int64_t stale = 0;
+    uint64_t mix = 0;
     for (int64_t i = 0; i < order.len; i++) {
         OptItem res = pool_get(pool, order.p[chk_idx(i, order.len)]);
         if (res.tag == 1) {
             Item item = res.val;
             acc += (double)(item.val * scale + item.weight) + (double)item.tag;
+            mix = mix * 31u + (uint64_t)item.tag;
         } else {
             stale = chk_add_i64(stale, 1);
             acc -= 0.5;
+            mix = mix * 31u;
         }
     }
-    return acc + (double)stale * 0.25;
+    return acc + (double)stale * 0.25 + (double)((int64_t)mix % 1000003);
 }
 
 static void *bench_main(void *arg) {
