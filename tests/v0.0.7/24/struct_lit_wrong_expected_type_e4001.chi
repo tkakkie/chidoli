@@ -1,0 +1,10 @@
+// rule: 24.5
+// expect: compile-error E4001 line 9 column 18
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn main() {
+    let a: i64 = Pair{first: 1, second: 2}
+}

@@ -1,0 +1,17 @@
+// rule: 7.12, 7.4
+// expect: run
+// stdout:
+// 2
+// 0
+// end
+fn main() {
+    arena frame(64) {
+        var xs: List[i64] = alloc_list(mut frame, 4)
+        defer print(xs.len)
+        defer clear(mut xs)
+        defer assert(xs.len == 2)
+        append(mut xs, 1)
+        append(mut xs, 2)
+        print(xs.len)
+    }
+}

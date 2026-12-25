@@ -1,0 +1,13 @@
+// rule: 27.1
+// expect: compile-error E4020 line 11 column 24
+struct Body {
+    x: i64
+}
+
+struct Wrap {
+    items: soa [4]Body
+}
+
+extern "f" fn f(w: ref Wrap)
+
+fn main() {}

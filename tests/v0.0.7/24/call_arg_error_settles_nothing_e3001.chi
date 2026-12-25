@@ -1,0 +1,8 @@
+// rule: 24.4, 13.3
+// expect: compile-error E3001 line 7 column 10
+// missing settles nothing and leaves T unknown, so None gets an unknown expected type (no E4009).
+fn same[T](a: T, b: T) {}
+
+fn main() {
+    same(missing, None)
+}

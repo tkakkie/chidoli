@@ -1,0 +1,8 @@
+pub union Shape {
+    Empty
+    Full(i64)
+}
+
+pub struct Box {
+    v: i64
+}

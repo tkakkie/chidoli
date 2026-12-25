@@ -1,0 +1,22 @@
+// rule: 7.6, 11.1, 11.2
+// expect: stop R0301 line 14 column 5
+// stdout:
+// 1
+// 2
+// end
+fn lo() -> i32 {
+    print(1)
+    return 0
+}
+
+fn hi() -> i32 {
+    print(2)
+    assert(false)
+    return 3
+}
+
+fn main() {
+    for i in lo()..hi() {
+        print(i)
+    }
+}

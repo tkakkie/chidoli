@@ -1,0 +1,10 @@
+// rule: 27.1
+// expect: compile-error E4020 line 8 column 24
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+extern "f" fn f(p: ref Pair[i64, i64])
+
+fn main() {}

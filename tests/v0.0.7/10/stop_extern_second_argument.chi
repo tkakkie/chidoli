@@ -1,0 +1,14 @@
+// rule: 10.9, 11.2
+// expect: stop R0102 line 13 column 30
+// stdout:
+// 1
+// end
+extern "ldexp" fn scale(x: f64, power: i32) -> f64
+
+extern "sqrt" fn root(x: f64) -> f64
+
+fn main() {
+    let zero: i32 = 0
+    print(1)
+    print(scale(root(4.0), 7 / zero))
+}

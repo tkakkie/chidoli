@@ -1,0 +1,7 @@
+// rule: 25.3, 10.2
+// expect: compile-error E4001 line 5 column 27
+fn main() {
+    arena a(128) {
+        let m: List[u8] = alloc_map(mut a, 3)
+    }
+}

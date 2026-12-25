@@ -1,0 +1,31 @@
+// rule: 26.6
+// expect: run
+// stdout:
+// 1
+// end
+resource Block
+
+fn drop_block(b: move Block) {
+    for {}
+}
+
+fn show(b: ref Block) {}
+
+fn f(b: move Block) {
+    for i in 0..2 {
+        defer show(b)
+    }
+    drop_block(move b)
+}
+
+fn main() {
+    let o: Option[Block] = None
+    match move o {
+        Some(b) {
+            f(move b)
+        }
+        None {
+            print(1)
+        }
+    }
+}

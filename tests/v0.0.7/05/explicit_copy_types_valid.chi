@@ -1,0 +1,29 @@
+// rule: 5.7, 9.4, 15.5
+// expect: run
+// stdout:
+// 8
+// 1
+// end
+union Holder {
+    Items([2]i32)
+    Nothing
+}
+
+fn main() {
+    let a = Holder.Items([7, 8])
+    let b = copy(a)
+    match copy(b) {
+        Holder.Items(items) {
+            print(items[1])
+        }
+        Holder.Nothing {}
+    }
+    let c: Option[[2]i32] = Some([1, 2])
+    let d = copy(c)
+    match copy(d) {
+        Some(arr) {
+            print(arr[0])
+        }
+        None {}
+    }
+}

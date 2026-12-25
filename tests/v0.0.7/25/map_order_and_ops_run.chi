@@ -1,0 +1,71 @@
+// rule: 25.1, 25.2, 25.3
+// expect: run
+// stdout:
+// 200
+// 3
+// 10
+// 100
+// 20
+// 250
+// 30
+// 300
+// 100
+// 2
+// 30
+// 300
+// 20
+// 250
+// -1
+// 250
+// 1
+// 30
+// 300
+// 300
+// -1
+// 0
+// -1
+// 1
+// 40
+// 400
+// end
+fn show_opt(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn dump(m: ref Map[u8, i64]) {
+    print(m.keys.len)
+    for i in 0..m.keys.len {
+        print(m.keys[i])
+        print(m.values[i])
+    }
+}
+
+fn main() {
+    arena a(256) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let r1 = put(mut m, 10, 100)
+        let r2 = put(mut m, 20, 200)
+        let r3 = put(mut m, 30, 300)
+        show_opt(put(mut m, 20, 250))
+        dump(m)
+        show_opt(remove(mut m, 10))
+        dump(m)
+        show_opt(remove(mut m, 99))
+        show_opt(remove(mut m, 20))
+        dump(m)
+        show_opt(get(m, 30))
+        show_opt(get(m, 10))
+        clear(mut m)
+        print(m.keys.len)
+        show_opt(get(m, 30))
+        let r4 = put(mut m, 40, 400)
+        dump(m)
+    }
+}

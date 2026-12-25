@@ -1,0 +1,10 @@
+// rule: 6.20
+// expect: compile-error E4021 line 9 column 10
+fn bump(x: mut i32) {
+    x += 1
+}
+
+fn main() {
+    var x: i32 = 1
+    bump(x)
+}

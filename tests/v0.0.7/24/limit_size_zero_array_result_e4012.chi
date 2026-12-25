@@ -1,0 +1,10 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 9 column 13
+fn empty_arr[A](a: ref A) -> [0][2]A {
+    return []
+}
+
+fn main() {
+    var big: [9000000]u8 = zeroed()
+    let r = empty_arr(big)
+}

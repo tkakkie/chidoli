@@ -1,0 +1,47 @@
+// rule: 26.3, 7.11
+// expect: run
+// stdout:
+// first none
+// second none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn open_none() -> Option[Block] {
+    return None
+}
+
+fn bind_try() -> Option[i64] {
+    let block = open_none()?
+    drop_block(move block)
+    return Some(1)
+}
+
+fn pass_try() -> Option[i64] {
+    drop_block(open_none()?)
+    return Some(2)
+}
+
+fn main() {
+    match bind_try() {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("first none")
+        }
+    }
+
+    match pass_try() {
+        Some(n) {
+            print(n)
+        }
+        None {
+            print("second none")
+        }
+    }
+}

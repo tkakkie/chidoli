@@ -1,0 +1,11 @@
+// rule: 24.4
+// expect: compile-error E4020 line 9 column 14
+fn keep[T](v: T) {}
+
+fn main() {
+    arena a(256) {
+        var s: []i32 = alloc_zeroed(mut a, 4)
+        // E4020 alone, no E6003.
+        keep(s)
+    }
+}

@@ -1,0 +1,25 @@
+// rule: 26.5
+// expect: compile-error E5015 line 14 column 5
+resource File
+
+union Mode {
+    One
+    Two
+    Three
+}
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(mode: Mode, file: move File) {
+    match mode {
+        Mode.One {
+            close_file(move file)
+        }
+        Mode.Two {
+            close_file(move file)
+        }
+        Mode.Three {}
+    }
+}
+
+fn main() {}

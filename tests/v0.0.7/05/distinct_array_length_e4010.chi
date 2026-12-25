@@ -1,0 +1,9 @@
+// rule: 5.15, 5.3, 15.5
+// expect: compile-error E4010 line 8 column 13
+type Count = distinct u8
+
+let size: Count = 3
+
+fn main() {
+    let a: [size]i32 = zeroed()
+}

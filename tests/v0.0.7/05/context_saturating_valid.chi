@@ -1,0 +1,17 @@
+// rule: 5.16, 10.8, 15.5
+// expect: run
+// stdout:
+// 255
+// 300
+// -128
+// -128
+// end
+fn main() {
+    let a: u8 = saturating_add(200, 100)
+    print(a)
+    let b = saturating_add(200, 100)
+    print(b)
+    let x: i8 = -100
+    print(saturating_sub(x, 100))
+    print(saturating_mul(x, 2))
+}

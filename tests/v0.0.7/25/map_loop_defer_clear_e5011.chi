@@ -1,0 +1,10 @@
+// rule: 25.5, 8.8
+// expect: compile-error E5011 line 7 column 25
+fn main() {
+    arena a(256) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        for i in 0..m.keys.len {
+            defer clear(mut m)
+        }
+    }
+}

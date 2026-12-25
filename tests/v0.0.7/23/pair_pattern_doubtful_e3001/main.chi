@@ -1,0 +1,11 @@
+// rule: 23.4, 23.11, 7.10, 17.2
+// expect: compile-error E3001 a.chi line 7 column 9
+import a
+
+fn main() {
+    match a.Shape.Empty {
+        a.BadUnion.One(x) {
+            let y = x + 1
+        }
+    }
+}

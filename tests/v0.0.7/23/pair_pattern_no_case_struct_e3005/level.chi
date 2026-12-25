@@ -1,0 +1,7 @@
+pub union Shape {
+    Empty
+}
+
+pub struct Box {
+    side: i64
+}

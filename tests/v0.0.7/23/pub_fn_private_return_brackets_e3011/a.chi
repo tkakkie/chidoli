@@ -1,0 +1,7 @@
+struct Cursor {
+    at: i64
+}
+
+pub fn start() -> Option[Cursor] {
+    return None
+}

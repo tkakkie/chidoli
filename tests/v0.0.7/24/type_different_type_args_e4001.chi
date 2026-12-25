@@ -1,0 +1,10 @@
+// rule: 24.2, 5.8
+// expect: compile-error E4001 line 9 column 23
+struct Box[T] {
+    val: T
+}
+
+fn main() {
+    let a: Box[i32] = Box{val: 1}
+    let b: Box[i64] = a
+}

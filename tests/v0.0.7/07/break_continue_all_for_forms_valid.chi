@@ -1,0 +1,59 @@
+// rule: 7.7
+// expect: run
+// stdout:
+// 0
+// 2
+// 10
+// 100
+// 1
+// 101
+// 102
+// 3
+// 103
+// 21
+// 23
+// end
+fn check(n: i32) -> bool {
+    print(100 + n)
+    return n < 4
+}
+
+fn main() {
+    for i in 0..5 {
+        if i == 1 {
+            continue
+        }
+        if i == 3 {
+            break
+        }
+        print(i)
+    }
+    for i in 0..2 {
+        if i == 1 {
+            continue
+        }
+        print(10 + i)
+    }
+    var c: i32 = 0
+    for check(c) {
+        c += 1
+        if c == 2 {
+            continue
+        }
+        if c == 4 {
+            break
+        }
+        print(c)
+    }
+    var k: i32 = 0
+    for {
+        k += 1
+        if k == 2 {
+            continue
+        }
+        print(20 + k)
+        if k == 3 {
+            break
+        }
+    }
+}

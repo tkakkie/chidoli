@@ -1,0 +1,21 @@
+// rule: 8.7, 15.5
+// expect: compile-error E5009 line 15 column 16
+union Shape {
+    Dot
+    Size(i32)
+}
+
+fn grow(n: mut i32, by: i32) -> Shape {
+    n += by
+    return Shape.Size(n)
+}
+
+fn main() {
+    var n: i32 = 1
+    match grow(mut n, n) {
+        Shape.Dot {}
+        Shape.Size(s) {
+            print(s)
+        }
+    }
+}

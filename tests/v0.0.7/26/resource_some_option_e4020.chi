@@ -1,0 +1,11 @@
+// rule: 26.3, 5.14
+// expect: compile-error E4020 line 8 column 17
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn make() {
+    let twice = Some(open_file("a"))
+}
+
+fn main() {}

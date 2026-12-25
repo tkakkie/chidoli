@@ -1,0 +1,7 @@
+// rule: 23.4, 4.6, 23.12
+// expect: compile-error E3005 line 5 column 21
+import shapes
+
+fn f(a: ref [shapes.Point]i32) {}
+
+fn main() {}

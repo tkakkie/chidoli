@@ -1,0 +1,16 @@
+// rule: 26.8, 13.3, 26.2
+// expect: compile-error E6004 line 12 column 13
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(a: move File, cond: bool) {
+    // The earlier E5015 is of phase 6; the later E6004 is of phase 5, so it wins.
+    if cond {
+        close_file(move a)
+    }
+    let b = a
+    close_file(move b)
+}
+
+fn main() {}

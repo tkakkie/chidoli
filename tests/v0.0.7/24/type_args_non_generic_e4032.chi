@@ -1,0 +1,9 @@
+// rule: 24.2
+// expect: compile-error E4032 line 7 column 9
+struct Point {
+    x: i32
+}
+
+fn f(p: Point[i32]) {}
+
+fn main() {}

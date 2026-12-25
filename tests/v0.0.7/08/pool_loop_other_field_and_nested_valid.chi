@@ -1,0 +1,58 @@
+// rule: 8.8, 10.10
+// expect: run
+// stdout:
+// 2
+// 11
+// 22
+// 53
+// end
+struct Enemy {
+    hp: i64
+}
+
+struct Bullet {
+    damage: i64
+}
+
+struct World {
+    enemies: Pool[Enemy]
+    bullets: Pool[Bullet]
+}
+
+fn fire(b: mut Pool[Bullet]) {
+    let h = insert(mut b, Bullet{damage: 5})
+}
+
+fn bump(e: mut Enemy, by: i64) {
+    e.hp += by
+}
+
+fn main() {
+    arena storage(1024) {
+        var world = World{
+            enemies: alloc_pool(mut storage, 4),
+            bullets: alloc_pool(mut storage, 8),
+        }
+        let e1 = insert(mut world.enemies, Enemy{hp: 10})
+        let e2 = insert(mut world.enemies, Enemy{hp: 20})
+        for i in 0..world.enemies.rows.len {
+            fire(mut world.bullets)
+            bump(mut world.enemies.rows[i], i + 1)
+        }
+        print(world.bullets.rows.len)
+        print(world.enemies.rows[0].hp)
+        print(world.enemies.rows[1].hp)
+        var total: i64 = 0
+        for i in 0..world.enemies.rows.len {
+            for j in 0..world.bullets.rows.len {
+                total += world.bullets.rows[j].damage
+            }
+            for k in 0..world.enemies.rows.len {
+                if k == i {
+                    total += world.enemies.rows[k].hp
+                }
+            }
+        }
+        print(total)
+    }
+}

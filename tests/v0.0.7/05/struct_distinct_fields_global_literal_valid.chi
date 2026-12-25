@@ -1,0 +1,17 @@
+// rule: 5.2, 6.15
+// expect: run
+// stdout:
+// 1
+// true
+// end
+struct Pair {
+    x: i32
+    y: bool
+}
+
+let p = Pair{x: 1, y: true}
+
+fn main() {
+    print(p.x)
+    print(p.y)
+}

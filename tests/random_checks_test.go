@@ -1323,6 +1323,8 @@ var (
 		alloc_pool insert get set remove handle_at
 		Map alloc_map put
 		dot cross sqrt
+		f32x4 f32x8 boolx4 boolx8 load4 load8 store4 store8
+		any_of all_of count_of
 	`)
 )
 

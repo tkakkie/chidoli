@@ -1,0 +1,3 @@
+import a
+
+pub let y: i64 = a.x + 1

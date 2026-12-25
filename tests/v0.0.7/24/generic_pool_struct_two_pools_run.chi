@@ -1,0 +1,23 @@
+// rule: 24.2, 8.7, 20.2
+// expect: run
+// stdout:
+// 10
+// 20
+// end
+struct Dual[A, B] {
+    first: Pool[A]
+    second: Pool[B]
+}
+
+fn main() {
+    arena a(1024) {
+        var d: Dual[i64, u8] = Dual{
+            first: alloc_pool(mut a, 4),
+            second: alloc_pool(mut a, 4),
+        }
+        let h1 = insert(mut d.first, 10)
+        let h2 = insert(mut d.second, 20)
+        print(d.first.rows[0])
+        print(d.second.rows[0])
+    }
+}

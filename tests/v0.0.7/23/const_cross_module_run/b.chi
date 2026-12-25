@@ -1,0 +1,3 @@
+import a
+
+pub let total = a.count - 1

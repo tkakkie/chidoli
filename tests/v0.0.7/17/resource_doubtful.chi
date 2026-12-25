@@ -1,0 +1,17 @@
+// rule: 17.2, 4.1, 26.1
+// expect: compile-error E3004 line 4 column 10
+// expect: compile-error E4001 line 15 column 18
+resource file
+
+struct Holder {
+    item: file
+}
+
+fn check(f: ref file) {
+    print(f.missing)
+}
+
+fn main() {
+    let n: i32 = 1.5
+    print(n)
+}

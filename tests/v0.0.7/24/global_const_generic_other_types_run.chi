@@ -1,0 +1,45 @@
+// rule: 24.5, 5.14, 5.16, 6.10, 6.16
+// expect: run
+// stdout:
+// 200
+// 1.5
+// 7
+// true
+// 200
+// end
+struct Box[T] {
+    v: T
+}
+
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+let a = Some(Box{v: u8(200)})
+let b = [Box{v: 1.5}]
+let c = Some(Pair{first: i32(7), second: true})
+let d: Option[Box[u8]] = a
+
+fn main() {
+    match a {
+        Some(x) {
+            print(x.v)
+        }
+        None {}
+    }
+    print(b[0].v)
+    match c {
+        Some(p) {
+            print(p.first)
+            print(p.second)
+        }
+        None {}
+    }
+    match d {
+        Some(x) {
+            print(x.v)
+        }
+        None {}
+    }
+}

@@ -1,0 +1,115 @@
+// rule: 24.6
+// expect: compile-error E9001 line 114 column 5
+// Binary DAG of 15 generic functions generates over 1,000,000 tokens across uses while each use name stays under 64 bytes.
+struct A[T] {
+    n: u8
+}
+
+struct B[T] {
+    n: u8
+}
+
+fn f14[T](v: ref T) {}
+
+fn f13[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f14(a)
+    f14(b)
+}
+
+fn f12[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f13(a)
+    f13(b)
+}
+
+fn f11[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f12(a)
+    f12(b)
+}
+
+fn f10[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f11(a)
+    f11(b)
+}
+
+fn f9[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f10(a)
+    f10(b)
+}
+
+fn f8[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f9(a)
+    f9(b)
+}
+
+fn f7[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f8(a)
+    f8(b)
+}
+
+fn f6[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f7(a)
+    f7(b)
+}
+
+fn f5[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f6(a)
+    f6(b)
+}
+
+fn f4[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f5(a)
+    f5(b)
+}
+
+fn f3[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f4(a)
+    f4(b)
+}
+
+fn f2[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f3(a)
+    f3(b)
+}
+
+fn f1[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f2(a)
+    f2(b)
+}
+
+fn f0[T](v: ref T) {
+    let a: A[T] = A{n: 0}
+    let b: B[T] = B{n: 0}
+    f1(a)
+    f1(b)
+}
+
+fn main() {
+    let x: u8 = 0
+    f0(x)
+}

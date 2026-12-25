@@ -1,0 +1,10 @@
+// rule: 25.2, 3.14
+// expect: compile-error E5008 line 8 column 18
+fn bump(n: mut i64) {}
+
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        bump(mut m.values.len)
+    }
+}

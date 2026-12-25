@@ -1,0 +1,7 @@
+// rule: 24.1, 4.1
+// expect: compile-error E3004 line 3 column 12
+struct Box[t] {
+    value: t
+}
+
+fn main() {}

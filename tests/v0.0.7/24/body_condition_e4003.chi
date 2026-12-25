@@ -1,0 +1,7 @@
+// rule: 24.3, 7.5
+// expect: compile-error E4003 line 4 column 8
+fn f[T](a: T) {
+    if a {}
+}
+
+fn main() {}

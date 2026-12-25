@@ -1,0 +1,521 @@
+// rule: 24.6
+// expect: run
+// stdout:
+// ok
+// end
+// 200 * 5000 + 0 = 1000000
+struct Big[T] {
+    len: u8
+    f: u8
+    p: Handle[[0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0]u8]
+}
+
+fn fill[T](v: ref T) {
+    arena a(64) {
+        let xs0: soa []Big[[0]T] = alloc_zeroed(mut a, 1)
+        let r0 = xs0[0].f
+        let xs1: soa []Big[[1]T] = alloc_zeroed(mut a, 1)
+        let r1 = xs1[0].f
+        let xs2: soa []Big[[2]T] = alloc_zeroed(mut a, 1)
+        let r2 = xs2[0].f
+        let xs3: soa []Big[[3]T] = alloc_zeroed(mut a, 1)
+        let r3 = xs3[0].f
+        let xs4: soa []Big[[4]T] = alloc_zeroed(mut a, 1)
+        let r4 = xs4[0].f
+        let xs5: soa []Big[[5]T] = alloc_zeroed(mut a, 1)
+        let r5 = xs5[0].f
+        let xs6: soa []Big[[6]T] = alloc_zeroed(mut a, 1)
+        let r6 = xs6[0].f
+        let xs7: soa []Big[[7]T] = alloc_zeroed(mut a, 1)
+        let r7 = xs7[0].f
+        let xs8: soa []Big[[8]T] = alloc_zeroed(mut a, 1)
+        let r8 = xs8[0].f
+        let xs9: soa []Big[[9]T] = alloc_zeroed(mut a, 1)
+        let r9 = xs9[0].f
+        let xs10: soa []Big[[10]T] = alloc_zeroed(mut a, 1)
+        let r10 = xs10[0].f
+        let xs11: soa []Big[[11]T] = alloc_zeroed(mut a, 1)
+        let r11 = xs11[0].f
+        let xs12: soa []Big[[12]T] = alloc_zeroed(mut a, 1)
+        let r12 = xs12[0].f
+        let xs13: soa []Big[[13]T] = alloc_zeroed(mut a, 1)
+        let r13 = xs13[0].f
+        let xs14: soa []Big[[14]T] = alloc_zeroed(mut a, 1)
+        let r14 = xs14[0].f
+        let xs15: soa []Big[[15]T] = alloc_zeroed(mut a, 1)
+        let r15 = xs15[0].f
+        let xs16: soa []Big[[16]T] = alloc_zeroed(mut a, 1)
+        let r16 = xs16[0].f
+        let xs17: soa []Big[[17]T] = alloc_zeroed(mut a, 1)
+        let r17 = xs17[0].f
+        let xs18: soa []Big[[18]T] = alloc_zeroed(mut a, 1)
+        let r18 = xs18[0].f
+        let xs19: soa []Big[[19]T] = alloc_zeroed(mut a, 1)
+        let r19 = xs19[0].f
+        let xs20: soa []Big[[20]T] = alloc_zeroed(mut a, 1)
+        let r20 = xs20[0].f
+        let xs21: soa []Big[[21]T] = alloc_zeroed(mut a, 1)
+        let r21 = xs21[0].f
+        let xs22: soa []Big[[22]T] = alloc_zeroed(mut a, 1)
+        let r22 = xs22[0].f
+        let xs23: soa []Big[[23]T] = alloc_zeroed(mut a, 1)
+        let r23 = xs23[0].f
+        let xs24: soa []Big[[24]T] = alloc_zeroed(mut a, 1)
+        let r24 = xs24[0].f
+        let xs25: soa []Big[[25]T] = alloc_zeroed(mut a, 1)
+        let r25 = xs25[0].f
+        let xs26: soa []Big[[26]T] = alloc_zeroed(mut a, 1)
+        let r26 = xs26[0].f
+        let xs27: soa []Big[[27]T] = alloc_zeroed(mut a, 1)
+        let r27 = xs27[0].f
+        let xs28: soa []Big[[28]T] = alloc_zeroed(mut a, 1)
+        let r28 = xs28[0].f
+        let xs29: soa []Big[[29]T] = alloc_zeroed(mut a, 1)
+        let r29 = xs29[0].f
+        let xs30: soa []Big[[30]T] = alloc_zeroed(mut a, 1)
+        let r30 = xs30[0].f
+        let xs31: soa []Big[[31]T] = alloc_zeroed(mut a, 1)
+        let r31 = xs31[0].f
+        let xs32: soa []Big[[32]T] = alloc_zeroed(mut a, 1)
+        let r32 = xs32[0].f
+        let xs33: soa []Big[[33]T] = alloc_zeroed(mut a, 1)
+        let r33 = xs33[0].f
+        let xs34: soa []Big[[34]T] = alloc_zeroed(mut a, 1)
+        let r34 = xs34[0].f
+        let xs35: soa []Big[[35]T] = alloc_zeroed(mut a, 1)
+        let r35 = xs35[0].f
+        let xs36: soa []Big[[36]T] = alloc_zeroed(mut a, 1)
+        let r36 = xs36[0].f
+        let xs37: soa []Big[[37]T] = alloc_zeroed(mut a, 1)
+        let r37 = xs37[0].f
+        let xs38: soa []Big[[38]T] = alloc_zeroed(mut a, 1)
+        let r38 = xs38[0].f
+        let xs39: soa []Big[[39]T] = alloc_zeroed(mut a, 1)
+        let r39 = xs39[0].f
+        let xs40: soa []Big[[40]T] = alloc_zeroed(mut a, 1)
+        let r40 = xs40[0].f
+        let xs41: soa []Big[[41]T] = alloc_zeroed(mut a, 1)
+        let r41 = xs41[0].f
+        let xs42: soa []Big[[42]T] = alloc_zeroed(mut a, 1)
+        let r42 = xs42[0].f
+        let xs43: soa []Big[[43]T] = alloc_zeroed(mut a, 1)
+        let r43 = xs43[0].f
+        let xs44: soa []Big[[44]T] = alloc_zeroed(mut a, 1)
+        let r44 = xs44[0].f
+        let xs45: soa []Big[[45]T] = alloc_zeroed(mut a, 1)
+        let r45 = xs45[0].f
+        let xs46: soa []Big[[46]T] = alloc_zeroed(mut a, 1)
+        let r46 = xs46[0].f
+        let xs47: soa []Big[[47]T] = alloc_zeroed(mut a, 1)
+        let r47 = xs47[0].f
+        let xs48: soa []Big[[48]T] = alloc_zeroed(mut a, 1)
+        let r48 = xs48[0].f
+        let xs49: soa []Big[[49]T] = alloc_zeroed(mut a, 1)
+        let r49 = xs49[0].f
+        let xs50: soa []Big[[50]T] = alloc_zeroed(mut a, 1)
+        let r50 = xs50[0].f
+        let xs51: soa []Big[[51]T] = alloc_zeroed(mut a, 1)
+        let r51 = xs51[0].f
+        let xs52: soa []Big[[52]T] = alloc_zeroed(mut a, 1)
+        let r52 = xs52[0].f
+        let xs53: soa []Big[[53]T] = alloc_zeroed(mut a, 1)
+        let r53 = xs53[0].f
+        let xs54: soa []Big[[54]T] = alloc_zeroed(mut a, 1)
+        let r54 = xs54[0].f
+        let xs55: soa []Big[[55]T] = alloc_zeroed(mut a, 1)
+        let r55 = xs55[0].f
+        let xs56: soa []Big[[56]T] = alloc_zeroed(mut a, 1)
+        let r56 = xs56[0].f
+        let xs57: soa []Big[[57]T] = alloc_zeroed(mut a, 1)
+        let r57 = xs57[0].f
+        let xs58: soa []Big[[58]T] = alloc_zeroed(mut a, 1)
+        let r58 = xs58[0].f
+        let xs59: soa []Big[[59]T] = alloc_zeroed(mut a, 1)
+        let r59 = xs59[0].f
+        let xs60: soa []Big[[60]T] = alloc_zeroed(mut a, 1)
+        let r60 = xs60[0].f
+        let xs61: soa []Big[[61]T] = alloc_zeroed(mut a, 1)
+        let r61 = xs61[0].f
+        let xs62: soa []Big[[62]T] = alloc_zeroed(mut a, 1)
+        let r62 = xs62[0].f
+        let xs63: soa []Big[[63]T] = alloc_zeroed(mut a, 1)
+        let r63 = xs63[0].f
+        let xs64: soa []Big[[64]T] = alloc_zeroed(mut a, 1)
+        let r64 = xs64[0].f
+        let xs65: soa []Big[[65]T] = alloc_zeroed(mut a, 1)
+        let r65 = xs65[0].f
+        let xs66: soa []Big[[66]T] = alloc_zeroed(mut a, 1)
+        let r66 = xs66[0].f
+        let xs67: soa []Big[[67]T] = alloc_zeroed(mut a, 1)
+        let r67 = xs67[0].f
+        let xs68: soa []Big[[68]T] = alloc_zeroed(mut a, 1)
+        let r68 = xs68[0].f
+        let xs69: soa []Big[[69]T] = alloc_zeroed(mut a, 1)
+        let r69 = xs69[0].f
+        let xs70: soa []Big[[70]T] = alloc_zeroed(mut a, 1)
+        let r70 = xs70[0].f
+        let xs71: soa []Big[[71]T] = alloc_zeroed(mut a, 1)
+        let r71 = xs71[0].f
+        let xs72: soa []Big[[72]T] = alloc_zeroed(mut a, 1)
+        let r72 = xs72[0].f
+        let xs73: soa []Big[[73]T] = alloc_zeroed(mut a, 1)
+        let r73 = xs73[0].f
+        let xs74: soa []Big[[74]T] = alloc_zeroed(mut a, 1)
+        let r74 = xs74[0].f
+        let xs75: soa []Big[[75]T] = alloc_zeroed(mut a, 1)
+        let r75 = xs75[0].f
+        let xs76: soa []Big[[76]T] = alloc_zeroed(mut a, 1)
+        let r76 = xs76[0].f
+        let xs77: soa []Big[[77]T] = alloc_zeroed(mut a, 1)
+        let r77 = xs77[0].f
+        let xs78: soa []Big[[78]T] = alloc_zeroed(mut a, 1)
+        let r78 = xs78[0].f
+        let xs79: soa []Big[[79]T] = alloc_zeroed(mut a, 1)
+        let r79 = xs79[0].f
+        let xs80: soa []Big[[80]T] = alloc_zeroed(mut a, 1)
+        let r80 = xs80[0].f
+        let xs81: soa []Big[[81]T] = alloc_zeroed(mut a, 1)
+        let r81 = xs81[0].f
+        let xs82: soa []Big[[82]T] = alloc_zeroed(mut a, 1)
+        let r82 = xs82[0].f
+        let xs83: soa []Big[[83]T] = alloc_zeroed(mut a, 1)
+        let r83 = xs83[0].f
+        let xs84: soa []Big[[84]T] = alloc_zeroed(mut a, 1)
+        let r84 = xs84[0].f
+        let xs85: soa []Big[[85]T] = alloc_zeroed(mut a, 1)
+        let r85 = xs85[0].f
+        let xs86: soa []Big[[86]T] = alloc_zeroed(mut a, 1)
+        let r86 = xs86[0].f
+        let xs87: soa []Big[[87]T] = alloc_zeroed(mut a, 1)
+        let r87 = xs87[0].f
+        let xs88: soa []Big[[88]T] = alloc_zeroed(mut a, 1)
+        let r88 = xs88[0].f
+        let xs89: soa []Big[[89]T] = alloc_zeroed(mut a, 1)
+        let r89 = xs89[0].f
+        let xs90: soa []Big[[90]T] = alloc_zeroed(mut a, 1)
+        let r90 = xs90[0].f
+        let xs91: soa []Big[[91]T] = alloc_zeroed(mut a, 1)
+        let r91 = xs91[0].f
+        let xs92: soa []Big[[92]T] = alloc_zeroed(mut a, 1)
+        let r92 = xs92[0].f
+        let xs93: soa []Big[[93]T] = alloc_zeroed(mut a, 1)
+        let r93 = xs93[0].f
+        let xs94: soa []Big[[94]T] = alloc_zeroed(mut a, 1)
+        let r94 = xs94[0].f
+        let xs95: soa []Big[[95]T] = alloc_zeroed(mut a, 1)
+        let r95 = xs95[0].f
+        let xs96: soa []Big[[96]T] = alloc_zeroed(mut a, 1)
+        let r96 = xs96[0].f
+        let xs97: soa []Big[[97]T] = alloc_zeroed(mut a, 1)
+        let r97 = xs97[0].f
+        let xs98: soa []Big[[98]T] = alloc_zeroed(mut a, 1)
+        let r98 = xs98[0].f
+        let xs99: soa []Big[[99]T] = alloc_zeroed(mut a, 1)
+        let r99 = xs99[0].f
+        let xs100: soa []Big[[100]T] = alloc_zeroed(mut a, 1)
+        let r100 = xs100[0].f
+        let xs101: soa []Big[[101]T] = alloc_zeroed(mut a, 1)
+        let r101 = xs101[0].f
+        let xs102: soa []Big[[102]T] = alloc_zeroed(mut a, 1)
+        let r102 = xs102[0].f
+        let xs103: soa []Big[[103]T] = alloc_zeroed(mut a, 1)
+        let r103 = xs103[0].f
+        let xs104: soa []Big[[104]T] = alloc_zeroed(mut a, 1)
+        let r104 = xs104[0].f
+        let xs105: soa []Big[[105]T] = alloc_zeroed(mut a, 1)
+        let r105 = xs105[0].f
+        let xs106: soa []Big[[106]T] = alloc_zeroed(mut a, 1)
+        let r106 = xs106[0].f
+        let xs107: soa []Big[[107]T] = alloc_zeroed(mut a, 1)
+        let r107 = xs107[0].f
+        let xs108: soa []Big[[108]T] = alloc_zeroed(mut a, 1)
+        let r108 = xs108[0].f
+        let xs109: soa []Big[[109]T] = alloc_zeroed(mut a, 1)
+        let r109 = xs109[0].f
+        let xs110: soa []Big[[110]T] = alloc_zeroed(mut a, 1)
+        let r110 = xs110[0].f
+        let xs111: soa []Big[[111]T] = alloc_zeroed(mut a, 1)
+        let r111 = xs111[0].f
+        let xs112: soa []Big[[112]T] = alloc_zeroed(mut a, 1)
+        let r112 = xs112[0].f
+        let xs113: soa []Big[[113]T] = alloc_zeroed(mut a, 1)
+        let r113 = xs113[0].f
+        let xs114: soa []Big[[114]T] = alloc_zeroed(mut a, 1)
+        let r114 = xs114[0].f
+        let xs115: soa []Big[[115]T] = alloc_zeroed(mut a, 1)
+        let r115 = xs115[0].f
+        let xs116: soa []Big[[116]T] = alloc_zeroed(mut a, 1)
+        let r116 = xs116[0].f
+        let xs117: soa []Big[[117]T] = alloc_zeroed(mut a, 1)
+        let r117 = xs117[0].f
+        let xs118: soa []Big[[118]T] = alloc_zeroed(mut a, 1)
+        let r118 = xs118[0].f
+        let xs119: soa []Big[[119]T] = alloc_zeroed(mut a, 1)
+        let r119 = xs119[0].f
+        let xs120: soa []Big[[120]T] = alloc_zeroed(mut a, 1)
+        let r120 = xs120[0].f
+        let xs121: soa []Big[[121]T] = alloc_zeroed(mut a, 1)
+        let r121 = xs121[0].f
+        let xs122: soa []Big[[122]T] = alloc_zeroed(mut a, 1)
+        let r122 = xs122[0].f
+        let xs123: soa []Big[[123]T] = alloc_zeroed(mut a, 1)
+        let r123 = xs123[0].f
+        let xs124: soa []Big[[124]T] = alloc_zeroed(mut a, 1)
+        let r124 = xs124[0].f
+        let xs125: soa []Big[[125]T] = alloc_zeroed(mut a, 1)
+        let r125 = xs125[0].f
+        let xs126: soa []Big[[126]T] = alloc_zeroed(mut a, 1)
+        let r126 = xs126[0].f
+        let xs127: soa []Big[[127]T] = alloc_zeroed(mut a, 1)
+        let r127 = xs127[0].f
+        let xs128: soa []Big[[128]T] = alloc_zeroed(mut a, 1)
+        let r128 = xs128[0].f
+        let xs129: soa []Big[[129]T] = alloc_zeroed(mut a, 1)
+        let r129 = xs129[0].f
+        let xs130: soa []Big[[130]T] = alloc_zeroed(mut a, 1)
+        let r130 = xs130[0].f
+        let xs131: soa []Big[[131]T] = alloc_zeroed(mut a, 1)
+        let r131 = xs131[0].f
+        let xs132: soa []Big[[132]T] = alloc_zeroed(mut a, 1)
+        let r132 = xs132[0].f
+        let xs133: soa []Big[[133]T] = alloc_zeroed(mut a, 1)
+        let r133 = xs133[0].f
+        let xs134: soa []Big[[134]T] = alloc_zeroed(mut a, 1)
+        let r134 = xs134[0].f
+        let xs135: soa []Big[[135]T] = alloc_zeroed(mut a, 1)
+        let r135 = xs135[0].f
+        let xs136: soa []Big[[136]T] = alloc_zeroed(mut a, 1)
+        let r136 = xs136[0].f
+        let xs137: soa []Big[[137]T] = alloc_zeroed(mut a, 1)
+        let r137 = xs137[0].f
+        let xs138: soa []Big[[138]T] = alloc_zeroed(mut a, 1)
+        let r138 = xs138[0].f
+        let xs139: soa []Big[[139]T] = alloc_zeroed(mut a, 1)
+        let r139 = xs139[0].f
+        let xs140: soa []Big[[140]T] = alloc_zeroed(mut a, 1)
+        let r140 = xs140[0].f
+        let xs141: soa []Big[[141]T] = alloc_zeroed(mut a, 1)
+        let r141 = xs141[0].f
+        let xs142: soa []Big[[142]T] = alloc_zeroed(mut a, 1)
+        let r142 = xs142[0].f
+        let xs143: soa []Big[[143]T] = alloc_zeroed(mut a, 1)
+        let r143 = xs143[0].f
+        let xs144: soa []Big[[144]T] = alloc_zeroed(mut a, 1)
+        let r144 = xs144[0].f
+        let xs145: soa []Big[[145]T] = alloc_zeroed(mut a, 1)
+        let r145 = xs145[0].f
+        let xs146: soa []Big[[146]T] = alloc_zeroed(mut a, 1)
+        let r146 = xs146[0].f
+        let xs147: soa []Big[[147]T] = alloc_zeroed(mut a, 1)
+        let r147 = xs147[0].f
+        let xs148: soa []Big[[148]T] = alloc_zeroed(mut a, 1)
+        let r148 = xs148[0].f
+        let xs149: soa []Big[[149]T] = alloc_zeroed(mut a, 1)
+        let r149 = xs149[0].f
+        let xs150: soa []Big[[150]T] = alloc_zeroed(mut a, 1)
+        let r150 = xs150[0].f
+        let xs151: soa []Big[[151]T] = alloc_zeroed(mut a, 1)
+        let r151 = xs151[0].f
+        let xs152: soa []Big[[152]T] = alloc_zeroed(mut a, 1)
+        let r152 = xs152[0].f
+        let xs153: soa []Big[[153]T] = alloc_zeroed(mut a, 1)
+        let r153 = xs153[0].f
+        let xs154: soa []Big[[154]T] = alloc_zeroed(mut a, 1)
+        let r154 = xs154[0].f
+        let xs155: soa []Big[[155]T] = alloc_zeroed(mut a, 1)
+        let r155 = xs155[0].f
+        let xs156: soa []Big[[156]T] = alloc_zeroed(mut a, 1)
+        let r156 = xs156[0].f
+        let xs157: soa []Big[[157]T] = alloc_zeroed(mut a, 1)
+        let r157 = xs157[0].f
+        let xs158: soa []Big[[158]T] = alloc_zeroed(mut a, 1)
+        let r158 = xs158[0].f
+        let xs159: soa []Big[[159]T] = alloc_zeroed(mut a, 1)
+        let r159 = xs159[0].f
+        let xs160: soa []Big[[160]T] = alloc_zeroed(mut a, 1)
+        let r160 = xs160[0].f
+        let xs161: soa []Big[[161]T] = alloc_zeroed(mut a, 1)
+        let r161 = xs161[0].f
+        let xs162: soa []Big[[162]T] = alloc_zeroed(mut a, 1)
+        let r162 = xs162[0].f
+        let xs163: soa []Big[[163]T] = alloc_zeroed(mut a, 1)
+        let r163 = xs163[0].f
+        let xs164: soa []Big[[164]T] = alloc_zeroed(mut a, 1)
+        let r164 = xs164[0].f
+        let xs165: soa []Big[[165]T] = alloc_zeroed(mut a, 1)
+        let r165 = xs165[0].f
+        let xs166: soa []Big[[166]T] = alloc_zeroed(mut a, 1)
+        let r166 = xs166[0].f
+        let xs167: soa []Big[[167]T] = alloc_zeroed(mut a, 1)
+        let r167 = xs167[0].f
+        let xs168: soa []Big[[168]T] = alloc_zeroed(mut a, 1)
+        let r168 = xs168[0].f
+        let xs169: soa []Big[[169]T] = alloc_zeroed(mut a, 1)
+        let r169 = xs169[0].f
+        let xs170: soa []Big[[170]T] = alloc_zeroed(mut a, 1)
+        let r170 = xs170[0].f
+        let xs171: soa []Big[[171]T] = alloc_zeroed(mut a, 1)
+        let r171 = xs171[0].f
+        let xs172: soa []Big[[172]T] = alloc_zeroed(mut a, 1)
+        let r172 = xs172[0].f
+        let xs173: soa []Big[[173]T] = alloc_zeroed(mut a, 1)
+        let r173 = xs173[0].f
+        let xs174: soa []Big[[174]T] = alloc_zeroed(mut a, 1)
+        let r174 = xs174[0].f
+        let xs175: soa []Big[[175]T] = alloc_zeroed(mut a, 1)
+        let r175 = xs175[0].f
+        let xs176: soa []Big[[176]T] = alloc_zeroed(mut a, 1)
+        let r176 = xs176[0].f
+        let xs177: soa []Big[[177]T] = alloc_zeroed(mut a, 1)
+        let r177 = xs177[0].f
+        let xs178: soa []Big[[178]T] = alloc_zeroed(mut a, 1)
+        let r178 = xs178[0].f
+        let xs179: soa []Big[[179]T] = alloc_zeroed(mut a, 1)
+        let r179 = xs179[0].f
+        let xs180: soa []Big[[180]T] = alloc_zeroed(mut a, 1)
+        let r180 = xs180[0].f
+        let xs181: soa []Big[[181]T] = alloc_zeroed(mut a, 1)
+        let r181 = xs181[0].f
+        let xs182: soa []Big[[182]T] = alloc_zeroed(mut a, 1)
+        let r182 = xs182[0].f
+        let xs183: soa []Big[[183]T] = alloc_zeroed(mut a, 1)
+        let r183 = xs183[0].f
+        let xs184: soa []Big[[184]T] = alloc_zeroed(mut a, 1)
+        let r184 = xs184[0].f
+        let xs185: soa []Big[[185]T] = alloc_zeroed(mut a, 1)
+        let r185 = xs185[0].f
+        let xs186: soa []Big[[186]T] = alloc_zeroed(mut a, 1)
+        let r186 = xs186[0].f
+        let xs187: soa []Big[[187]T] = alloc_zeroed(mut a, 1)
+        let r187 = xs187[0].f
+        let xs188: soa []Big[[188]T] = alloc_zeroed(mut a, 1)
+        let r188 = xs188[0].f
+        let xs189: soa []Big[[189]T] = alloc_zeroed(mut a, 1)
+        let r189 = xs189[0].f
+        let xs190: soa []Big[[190]T] = alloc_zeroed(mut a, 1)
+        let r190 = xs190[0].f
+        let xs191: soa []Big[[191]T] = alloc_zeroed(mut a, 1)
+        let r191 = xs191[0].f
+        let xs192: soa []Big[[192]T] = alloc_zeroed(mut a, 1)
+        let r192 = xs192[0].f
+        let xs193: soa []Big[[193]T] = alloc_zeroed(mut a, 1)
+        let r193 = xs193[0].f
+        let xs194: soa []Big[[194]T] = alloc_zeroed(mut a, 1)
+        let r194 = xs194[0].f
+        let xs195: soa []Big[[195]T] = alloc_zeroed(mut a, 1)
+        let r195 = xs195[0].f
+        let xs196: soa []Big[[196]T] = alloc_zeroed(mut a, 1)
+        let r196 = xs196[0].f
+        let xs197: soa []Big[[197]T] = alloc_zeroed(mut a, 1)
+        let r197 = xs197[0].f
+        let xs198: soa []Big[[198]T] = alloc_zeroed(mut a, 1)
+        let r198 = xs198[0].f
+        let xs199: soa []Big[[199]T] = alloc_zeroed(mut a, 1)
+        let r199 = xs199[0].f
+        let xs200: soa []Big[[200]T] = alloc_zeroed(mut a, 1)
+        let n = xs200.len
+    }
+}
+
+fn main() {
+    print("ok")
+}

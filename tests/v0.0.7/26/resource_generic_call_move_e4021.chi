@@ -1,0 +1,13 @@
+// rule: 26.2, 24.4
+// expect: compile-error E4021 line 10 column 22
+resource File
+
+fn keep[T](v: T) -> T {
+    return copy(v)
+}
+
+fn work(file: move File) {
+    let other = keep(move file)
+}
+
+fn main() {}

@@ -1,0 +1,20 @@
+// rule: 7.12
+// expect: run
+// stdout:
+// 1
+// 3
+// 2
+// 9
+// end
+fn work() -> i64 {
+    var n: i64 = 1
+    defer print(n)
+    defer print(3)
+    print(n)
+    n = 2
+    return n + 7
+}
+
+fn main() {
+    print(work())
+}

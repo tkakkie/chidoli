@@ -1,0 +1,102 @@
+// rule: 17.3
+// expect: compile-error E3001 line 23 column 11
+// expect: compile-error E3001 line 27 column 11
+// expect: compile-error E3001 line 31 column 11
+// expect: compile-error E3001 line 35 column 11
+// expect: compile-error E3001 line 39 column 11
+// expect: compile-error E3001 line 43 column 11
+// expect: compile-error E3001 line 47 column 11
+// expect: compile-error E3001 line 51 column 11
+// expect: compile-error E3001 line 55 column 11
+// expect: compile-error E3001 line 59 column 11
+// expect: compile-error E3001 line 63 column 11
+// expect: compile-error E3001 line 67 column 11
+// expect: compile-error E3001 line 71 column 11
+// expect: compile-error E3001 line 75 column 11
+// expect: compile-error E3001 line 79 column 11
+// expect: compile-error E3001 line 83 column 11
+// expect: compile-error E3001 line 87 column 11
+// expect: compile-error E3001 line 91 column 11
+// expect: compile-error E3001 line 95 column 11
+// expect: compile-error E3001 line 99 column 11
+fn f1() {
+    print(missing)
+}
+
+fn f2() {
+    print(missing)
+}
+
+fn f3() {
+    print(missing)
+}
+
+fn f4() {
+    print(missing)
+}
+
+fn f5() {
+    print(missing)
+}
+
+fn f6() {
+    print(missing)
+}
+
+fn f7() {
+    print(missing)
+}
+
+fn f8() {
+    print(missing)
+}
+
+fn f9() {
+    print(missing)
+}
+
+fn f10() {
+    print(missing)
+}
+
+fn f11() {
+    print(missing)
+}
+
+fn f12() {
+    print(missing)
+}
+
+fn f13() {
+    print(missing)
+}
+
+fn f14() {
+    print(missing)
+}
+
+fn f15() {
+    print(missing)
+}
+
+fn f16() {
+    print(missing)
+}
+
+fn f17() {
+    print(missing)
+}
+
+fn f18() {
+    print(missing)
+}
+
+fn f19() {
+    print(missing)
+}
+
+fn f20() {
+    print(missing)
+}
+
+fn main() {}

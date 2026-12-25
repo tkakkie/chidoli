@@ -583,6 +583,21 @@ func compilerRecordVersion(allTests []string, required map[string]bool) string {
 	return currentVersion()
 }
 
+// compilerVersion is compilerRecordVersion for tests that read no list themselves.
+func compilerVersion(t *testing.T) string {
+	t.Helper()
+	const listFile = "../compiler/conformance.txt"
+	allTests, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	required, err := loadCompilerConformanceList(listFile, allTests)
+	if err != nil {
+		t.Fatalf("%s: %v", listFile, err)
+	}
+	return compilerRecordVersion(allTests, required)
+}
+
 func (s replaySuite) check(t *testing.T, err error) {
 	t.Helper()
 	if err == nil {
@@ -624,11 +639,12 @@ func setupCompilerReplay(t *testing.T) replaySuite {
 		t.Skipf("no test of a 18/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 	runner := testRunner{kind: implCompiler, bin: buildImpl(t, cmdDir, "chidoli"), timeout: processTimeout, sanitize: sanitize}
+	recVer := compilerRecordVersion(allTests, required)
 	return replaySuite{
 		runner:        runner,
-		impl:          runner.replayers()[0],
+		impl:          runner.replayersFor(recVer)[0],
 		listed:        listed,
-		recordVersion: compilerRecordVersion(allTests, required),
+		recordVersion: recVer,
 	}
 }
 
@@ -637,13 +653,19 @@ func TestInterpReplay(t *testing.T) {
 		name: "interpreter", kind: implInterp,
 		cmdDir: "../interp/cmd/interp", binName: "interp",
 	})
-	// The interpreter accepts only records of its own version (18.2).
-	runReplaySuite(t, replaySuite{
-		runner:        runner,
-		impl:          testRunner{interp: runner.bin}.replayers()[1],
-		listed:        true,
-		recordVersion: currentVersion(),
-	})
+	for _, v := range suiteVersions {
+		v := v
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+			impl := testRunner{interp: runner.bin}.replayersFor(v)[1]
+			runReplaySuite(t, replaySuite{
+				runner:        runner,
+				impl:          impl,
+				listed:        true,
+				recordVersion: v,
+			})
+		})
+	}
 }
 
 func TestCompilerReplay(t *testing.T) {
@@ -911,7 +933,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(s.recordVersion) {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -947,7 +969,7 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
-		for _, p := range r.replayers() {
+		for _, p := range r.replayersFor(s.recordVersion) {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}
@@ -1228,7 +1250,7 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 			line:   4,
 			column: 12,
 		}
-		for _, rp := range r.replayers() {
+		for _, rp := range r.replayersFor(s.recordVersion) {
 			writeCLIFile(t, recPath, sameHashBadRec)
 			sameRes := r.replay(rp, workDir, "main.chi", "replay.rec")
 			s.check(t, r.checkRuntime(sameRes, "main.chi", stopHdr))

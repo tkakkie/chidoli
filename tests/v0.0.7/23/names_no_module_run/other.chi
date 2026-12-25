@@ -1,0 +1,16 @@
+pub union Tag {
+    Val(i64)
+}
+
+pub fn use_local() -> i64 {
+    let score = 12
+    return score
+}
+
+pub fn use_payload(t: Tag) -> i64 {
+    match t {
+        Tag.Val(score) {
+            return score
+        }
+    }
+}

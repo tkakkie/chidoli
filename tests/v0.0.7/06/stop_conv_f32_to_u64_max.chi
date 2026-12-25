@@ -1,0 +1,6 @@
+// rule: 6.14, 11.2
+// expect: stop R0104 line 5 column 11
+fn main() {
+    let x: f32 = 18446744073709551616.0
+    print(u64(x))
+}

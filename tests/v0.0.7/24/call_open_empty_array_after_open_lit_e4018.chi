@@ -1,0 +1,8 @@
+// rule: 24.4, 6.16
+// expect: compile-error E4018 line 7 column 7
+// 1 (open without []) settles T to i64 before [] is checked against [2]i64.
+fn f[T](a: ref [2]T, b: T) {}
+
+fn main() {
+    f([], 1)
+}

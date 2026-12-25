@@ -1,0 +1,11 @@
+// rule: 23.9, 5.8, 5.15
+// expect: compile-error E4001 line 9 column 17
+import a
+import b
+
+fn main() {
+    let x = a.Id(1)
+    let y = b.Id(2)
+    let z = x + y
+    print(i64(z))
+}

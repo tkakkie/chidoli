@@ -1,0 +1,9 @@
+// rule: 26.1, 10.1
+// expect: compile-error E4001 line 6 column 11
+resource File
+
+fn show(file: ref File) {
+    print(file)
+}
+
+fn main() {}

@@ -1,0 +1,9 @@
+// rule: 27.1, 13.3, 17.2
+// expect: compile-error E4035 line 5 column 47
+import level
+
+extern "level_open" fn open(path: ref str) -> Option[level.File]
+
+fn main() {
+    let x: i32 = open("a") + 1
+}

@@ -1,0 +1,34 @@
+// rule: 7.10, 5.15
+// expect: run
+// stdout:
+// 1.5
+// 7
+// end
+type Meters = distinct f32
+
+type Count = distinct u8
+
+fn show(o: Option[Meters]) {
+    match o {
+        Some(m) {
+            print(f32(m))
+        }
+        None {}
+    }
+}
+
+fn show_count(r: Result[Count, bool]) {
+    match r {
+        Ok(c) {
+            print(u8(c))
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    show(Some(Meters(1.5)))
+    show_count(Ok(Count(7)))
+}

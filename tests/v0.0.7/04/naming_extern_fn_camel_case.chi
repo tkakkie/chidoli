@@ -1,0 +1,5 @@
+// rule: 4.1, 4.8, 15.5
+// expect: compile-error E3003 line 3 column 24
+extern "InitWindow" fn InitWindow()
+
+fn main() {}

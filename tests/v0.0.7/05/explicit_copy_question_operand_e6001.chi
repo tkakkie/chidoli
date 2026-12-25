@@ -1,0 +1,8 @@
+// rule: 5.7, 9.3, 15.5
+// expect: compile-error E6001 line 4 column 15
+fn first(a: ref Option[[2]i32]) -> Option[i64] {
+    let arr = a?
+    return Some(1)
+}
+
+fn main() {}

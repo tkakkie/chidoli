@@ -1,0 +1,7 @@
+// rule: 23.5, 23.12, 23.13
+// expect: compile-error E3010 a.chi line 4 column 14
+import a
+
+fn main() {
+    print(a.read())
+}

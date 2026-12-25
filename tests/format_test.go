@@ -539,6 +539,7 @@ func TestSpecRulesLookup(t *testing.T) {
 		bad   string
 	}{
 		{"v0.0.6", []string{"2.1", "15.1", "23.14", "27.1"}, "27.999"},
+		{"v0.0.7", []string{"2.1", "15.1", "21.10", "28.1", "29.1", "30.1"}, "30.999"},
 	} {
 		rules, err := loadSpecRules(tc.ver)
 		if err != nil {

@@ -1,0 +1,7 @@
+// rule: 26.1
+// expect: compile-error E4020 line 5 column 15
+resource File
+
+fn take(file: File) {}
+
+fn main() {}

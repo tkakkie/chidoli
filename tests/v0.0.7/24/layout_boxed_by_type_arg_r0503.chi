@@ -1,0 +1,13 @@
+// rule: 24.2, 5.5, 10.5
+// expect: stop R0503 line 11 column 32
+struct Boxed[T] {
+    tag: u8
+    val: T
+}
+
+fn main() {
+    arena a(39) {
+        let s1: []Boxed[u8] = alloc_filled(mut a, 3, Boxed{tag: 1, val: 2})
+        let s2: []Boxed[i64] = alloc_filled(mut a, 2, Boxed{tag: 1, val: 99})
+    }
+}

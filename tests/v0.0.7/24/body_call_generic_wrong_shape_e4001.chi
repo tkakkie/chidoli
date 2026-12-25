@@ -1,0 +1,9 @@
+// rule: 24.3, 24.4
+// expect: compile-error E4001 line 6 column 14
+fn take_opt[U](o: ref Option[U]) {}
+
+fn outer[T](x: ref T) {
+    take_opt(x)
+}
+
+fn main() {}

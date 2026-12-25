@@ -1,0 +1,32 @@
+// rule: 3.11
+// expect: run
+// stdout:
+// 60
+// end
+struct Point {
+    x: i32
+    y: i32
+}
+
+fn combine(
+    p: Point,
+    extra: i32,
+) -> i32 {
+    return p.x + p.y + extra
+}
+
+fn main() {
+    let p = Point{
+        x: 10,
+        y: 20,
+    }
+    let items: [2]i32 = [
+        12,
+        18,
+    ]
+    let total = combine(
+        p,
+        items[0] + items[1],
+    )
+    print(total)
+}

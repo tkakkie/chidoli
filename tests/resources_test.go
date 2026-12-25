@@ -1530,10 +1530,11 @@ func TestResources(t *testing.T) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
-	if !anySectionTestListed(allTests, required, []string{resourceVersion}, "26") && !runAll {
-		t.Skipf("no test of %s/26/ listed in %s; set CHIDOLI_ALL=1 to run", resourceVersion, listFile)
+	if !anySectionTestListed(allTests, required, suiteVersions, "26") && !runAll {
+		t.Skipf("no test of a 26/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
+	recVer := compilerRecordVersion(allTests, required)
 	link := testdataLinkPath(t, "resources.c")
 	r := testRunner{
 		kind:    implCompiler,
@@ -1594,7 +1595,7 @@ func TestResources(t *testing.T) {
 			}
 
 			// 6. Both compiler and interpreter replay the record with the same output.
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(recVer) {
 				repRes := r.replay(rp, dir, "main.chi", recordName)
 				if err := r.checkRuntime(repRes, "main.chi", hdr); err != nil {
 					t.Fatalf("%s --replay (%s): %v", rp.name, tc.rule, err)

@@ -1,0 +1,13 @@
+let offset = 10
+
+pub struct Row {
+    main: i64
+}
+
+fn add_offset(n: i64) -> i64 {
+    return n + offset
+}
+
+pub fn total(a: i64, b: i64) -> i64 {
+    return add_offset(a + b)
+}

@@ -1,0 +1,21 @@
+import m
+
+fn load(x: i64) -> Option[i64] {
+    let a = m.read(x) ?
+    let b = next(a) ?+1
+    let c = (find(b) ? ).count
+    let d = [step(c) ? ]
+    let e = pair(one(x) ? , two(x) ?)
+    match open(x) ?{
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+    for i in start() ? .. end() ?{
+        if check(i) ?and ok(i) ?{
+            return Some(i)
+        }
+    }
+    return finish(e) ?
+}

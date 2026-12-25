@@ -1588,9 +1588,10 @@ func TestCValues(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	if !anySectionTestListed(allTests, required, []string{"v0.0.6"}, "27") && os.Getenv("CHIDOLI_ALL") != "1" {
-		t.Skipf("no test of v0.0.6/27/ listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+	if !anySectionTestListed(allTests, required, suiteVersions, "27") && os.Getenv("CHIDOLI_ALL") != "1" {
+		t.Skipf("no test of a 27/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
+	recVer := compilerRecordVersion(allTests, required)
 	compBin := buildImpl(t, cmdDir, "chidoli")
 	interpBin := buildInterp(t)
 	cFile := testdataLinkPath(t, "cvalues.c")
@@ -1605,7 +1606,7 @@ func TestCValues(t *testing.T) {
 			dir := t.TempDir()
 			writeCValueModules(t, dir, p.modules)
 			hdr := testHeader{kind: expectRun, stdout: p.stdout}
-			wantRec := recordHeadForModules("v0.0.6", p.modules) + p.whole()
+			wantRec := recordHeadForModules(recVer, p.modules) + p.whole()
 
 			// 1. fmt --check on every file (16.4, 15.7).
 			for _, m := range p.modules {
@@ -1651,7 +1652,7 @@ func TestCValues(t *testing.T) {
 			}
 
 			// 6. Both compiler and interpreter replay the record with the same output (15.8).
-			replayers := rPlain.replayers()
+			replayers := rPlain.replayersFor(recVer)
 			for _, rp := range replayers {
 				resRep := rPlain.replay(rp, dir, "main.chi", recordName)
 				if err := rPlain.checkRuntime(resRep, "main.chi", hdr); err != nil {
@@ -1660,7 +1661,7 @@ func TestCValues(t *testing.T) {
 			}
 
 			// 7. Cut the record before each call: replay stops with R0601 at call.place after printing call.before (18.4, 27.4).
-			head := recordHeadForModules("v0.0.6", p.modules)
+			head := recordHeadForModules(recVer, p.modules)
 			for i, c := range p.calls {
 				i, c := i, c
 				var cut strings.Builder

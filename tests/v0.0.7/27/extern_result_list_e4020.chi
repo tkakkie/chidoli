@@ -1,0 +1,5 @@
+// rule: 27.1
+// expect: compile-error E4020 line 3 column 22
+extern "f" fn f() -> List[i64]
+
+fn main() {}

@@ -1,0 +1,16 @@
+// rule: 24.7
+// expect: compile-error E4033 line 8 column 8
+// Outer references the circle but is not in it, so InnerA is reported.
+struct Outer[T] {
+    inner: Handle[InnerA[T]]
+}
+
+struct InnerA[T] {
+    next: Handle[InnerB[Option[T]]]
+}
+
+struct InnerB[U] {
+    back: Handle[InnerA[U]]
+}
+
+fn main() {}

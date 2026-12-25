@@ -1,0 +1,7 @@
+// rule: 4.1
+// expect: compile-error E3003 line 4 column 5
+struct Box {
+    Arena: i32
+}
+
+fn main() {}

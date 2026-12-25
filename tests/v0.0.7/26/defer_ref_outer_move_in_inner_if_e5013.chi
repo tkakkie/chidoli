@@ -1,0 +1,18 @@
+// rule: 26.6
+// expect: compile-error E5013 line 14 column 25
+resource Block
+
+fn drop_block(b: move Block) {
+    for {}
+}
+
+fn show(b: ref Block) {}
+
+fn f(b: move Block, c: bool) {
+    defer show(b)
+    if c {
+        drop_block(move b)
+    }
+}
+
+fn main() {}

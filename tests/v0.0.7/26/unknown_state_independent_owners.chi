@@ -1,0 +1,29 @@
+// rule: 26.5, 17.1, 13.3
+// expect: compile-error E5015 line 12 column 5
+// expect: compile-error E5013 line 24 column 14
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn show(file: ref File) {}
+
+fn first(c: bool, a: move File, b: move File) {
+    // a becomes unknown inside if, while independent b still triggers E5015 at if.
+    if c {
+        close_file(move a)
+        show(a)
+        close_file(move b)
+    }
+    close_file(move b)
+}
+
+fn second(c: bool, a: move File, b: move File) {
+    // Here b is ended on every path, so only a's E5013 is reported.
+    if c {
+        close_file(move a)
+        show(a)
+    }
+    close_file(move b)
+}
+
+fn main() {}
