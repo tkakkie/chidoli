@@ -10,8 +10,7 @@ type expression struct {
 	typ           *checkedType
 	bad           bool
 	immutableRoot bool // Access known to be immutable despite its unknown type.
-	rows          bool
-	columnElement bool
+	placeForm     PlaceKind
 	global        *ast.Binding
 	local         *local
 	stringElement bool
@@ -24,7 +23,7 @@ func invalid() expression        { return expression{typ: unknown, bad: true} }
 func (e expression) known() bool { return !e.bad && e.typ != unknown }
 
 func rootedExpression(typ *checkedType, local *local, global *ast.Binding) expression {
-	return expression{typ: typ, local: local, global: global}
+	return expression{typ: typ, local: local, global: global, placeForm: OrdinaryPlace}
 }
 
 func (e expression) place() bool { return e.local != nil || e.global != nil }
@@ -33,13 +32,7 @@ func (e expression) placeKind() PlaceKind {
 	if !e.place() {
 		return NotPlace
 	}
-	if e.rows {
-		return RowsPlace
-	}
-	if e.columnElement {
-		return ColumnElementPlace
-	}
-	return OrdinaryPlace
+	return e.placeForm
 }
 
 func ungroup(e ast.Expr) ast.Expr {
@@ -195,7 +188,11 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.StructLiteral:
 		result = c.structLiteral(n, want)
 	case *ast.Field, *ast.Index:
-		return c.accessBase(n, nil, want == unknown)
+		var columnWant *checkedType
+		if want == unknown {
+			columnWant = unknown
+		}
+		return c.accessBase(n, nil, want == unknown, columnWant)
 	default:
 		panic("unexpected expression syntax")
 	}

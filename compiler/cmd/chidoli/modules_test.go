@@ -470,3 +470,34 @@ pub fn identity[T](x: T) -> T {
 		t.Fatalf("replay of edited module: stdout %q, stderr %q", &stdout, &stderr)
 	}
 }
+
+// 23.4 and 21.7. A qualified constant is a name, even when it ends in .len.
+func TestModuleLengthConstantAsSliceArgument(t *testing.T) {
+	const source = `import level
+
+fn read(xs: ref []i64) {}
+
+fn same[T](xs: ref []T, sample: T) {}
+
+fn plain() {
+    read(level.len)
+}
+
+fn generic() {
+    same(level.len, 1)
+}
+
+fn main() {}
+`
+	path := writeModules(t, map[string]string{"level": "pub let len: i64 = 3\n"})
+	p, diagnostic, err := loadProgram(path, []byte(source), nil)
+	if err != nil || diagnostic != nil {
+		t.Fatalf("loading: %v, %v", diagnostic, err)
+	}
+	_, d := check.AnalyzeForTranslation(p.tree)
+	if d == nil || d.Code != "E4001" || d.Line != 8 || d.Column != 10 || d.Help != "" ||
+		len(d.Rest) != 1 || d.Rest[0].Code != "E4001" || d.Rest[0].Line != 12 ||
+		d.Rest[0].Column != 10 || d.Rest[0].Help != "" {
+		t.Fatalf("want only the two E4001 diagnostics at level, without help, got %+v", d)
+	}
+}

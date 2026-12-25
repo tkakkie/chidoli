@@ -16,7 +16,7 @@ func (c *checker) uncheckedArguments(n *ast.Call) {
 
 func (c *checker) uncheckedArgument(arg ast.Argument) {
 	if arg.Mut.Line != 0 {
-		c.mutArgumentPlace(arg.Value, unknown, true)
+		c.mutArgumentPlace(arg.Value, unknown, true, unknown)
 	} else {
 		c.expr(arg.Value, unknown)
 	}
@@ -39,7 +39,7 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 	// The wrong marker supplies no expected type or mutable target (6.20).
 	// Still check the expression, allowing rows as with an unknown borrow type.
 	if _, field := ungroup(arg.Value).(*ast.Field); field {
-		c.accessBase(arg.Value, nil, true)
+		c.accessBase(arg.Value, nil, true, unknown)
 	} else {
 		c.expr(arg.Value, unknown)
 	}
@@ -85,7 +85,7 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 	c.body.expression(ungroup(arg.Value)).borrowed = true
 }
 
-func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows bool) expression {
+func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows bool, columnWant *checkedType) expression {
 	// None has the syntax of a place, but its type comes from the parameter.
 	if name, ok := ungroup(node).(*ast.Name); ok && name.Ref.Text == "None" {
 		// Leave comparison to borrowType. An unknown length can make
@@ -98,7 +98,7 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows b
 	if field, ok := ungroup(node).(*ast.Field); ok && field.Name.Text == "keys" {
 		allowRows = true
 	}
-	return c.accessBase(node, &at, allowRows)
+	return c.accessBase(node, &at, allowRows, columnWant)
 }
 
 func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, mutable, utf8Bytes bool) expression {
@@ -107,7 +107,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	}
 	node := arg.Value
 	if mutable {
-		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind && !want.columns || want == unknown)
+		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind && !want.columns || want == unknown, want)
 		recordMutArgument(place)
 		result := c.borrowType(node, place, want)
 		if !c.mutableArgument(node, place) {
@@ -124,7 +124,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	}
 	var e expression
 	if _, field := ungroup(node).(*ast.Field); field && want.kind == sliceKind && !want.columns {
-		e = c.accessBase(node, nil, true)
+		e = c.accessBase(node, nil, true, want)
 	} else if want == anyPool || want == anyPoolOrMap {
 		e = c.exprType(node, nil)
 	} else {
@@ -196,5 +196,56 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 		}
 		return c.requireMatch(node, e, match, want)
 	}
+	if help := c.columnLengthHelp(node, e.typ, want); help != "" {
+		c.error(anchor(node), "E4001", "type mismatch", help)
+		return invalid()
+	}
 	return c.require(node, e, want)
+}
+
+// A column only has a slice type while checking a whole slice argument.
+func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, want *checkedType) expression {
+	elem := base.typ.elem
+	member, found := c.fieldIndex[elem.record][n.Name.Text]
+	if !found || !base.place() {
+		c.error(n.Name.Position, "E4005", "unknown field "+n.Name.Text, "")
+		return invalid()
+	}
+	if next == nil {
+		if want == unknown {
+			return invalid()
+		}
+		if want != nil && want.kind == sliceKind && !want.columns {
+			if elem.generic != nil && !c.lookInto(elem, n.Name.Position) {
+				return invalid()
+			}
+			e := base.subplace(c.sliceType(c.fieldType(elem, member)))
+			e.placeForm, e.member = ColumnPlace, member
+			return e
+		}
+	}
+	help := "A column can only be passed: `total(ps.f)`, or `fill(mut ps.f)`. Write `ps[i].f` for one element."
+	field, followedByField := next.(*ast.Field)
+	if _, indexed := next.(*ast.Index); indexed || followedByField && field.Name.Text == "len" {
+		help = "A column is only an argument for a slice. Write `ps.len` for the length and `ps[i].f` for an element."
+	}
+	c.error(n.Name.Position, "E4005", "column must be passed as a slice", help)
+	return invalid()
+}
+
+func (c *checker) columnLengthHelp(node ast.Expr, actual, want *checkedType) string {
+	if want.kind != sliceKind || want.columns || actual != primitives["i64"] || c.constantContext() {
+		return ""
+	}
+	field, ok := ungroup(node).(*ast.Field)
+	if !ok || field.Name.Text != "len" {
+		return ""
+	}
+	base := c.body.expression(ungroup(field.Base))
+	if base.typ.columns {
+		if _, found := c.fieldIndex[base.typ.elem.record]["len"]; found {
+			return "`ps.len` is the number of elements. Rename the field `len` to pass its column."
+		}
+	}
+	return ""
 }
