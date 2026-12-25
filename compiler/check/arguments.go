@@ -131,7 +131,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 		e = c.exprType(node, want)
 	}
 	if utf8Bytes && e.known() && e.typ.kind == stringKind {
-		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take a slice, list or array of `u8`.")
+		c.error(anchor(node), "E4001", "expected bytes", "A string is always valid UTF-8. These take what fits `ref []u8`.")
 		e = invalid()
 	} else {
 		e = c.borrowType(node, e, want)
