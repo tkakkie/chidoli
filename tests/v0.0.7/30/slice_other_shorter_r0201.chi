@@ -1,0 +1,17 @@
+// rule: 30.1, 30.2, 6.12, 11.2
+// expect: stop R0201 line 14 column 21
+// stdout:
+// 10
+// 20
+// end
+fn main() {
+    arena frame(256) {
+        var xs: []i32 = alloc_zeroed(mut frame, 3)
+        var ys: []i32 = alloc_zeroed(mut frame, 2)
+        ys[0] = 10
+        ys[1] = 20
+        for i in 0..xs.len {
+            print(ys[i])
+        }
+    }
+}
