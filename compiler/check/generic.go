@@ -93,7 +93,7 @@ func (c *checker) appliedType(node *ast.AppliedType, position typePosition) *che
 	}
 	switch {
 	case g != nil && len(g.params) == len(node.Args):
-	case decl == nil && name == "Map" && len(node.Args) == 2 && position == valueTypeOnly:
+	case decl == nil && name == ast.MapName && len(node.Args) == 2 && position == valueTypeOnly:
 		// A map cannot be a type argument, independently of map storage.
 		c.error(node.Position(), "E4020", "type is not allowed here", "")
 	case g != nil || c.records[decl] != nil || primitives[name] != nil ||

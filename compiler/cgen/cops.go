@@ -670,7 +670,7 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		if argType.Kind() == checker.StringKind {
 			g.emit(at, "chd_print_str(%s);", args[0])
 		} else {
-			g.emit(at, "chd_print_%s(%s);", primitiveName(argType), args[0])
+			g.emit(at, "chd_print_%s(%s);", argType.PrimitiveName(), args[0])
 		}
 	case builtin.IsUTF8:
 		return g.storage(at, t, fmt.Sprintf("chd_is_utf8(%s.p, %s.len)", args[0], args[0]))

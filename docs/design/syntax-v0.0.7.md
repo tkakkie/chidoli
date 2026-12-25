@@ -1,7 +1,8 @@
 # Syntax of v0.0.7
 
 v0.0.7 brings SIMD, optimization and `@noalloc` ([`roadmap.md`](roadmap.md)).
-Only the first and the last need syntax. This page proposes the forms. Their
+Only the first and the last need syntax. This page shows the forms, as confirmed in
+[#818](https://github.com/tkakkie/chidoli/pull/818). Their
 scope, what is left out and the alternatives not taken are in
 [`syntax-v0.0.7-rules.md`](syntax-v0.0.7-rules.md). Error codes belong to the
 specification.

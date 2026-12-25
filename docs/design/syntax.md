@@ -172,7 +172,7 @@ effects.
 
 Floating-point reproducibility, alignment, and the distinction between UTF-8
 text and bytes are specified before FFI. Every value type has its natural
-alignment; an alignment chosen by the program is asked about again when SIMD
-(v0.0.7) is designed. The reproducibility guarantee also
-states its scope: random numbers, iteration order, and the order in which
+alignment; an alignment chosen by the program is asked about again when a C
+library needs one or a measurement shows a gain. The reproducibility guarantee
+also states its scope: random numbers, iteration order, and the order in which
 parallel results are applied.
