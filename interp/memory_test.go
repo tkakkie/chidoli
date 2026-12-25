@@ -166,7 +166,7 @@ func TestLoadModuleAvoidsFullDirRead(t *testing.T) {
 		t.Fatalf("case mismatch: got err=%v, want E3008 LoadError", err)
 	}
 
-	// So must it after a module with the right case.
+	// It must also reject it after a module with the right case.
 	if err := os.WriteFile(mainPath, []byte("import found\nimport score\nfn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
