@@ -186,6 +186,7 @@ static void *bench_main(void *arg) {
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
         double acc = 0.0;
+        uint64_t mix = 0;
         for (int64_t i = 0; i < handles.len; i++) {
             OptAgent res = pool_get(&pool, handles.p[i]);
             if (res.tag == 1) {
@@ -196,13 +197,14 @@ static void *bench_main(void *arg) {
                 updated.s0 += updated.x * 0.001;
                 updated.ticks += 1;
                 updated.score += updated.state;
+                mix = mix * 31u + (uint64_t)updated.id;
                 OptAgent prev = pool_set(&pool, handles.p[i], updated);
                 if (prev.tag == 1) {
                     acc += prev.val.s0;
                 }
             }
         }
-        total += acc;
+        total += acc + (double)((int64_t)mix % 1000003);
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[frame - WARMUP_FRAMES] = t1 - t0;

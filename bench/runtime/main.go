@@ -95,7 +95,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
 	fmt.Fprintf(w, "- Repetitions per place: %d (%d code places: +0, +16, +32, +48 bytes; %d runs per version, the first rotating across places)\n",
 		runs, numPlaces, runs*numPlaces)
-	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, and particles_columns use arenas (strings are not yet measured)\n")
+	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, and particles_lanes use arenas (strings are not yet measured)\n")
 }
 
 func printReport(w io.Writer, cc string, runs int, results []workloadResult) {

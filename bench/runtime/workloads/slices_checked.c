@@ -21,7 +21,7 @@ typedef struct {
 
 static void axpy(f32_slice xs, f32_slice ys, float k) {
     for (int64_t i = 0; i < ys.len; i++) {
-        ys.ptr[chk_idx(i, ys.len)] += k * xs.ptr[chk_idx(i, xs.len)];
+        ys.ptr[i] += k * xs.ptr[chk_idx(i, xs.len)];
     }
 }
 
@@ -30,11 +30,11 @@ static void smooth3(f32_slice src, f32_slice dst) {
     if (n <= 2) {
         return;
     }
-    int64_t end = chk_sub_i64(n, 1);
+    int64_t end = n - 1;
     for (int64_t i = 1; i < end; i++) {
-        float a = src.ptr[chk_idx(chk_sub_i64(i, 1), src.len)];
+        float a = src.ptr[chk_idx(i - 1, src.len)];
         float b = src.ptr[chk_idx(i, src.len)];
-        float c = src.ptr[chk_idx(chk_add_i64(i, 1), src.len)];
+        float c = src.ptr[chk_idx(i + 1, src.len)];
         dst.ptr[chk_idx(i, dst.len)] = (a + b + c) / 3.0f;
     }
 }
@@ -51,8 +51,8 @@ static void *bench_main(void *arg) {
 
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < xs.len; i++) {
-        xs.ptr[chk_idx(i, xs.len)] = (float)chk_add_i64(chk_rem_i64(i, 1024), bias) * 0.25f + 0.1f;
-        ys.ptr[chk_idx(i, ys.len)] = (float)chk_add_i64(chk_rem_i64(i, 512), bias) * 0.125f;
+        xs.ptr[i] = (float)(i % 1024 + bias) * 0.25f + 0.1f;
+        ys.ptr[chk_idx(i, ys.len)] = (float)(i % 512 + bias) * 0.125f;
     }
 
     // Each frame smooths ys back into xs, which the next frame adds to ys:
@@ -76,18 +76,18 @@ static void *bench_main(void *arg) {
         chd_used -= COST_SMOOTH3;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
     double sum = 0.0;
     for (int64_t i = 0; i < ys.len; i++) {
-        sum += (double)ys.ptr[chk_idx(i, ys.len)] + (double)xs.ptr[chk_idx(i, xs.len)];
+        sum += (double)ys.ptr[i] + (double)xs.ptr[chk_idx(i, xs.len)];
     }
     free(buf);
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     printf("%.17g\n", sum);
     return NULL;
