@@ -1,0 +1,12 @@
+// rule: 30.1, 30.2, 6.12, 11.2, 7.6
+// expect: stop R0201 line 10 column 16
+// stdout:
+// 97
+// 98
+// end
+fn main() {
+    let t = "ab"
+    for i in 0..(t.len + 1) {
+        print(t[i])
+    }
+}

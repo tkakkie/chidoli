@@ -1,0 +1,30 @@
+// rule: 30.1, 30.2, 6.12, 21.3
+// expect: run
+// stdout:
+// 1
+// 12
+// 101
+// 112
+// end
+let width: i64 = 4
+let height: i64 = 3
+
+struct Cell {
+    v: i32
+}
+
+fn main() {
+    var grid: [width * height]i32 = zeroed()
+    var cells: soa [width * height]Cell = zeroed()
+    for y in 0..height {
+        for x in 0..width {
+            let idx = y * width + x
+            grid[idx] = i32(idx) + 1
+            cells[idx].v = i32(idx) + 101
+        }
+    }
+    print(grid[0])
+    print(grid[width * height - 1])
+    print(cells[0].v)
+    print(cells[width * height - 1].v)
+}
