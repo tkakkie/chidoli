@@ -129,7 +129,9 @@ func (g *generator) columnAccessOffset(t check.Type, length string, index int, a
 		finalPadding[n] = -(int64(n) * layout.prefix) & (align - 1)
 	}
 	if layout.padding == finalPadding {
-		return fmt.Sprintf("chd_align_up(%s, %d)", bytes, align)
+		// A call at -O0 can spill the index and base pointer for each
+		// access. The alignment is constant here, so emit the arithmetic.
+		return fmt.Sprintf("((%s + %d) & -%d)", bytes, align-1, align)
 	}
 	helper := columnHelper{sequence: t, op: columnPadding, field: index}
 	g.queueColumnHelper(helper)
