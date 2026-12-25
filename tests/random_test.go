@@ -103,7 +103,7 @@ func validateRandomRunFiles(impl string, res execResult, allowedFiles ...string)
 		return "", fmt.Errorf("%s: timed out", impl)
 	}
 	if res.startErr != nil {
-		return "", fmt.Errorf("%s: failed to start: %v", impl, res.startErr)
+		return "", fmt.Errorf("%s: did not run to its end: %v", impl, res.startErr)
 	}
 	switch res.exitCode {
 	case 0:

@@ -1444,3 +1444,304 @@ func TestHelpDueMissingFails(t *testing.T) {
 		}
 	})
 }
+
+type helpContentCase struct {
+	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
+	trigger  string             // short name of the table row
+	code     string             // expected compile error code (13.4, 13.5)
+	path     string             // path under tests/<currentVersion>/; mutually exclusive with src
+	src      string             // inline program when no corpus file exists for the row
+	contains []string           // definite tokens required in the help: text
+	absent   []string           // tokens that must not appear in the help: text
+	ordered  []string           // definite tokens required in order in the help: text
+	check    func(string) error // optional extra check on the help: text
+}
+
+// checkExclusiveRange verifies that help contains a ".." token that is not
+// followed by "=" (and not part of "...").
+func checkExclusiveRange(help string) error {
+	for i := 0; i+1 < len(help); i++ {
+		if help[i] == '.' && help[i+1] == '.' {
+			beforeDot := i > 0 && help[i-1] == '.'
+			afterEqOrDot := i+2 < len(help) && (help[i+2] == '=' || help[i+2] == '.')
+			if !beforeDot && !afterEqOrDot {
+				return nil
+			}
+		}
+	}
+	return fmt.Errorf("help text %q does not contain \"..\" not followed by \"=\" (13.5)", help)
+}
+
+// helpContentCases checks the definite tokens (program names, functions, types,
+// files, operators or keywords) required by the help tables of rules 13.5,
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8 and 27.7 without fixing the wording.
+// Rows for which no such definite token follows from the specification are
+// omitted.
+var helpContentCases = []helpContentCase{
+	// Rule 13.5
+	{"13.5", "a_len_call", "E2002", "03/array_len_call_rejected.chi", "", []string{".len"}, nil, nil, nil},
+	{"13.5", "and_and", "E1003", "02/disallowed_and_and.chi", "", []string{"and"}, nil, nil, nil},
+	{"13.5", "or_or", "E1003", "02/disallowed_or_or.chi", "", []string{"or"}, nil, nil, nil},
+	{"13.5", "bang", "E1003", "02/disallowed_bang.chi", "", []string{"not"}, nil, nil, nil},
+	{"13.5", "inc", "E1003", "02/disallowed_inc.chi", "", []string{"+="}, nil, nil, nil},
+	{"13.5", "dec", "E1003", "02/disallowed_dec_longest_match.chi", "", []string{"-="}, nil, nil, nil},
+	{"13.5", "walrus", "E1003", "02/disallowed_walrus.chi", "", []string{"let", "var"}, nil, nil, nil},
+	{"13.5", "inclusive_range", "E1003", "02/disallowed_inclusive_range.chi", "", []string{"for"}, nil, nil, checkExclusiveRange},
+	{"13.5", "question_dot", "E1003", "02/op_question_dot_e1003.chi", "", []string{"let", ".."}, nil, nil, nil},
+	{"13.5", "question_question", "E1003", "02/op_question_question_e1003.chi", "", []string{"match", "None"}, nil, nil, nil},
+	{"13.5", "ternary", "E2001", "03/disallowed_ternary.chi", "", []string{"select", "if"}, nil, nil, nil},
+	{"13.5", "missing_match_arms_order", "E4026", "07/match_missing_two_arms_one_error_e4026.chi", "", nil, nil, []string{"Red", "Green"}, nil},
+	{"13.5", "missing_match_arms_option", "E4026", "", "fn show(o: Option[i64]) {\n    match o {}\n}\n\nfn main() {}\n", nil, nil, []string{"None", "Some"}, nil},
+	{"13.5", "missing_match_arms_result", "E4026", "", "fn show(r: Result[i64, bool]) {\n    match r {}\n}\n\nfn main() {}\n", nil, nil, []string{"Ok", "Err"}, nil},
+	{"13.5", "question_wrong_result", "E4028", "07/question_in_main_e4028.chi", "", []string{"ok_or", "match"}, nil, nil, nil},
+	{"13.5", "type_without_distinct", "E2001", "03/distinct_without_distinct.chi", "", []string{"distinct"}, nil, nil, nil},
+	{"13.5", "extern_without_string", "E2001", "03/extern_without_name.chi", "", []string{`extern "`}, nil, nil, nil},
+	{"13.5", "match_arm_else", "E2001", "03/match_arm_else.chi", "", []string{"match"}, nil, nil, nil},
+	{"13.5", "unary_amp", "E1003", "02/disallowed_unary_amp.chi", "", []string{"mut"}, nil, nil, nil},
+	{"13.5", "is_utf8_str", "E4001", "10/is_utf8_str_arg.chi", "", []string{"u8"}, nil, nil, nil},
+	{"13.5", "single_quote", "E1003", "02/disallowed_single_quote.chi", "", []string{`"`}, nil, nil, nil},
+	{"13.5", "invalid_escape", "E1008", "02/string_invalid_escape.chi", "", []string{`\n`, `\t`, `\\`, `\"`, `\u{`}, nil, nil, nil},
+	{"13.5", "semicolon", "E1005", "02/semicolon_rejected.chi", "", []string{";", "for"}, nil, nil, nil},
+	{"13.5", "block_comment", "E1006", "02/block_comment.chi", "", []string{"//"}, nil, nil, nil},
+	{"13.5", "while_loop_do", "E1004", "02/reserved_while.chi", "", []string{"for"}, nil, nil, nil},
+	{"13.5", "let_mut", "E2010", "03/mode_let_mut.chi", "", []string{"var"}, nil, nil, nil},
+	{"13.5", "ref_arg", "E2010", "03/mode_ref_arg.chi", "", []string{"ref"}, nil, nil, nil},
+	{"13.5", "mode_before_param", "E2010", "03/mode_before_parameter_name.chi", "", []string{": ref"}, []string{": mut"}, nil, nil},
+	{"13.5", "mode_mut_before_param", "E2010", "03/mode_mut_before_parameter_name.chi", "", []string{": mut"}, []string{": ref"}, nil, nil},
+	{"13.5", "mode_elsewhere", "E2010", "03/mode_ref_return_type.chi", "", []string{"ref", "mut"}, nil, nil, nil},
+	{"13.5", "type_without_brackets", "E2001", "03/type_brackets_option_param_missing.chi", "", []string{"[", "]"}, nil, nil, nil},
+	{"13.5", "arena_without_capacity", "E2001", "03/arena_missing_capacity.chi", "", []string{"arena", "("}, nil, nil, nil},
+	{"13.5", "const_static", "E1004", "02/reserved_const.chi", "", []string{"let"}, nil, nil, nil},
+	{"13.5", "fn_colon_return", "E2001", "03/fn_colon_return_type.chi", "", []string{"->"}, nil, nil, nil},
+	{"13.5", "struct_field_comma", "E2006", "03/struct_field_trailing_comma.chi", "", []string{","}, nil, nil, nil},
+	{"13.5", "for_in_without_range", "E2001", "03/for_in_without_range.chi", "", []string{"for", ".."}, nil, nil, nil},
+	{"13.5", "else_own_line", "E2003", "02/newline_else_own_line.chi", "", []string{"} else {"}, nil, nil, nil},
+	{"13.5", "brace_own_line", "E2006", "03/match_arm_brace_own_line.chi", "", []string{"{"}, nil, nil, nil},
+	{"13.5", "line_starts_with_question", "E2007", "02/op_question_at_line_start_e2007.chi", "", []string{"?"}, nil, nil, nil},
+	{"13.5", "nl_in_list", "E2007", "03/case_value_multiline_no_final_comma.chi", "", []string{","}, nil, nil, nil},
+	{"13.5", "expr_stmt", "E2008", "03/expr_stmt_implicit_return.chi", "", []string{"return"}, nil, nil, nil},
+	{"13.5", "if_expr", "E2009", "03/if_expr_in_let.chi", "", []string{"if", "select"}, nil, nil, nil},
+	{"13.5", "match_expr", "E2009", "", "fn f(x: Option[i32]) -> i32 {\n    let y = match x {\n        None {\n            return 0\n        }\n        Some(v) {\n            return v\n        }\n    }\n    return y\n}\n\nfn main() {}\n", []string{"match", "let"}, nil, nil, nil},
+	{"13.5", "bad_snake_case", "E3003", "04/naming_param_camel_case.chi", "", []string{"delta_time"}, nil, nil, nil},
+	{"13.5", "bad_snake_case_acronym", "E3003", "", "fn HTTPServer2() {}\n\nfn main() {}\n", []string{"http_server2"}, nil, nil, nil},
+	{"13.5", "bad_pascal_case", "E3004", "04/naming_union_snake_case.chi", "", []string{"Shape"}, nil, nil, nil},
+	{"13.5", "bad_pascal_case_underscores", "E3004", "", "struct Kind_of__X {\n    x: i32\n}\n\nfn main() {}\n", []string{"KindOfX"}, nil, nil, nil},
+	{"13.5", "implicit_copy", "E6001", "05/explicit_copy_argument_e6001.chi", "", []string{"copy("}, nil, nil, nil},
+	{"13.5", "copy_arena", "E6003", "09/arena_e6003_as_value.chi", "", []string{"mut"}, nil, nil, nil},
+	{"13.5", "copy_pool", "E6003", "09/pool_copy_e6003.chi", "", []string{"ref", "mut", "get", ".rows"}, nil, nil, nil},
+	{"13.5", "view_param_no_mode", "E4020", "05/type_pos_param_slice_no_mode.chi", "", []string{"ref", "mut"}, nil, nil, nil},
+	// Strict on purpose: a help that offers `mut` for a `str` would be wrong.
+	{"13.5", "str_param_no_mode", "E4020", "", "fn show(s: str) {}\n\nfn main() {}\n", []string{"ref"}, []string{"mut"}, nil, nil},
+	{"13.5", "return_str", "E4020", "05/type_pos_return_str.chi", "", []string{"u8", "mut"}, nil, nil, nil},
+	{"13.5", "return_view_or_managed", "E4020", "05/type_pos_return_pool.chi", "", []string{"mut"}, nil, nil, nil},
+	{"13.5", "missing_mut_arg", "E4021", "06/mode_e4021_missing_user_fn.chi", "", []string{"mut"}, nil, nil, nil},
+	{"13.5", "extra_mut_arg", "E4021", "06/mode_e4021_extra_value_param.chi", "", []string{"mut"}, nil, nil, nil},
+	{"13.5", "overlapping_mut", "E5009", "08/borrow_e5009_binary_rhs.chi", "", []string{"mut", "let"}, nil, nil, nil},
+	{"13.5", "slice_no_init", "E4022", "07/decl_e4022_slice_no_init.chi", "", []string{"alloc_zeroed"}, nil, nil, nil},
+	{"13.5", "list_no_init", "E4022", "07/decl_e4022_list_no_init.chi", "", []string{"alloc_list"}, nil, nil, nil},
+	{"13.5", "pool_no_init", "E4022", "07/decl_e4022_pool_no_init.chi", "", []string{"alloc_pool"}, nil, nil, nil},
+	{"13.5", "str_no_init", "E4022", "07/decl_e4022_str_no_init.chi", "", []string{"let", `"`}, nil, nil, nil},
+	{"13.5", "int_literal_for_float", "E4001", "05/union_payload_int_for_float_e4001.chi", "", []string{"2.0"}, nil, nil, nil},
+
+	// Rule 21.7
+	{"21.7", "soa_syntax_e2001", "E2001", "03/soa_type_ident_e2001.chi", "", []string{"soa ["}, nil, nil, nil},
+	{"21.7", "soa_borrow_elem_e5012", "E5012", "21/soa_borrow_mut_elem_e5012.chi", "", []string{"let", "var", "copy"}, nil, nil, nil},
+
+	// Rule 22.7
+	{"22.7", "vec_mul_vec_e4002", "E4002", "22/vec2_mul_vec2_e4002.chi", "", []string{"dot"}, nil, nil, nil},
+	{"22.7", "vec_call_e3005", "E3005", "22/vec2_call_e3005.chi", "", []string{"Vec2", "{"}, nil, nil, nil},
+
+	// Rule 23.13
+	{"23.13", "call_without_import_e2002", "E2002", "23/call_without_import_e2002/main.chi", "", []string{"score.chi", "import score"}, nil, nil, nil},
+	{"23.13", "import_syntax_e2001", "E2001", "23/import_as_e2001/main.chi", "", []string{"import", ".chi"}, nil, nil, nil},
+	{"23.13", "missing_module_e3008", "E3008", "23/missing_module_e3008/main.chi", "", []string{"lost.chi"}, nil, nil, nil},
+	{"23.13", "private_decl_e3010", "E3010", "23/private_fn_e3010/main.chi", "", []string{"pub"}, nil, nil, nil},
+	{"23.13", "private_type_e3011", "E3011", "23/pub_fn_private_result_e3011/main.chi", "", []string{"pub"}, nil, nil, nil},
+
+	// Rule 24.10
+	{"24.10", "type_param_zeroed_e4020", "E4020", "24/body_zeroed_array_e4020.chi", "", []string{"filled", "alloc_filled", "None", "Option"}, nil, nil, nil},
+
+	// Rule 25.7
+	{"25.7", "map_type_missing_brackets_e2001", "E2001", "25/map_type_missing_brackets_e2001.chi", "", []string{"Map["}, nil, nil, nil},
+	{"25.7", "map_key_type_param_e4020", "E4020", "25/map_key_type_param_e4020.chi", "", []string{"bool"}, nil, nil, nil},
+	{"25.7", "map_copy_let_e6003", "E6003", "25/map_copy_let_e6003.chi", "", []string{"ref", "mut"}, nil, nil, nil},
+	{"25.7", "map_uninit_e4022", "E4022", "25/map_uninit_e4022.chi", "", []string{"alloc_map"}, nil, nil, nil},
+	{"25.7", "map_len_e4005", "E4005", "25/map_len_e4005.chi", "", []string{".keys.len"}, nil, nil, nil},
+
+	// Rule 26.8
+	{"26.8", "move_missing_arg_e4021", "E4021", "26/move_param_with_mut_arg_e4021.chi", "", []string{"move"}, nil, nil, nil},
+	{"26.8", "move_extra_arg_e4021", "E4021", "26/move_arg_for_ref_param_e4021.chi", "", []string{"mut"}, nil, nil, nil},
+	{"26.8", "move_wrong_place_e2010", "E2010", "26/move_in_parens_e2010.chi", "", []string{"move", "let", "var", "return", "match"}, nil, nil, nil},
+	{"26.8", "resource_unended_e5014", "E5014", "26/defer_way_out_return_before_e5014.chi", "", []string{"defer"}, nil, nil, nil},
+	{"26.8", "try_after_move_e5016", "E5016", "26/try_after_move_sibling_e5016.chi", "", []string{"match", "?"}, nil, nil, nil},
+	{"26.8", "try_after_extern_resource_e5016", "E5016", "26/try_after_extern_resource_e5016.chi", "", []string{"defer"}, nil, nil, nil},
+	{"26.8", "resource_use_try_e6004", "E6004", "26/resource_use_try_e6004.chi", "", []string{"match", "move", "?"}, nil, nil, nil},
+	{"26.8", "resource_use_init_e6004", "E6004", "26/resource_use_init_e6004.chi", "", []string{"move"}, nil, nil, nil},
+	{"26.8", "move_ref_param_e6005", "E6005", "26/move_ref_param_e6005.chi", "", []string{"ref", "mut", "move"}, nil, nil, nil},
+
+	// Rule 27.7
+	{"27.7", "extern_result_resource_e4020", "E4020", "27/extern_result_resource_e4020.chi", "", []string{"Option[", "None"}, nil, nil, nil},
+	{"27.7", "extern_ref_list_e4020", "E4020", "27/extern_ref_list_e4020.chi", "", []string{"ref", "mut", "[]"}, nil, nil, nil},
+	{"27.7", "extern_struct_no_mode_e4020", "E4020", "05/type_pos_extern_param_struct.chi", "", []string{"ref"}, nil, nil, nil},
+}
+
+// extractDiagnosticHelp returns the error code and help: text (without the
+// "help: " prefix) of the 0-based diagIdx-th compile error in stderr
+// (rule 13.1, 13.5).
+func extractDiagnosticHelp(stderr string, diagIdx int) (string, string, error) {
+	lines, err := splitStderrLines(stderr)
+	if err != nil {
+		return "", "", err
+	}
+	cur := -1
+	for i := 0; i < len(lines); i++ {
+		if strings.HasPrefix(lines[i], "error[") {
+			cur++
+			if cur == diagIdx {
+				end := strings.IndexByte(lines[i], ']')
+				if end <= len("error[") {
+					return "", "", fmt.Errorf("malformed error line %q", lines[i])
+				}
+				code := lines[i][len("error["):end]
+				if i+1 < len(lines) && strings.HasPrefix(lines[i+1], "help: ") {
+					return code, strings.TrimPrefix(lines[i+1], "help: "), nil
+				}
+				return "", "", fmt.Errorf("diagnostic %d has no help line in %q", diagIdx+1, stderr)
+			}
+		}
+	}
+	return "", "", fmt.Errorf("diagnostic %d not found in %q", diagIdx+1, stderr)
+}
+
+// helpTokenIndex returns where tok starts in help, or -1. A token of letters
+// only counts as a whole word: "or" is not in "for".
+func helpTokenIndex(help, tok string) int {
+	letter := func(i int) bool {
+		return i >= 0 && i < len(help) && (help[i]|0x20 >= 'a' && help[i]|0x20 <= 'z' || help[i] == '_')
+	}
+	word := strings.Trim(strings.ToLower(tok), "abcdefghijklmnopqrstuvwxyz") == ""
+	for from := 0; ; {
+		i := strings.Index(help[from:], tok)
+		if i < 0 {
+			return -1
+		}
+		i += from
+		if !word || !letter(i-1) && !letter(i+len(tok)) {
+			return i
+		}
+		from = i + 1
+	}
+}
+
+// checkHelpContent checks that help contains every token in contains, none of
+// the tokens in absent, and every token in ordered in that order (rule 13.5).
+func checkHelpContent(help string, contains, absent, ordered []string) error {
+	for _, tok := range contains {
+		if helpTokenIndex(help, tok) < 0 {
+			return fmt.Errorf("help text %q does not contain %q (13.5)", help, tok)
+		}
+	}
+	for _, tok := range absent {
+		if helpTokenIndex(help, tok) >= 0 {
+			return fmt.Errorf("help text %q must not contain %q (13.5)", help, tok)
+		}
+	}
+	pos := 0
+	for _, tok := range ordered {
+		i := helpTokenIndex(help[pos:], tok)
+		if i < 0 {
+			return fmt.Errorf("help text %q does not contain %q in order %v (13.5)", help, tok, ordered)
+		}
+		pos += i + len(tok)
+	}
+	return nil
+}
+
+// TestCheckHelpContent checks the helper that verifies required definite tokens
+// and token order in help: lines (rule 13.5).
+func TestCheckHelpContent(t *testing.T) {
+	t.Parallel()
+	code, help, err := extractDiagnosticHelp("error[E4026] a.chi:1:1: missing arms\nhelp: write arms for Red, Green\n", 0)
+	if err != nil {
+		t.Fatalf("extractDiagnosticHelp: %v", err)
+	}
+	if code != "E4026" {
+		t.Fatalf("got code %q, want E4026", code)
+	}
+	if err := checkHelpContent(help, []string{"Red"}, []string{"Blue"}, []string{"Red", "Green"}); err != nil {
+		t.Fatalf("valid help failed: %v", err)
+	}
+	checkErrSubstr(t, checkHelpContent(help, []string{"Blue"}, nil, nil), `does not contain "Blue"`)
+	checkErrSubstr(t, checkHelpContent(help, []string{"arm"}, nil, nil), `does not contain "arm"`)
+	checkErrSubstr(t, checkHelpContent(help, nil, []string{"Red"}, nil), `must not contain "Red"`)
+	checkErrSubstr(t, checkHelpContent("loop with for", []string{"or"}, nil, nil), `does not contain "or"`)
+	checkErrSubstr(t, checkHelpContent(help, nil, nil, []string{"Green", "Red"}), `does not contain "Red" in order`)
+	if err := checkExclusiveRange("write a..(b + 1)"); err != nil {
+		t.Fatalf("checkExclusiveRange failed on valid help: %v", err)
+	}
+	checkErrSubstr(t, checkExclusiveRange("no ..= operator"), `does not contain ".."`)
+	checkErrSubstr(t, checkExclusiveRange("write ... instead"), `does not contain ".."`)
+	_, _, missingErr := extractDiagnosticHelp("error[E4026] a.chi:1:1: missing arms\n", 0)
+	checkErrSubstr(t, missingErr, "has no help line")
+}
+
+// TestCompilerHelpContent checks that the compiler's help: line for each row in
+// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
+// has the expected error code and names the definite tokens required by the
+// specification.
+func TestCompilerHelpContent(t *testing.T) {
+	runner := setupCLITest(t, implConfig{
+		name: "compiler", kind: implCompiler,
+		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
+	})
+	cur := currentVersion()
+
+	for _, tc := range helpContentCases {
+		tc := tc
+		t.Run(tc.rule+"/"+tc.trigger, func(t *testing.T) {
+			t.Parallel()
+			if tc.code == "" {
+				t.Fatalf("missing expected code for %s/%s", tc.rule, tc.trigger)
+			}
+			dir := t.TempDir()
+			var baseName string
+			if tc.path != "" {
+				relPath := cur + "/" + tc.path
+				raw, err := os.ReadFile(filepath.FromSlash(relPath))
+				if err != nil {
+					t.Fatalf("reading %s: %v", relPath, err)
+				}
+				baseName, err = stageTestProgram(dir, relPath, raw)
+				if err != nil {
+					t.Fatalf("staging %s: %v", relPath, err)
+				}
+			} else {
+				baseName = "a.chi"
+				writeCLIFile(t, filepath.Join(dir, baseName), tc.src)
+			}
+
+			res := runner.execCmd(dir, runner.bin, "build", baseName, "--virtual-clock")
+			if err := runner.checkExecOK(res, 1, "build", nil); err != nil {
+				t.Fatal(err)
+			}
+			if res.stdout != "" {
+				t.Fatalf("expected empty stdout, got %q", res.stdout)
+			}
+			gotCode, help, err := extractDiagnosticHelp(res.stderr, 0)
+			if err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+			if gotCode != tc.code {
+				t.Fatal(formatFailure(fmt.Sprintf("got error code %s, want %s", gotCode, tc.code), res, nil))
+			}
+			if err := checkHelpContent(help, tc.contains, tc.absent, tc.ordered); err != nil {
+				t.Fatal(formatFailure(err.Error(), res, nil))
+			}
+			if tc.check != nil {
+				if err := tc.check(help); err != nil {
+					t.Fatal(formatFailure(err.Error(), res, nil))
+				}
+			}
+		})
+	}
+}
