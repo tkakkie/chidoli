@@ -23,12 +23,11 @@ When the suite of a new version is added beside an older one:
   the version (external-function records, or version-specific help or copy-size
   rules); otherwise the implementations take no version flag and behave the
   same. `-run` for such a program needs its path in the current version.
-- Each implementation accepts only records of its own version (18.2), and the
-  runner has the interpreter replay what the compiler wrote. While two versions
-  stand side by side, the interpreter accepts records of the current version
-  (`v0.0.7`) by default and records of the older version with
-  `--record-version v0.0.6`, which the runner passes when replaying records of
-  `v0.0.6`.
+- The compiler accepts only records of its own version (18.2), and the runner has
+  the interpreter replay what the compiler wrote. So while two versions stand
+  side by side, the interpreter takes records of one version in each run: of the
+  current one (`v0.0.7`) by default, and of the older one with
+  `--record-version v0.0.6`, which the runner passes for records of `v0.0.6`.
 
 ## Running
 

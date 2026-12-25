@@ -343,7 +343,7 @@ var cheaderFuncNames = []string{
 	"ch_res_close_calls",
 }
 
-func setupCHeaderTest(t *testing.T) (testRunner, bool) {
+func setupCHeaderTest(t *testing.T) (r testRunner, listed bool, recVer string) {
 	t.Helper()
 	const (
 		cmdDir   = "../compiler/cmd/chidoli"
@@ -362,18 +362,18 @@ func setupCHeaderTest(t *testing.T) (testRunner, bool) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, suiteVersions, "27")
+	listed = anySectionTestListed(allTests, required, suiteVersions, "27")
 	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
 		t.Skipf("no test of a 27/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
-	r := testRunner{
+	r = testRunner{
 		kind:     implCompiler,
 		bin:      buildImpl(t, cmdDir, "chidoli"),
 		interp:   buildInterp(t),
 		timeout:  processTimeout,
 		sanitize: sanitize,
 	}
-	return r, listed
+	return r, listed, compilerRecordVersion(allTests, required)
 }
 
 func checkCHeaderResult(t *testing.T, r testRunner, listed bool, err error) {
@@ -593,7 +593,7 @@ func stageCHeaderProgram(t *testing.T, dir string) string {
 //     plus negative checks verifying that changing a field type, changing a parameter type,
 //     changing a result type, or dropping const from a pointer parameter each fails C23.
 func TestCHeaderProgram(t *testing.T) {
-	r, listed := setupCHeaderTest(t)
+	r, listed, recVer := setupCHeaderTest(t)
 	hdrWant := testHeader{kind: expectRun, stdout: cheaderWantStdout}
 	stage := func(t *testing.T) (string, string, string) {
 		t.Helper()
@@ -637,7 +637,7 @@ func TestCHeaderProgram(t *testing.T) {
 		if r.sanitize != sanitizeAddress {
 			recRes := r.recordRun(dir, "main.chi", "--link", cPath)
 			checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", hdrWant))
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(recVer) {
 				repRes := r.replay(rp, dir, "main.chi", recordName)
 				if err := r.checkRuntime(repRes, "main.chi", hdrWant); err != nil {
 					checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
@@ -743,7 +743,7 @@ func extractFirstCodeBlock(t *testing.T, path string) string {
 // TestSpecificationCFiles tests rules 15.5, 27.6, Appendices C and F, and the quick reference program,
 // as well as the Font/Mark example and `void send(...)` line in 27.6 and the C11 system-header names of 15.5.
 func TestSpecificationCFiles(t *testing.T) {
-	r, listed := setupCHeaderTest(t)
+	r, listed, recVer := setupCHeaderTest(t)
 
 	appCBlocks := extractFencedBlocks(t, "../spec/v0.0.6/appendix-c-room-sample.md")
 	if len(appCBlocks) < 2 {
@@ -791,7 +791,7 @@ func TestSpecificationCFiles(t *testing.T) {
 			if r.sanitize != sanitizeAddress {
 				recRes := r.recordRun(cdir, "main.chi", "--link", "draw_tile.c")
 				checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", want))
-				for _, rp := range r.replayers() {
+				for _, rp := range r.replayersFor(recVer) {
 					repRes := r.replay(rp, cdir, "main.chi", recordName)
 					if err := r.checkRuntime(repRes, "main.chi", want); err != nil {
 						checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
@@ -923,7 +923,7 @@ func TestSpecificationCFiles(t *testing.T) {
 				if r.sanitize != sanitizeAddress {
 					recRes := r.recordRun(cdir, "main.chi", "--link", "level.c")
 					checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", tc.want))
-					for _, rp := range r.replayers() {
+					for _, rp := range r.replayersFor(recVer) {
 						repRes := r.replay(rp, cdir, "main.chi", recordName)
 						if err := r.checkRuntime(repRes, "main.chi", tc.want); err != nil {
 							checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
@@ -993,7 +993,7 @@ func TestSpecificationCFiles(t *testing.T) {
 				if r.sanitize != sanitizeAddress {
 					recRes := r.recordRun(dir, "main.chi", "--link", "level.c")
 					checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", tc.want))
-					for _, rp := range r.replayers() {
+					for _, rp := range r.replayersFor(recVer) {
 						repRes := r.replay(rp, dir, "main.chi", recordName)
 						if err := r.checkRuntime(repRes, "main.chi", tc.want); err != nil {
 							checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
