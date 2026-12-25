@@ -60,6 +60,8 @@ func TestProvedArithmeticBoundaries(t *testing.T) {
     print(byte |<< 8) // overflow check, shift check
     print(n |<< 63) // overflow check
     print(n |<< amount) // overflow check, shift check
+    print(n |<< largest) // overflow check, shift check
+    print(n |>> largest) // shift check
     print(byte >> 7)
     print(byte |>> 8) // shift check
     print(wrapping_shl(byte, 7))
@@ -274,6 +276,7 @@ func TestProvedListScopes(t *testing.T) {
             print(xs|[i]) // bounds check
 `
 	for _, tc := range []struct{ name, before, body string }{
+		{"append before loop", "    append(mut xs, 1)\n    var s: i64 = 0\n", "        s |+= xs[i] // overflow check"},
 		{"inner append", "", nested + `            print(xs|[j]) // bounds check
             append(mut xs, 1)
         }`},
