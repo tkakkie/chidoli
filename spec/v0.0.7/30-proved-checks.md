@@ -1,7 +1,8 @@
 # 30. Checks that are proved needless
 
 **30.1** Ranges. Each expression of an integer type (5.1), or of a distinct type of one (5.15), has a **range** `[l, h]`: two whole numbers, for which every value that the expression can give lies from `l` to `h`.
-The compiler finds it from the text alone, by this table. In it, the range of `a` is `[al, ah]` and that of `b` is `[bl, bh]`, both are computed without a limit of size, and the **range of the type** goes from its smallest value to its largest.
+The compiler finds it from the program alone, after names are resolved (4.3), by this table. In it, `[al, ah]` and `[bl, bh]` are the ranges of `a` and `b`, each already cut to its own type as below. The arithmetic of the table and of 30.2 has no limit of size.
+The **range of the type** goes from its smallest value to its largest. A distinct type has here the signedness, the bit width and the range of its base type.
 
 | Expression | Range |
 | --- | --- |
@@ -12,7 +13,7 @@ The compiler finds it from the text alone, by this table. In it, the range of `a
 | `a + b`, `a - b`, `-a` | `[al + bl, ah + bh]`, `[al - bh, ah - bl]`, `[-ah, -al]` |
 | `a * b` | From the smallest to the largest of `al * bl`, `al * bh`, `ah * bl`, `ah * bh` |
 | `a / b`, if `bl > 0` or `bh < 0` | From the smallest to the largest of the four quotients of `al`, `ah` by `bl`, `bh`, each truncated toward zero |
-| `a % b`, if `bl > 0` or `bh < 0` | With `m` the larger one of the absolute values of `bl` and `bh`, less 1: from the larger one of `-m` and `al`, or 0 if `al >= 0`, to the smaller one of `m` and `ah`, or 0 if `ah <= 0` |
+| `a % b`, if `bl > 0` or `bh < 0` | With `m` the larger one of the absolute values of `bl` and `bh`, less 1: from 0 if `al >= 0`, otherwise from the larger one of `-m` and `al`; to 0 if `ah <= 0`, otherwise to the smaller one of `m` and `ah` |
 | `a & b` | `[0, h]` with `h` the smaller one of `ah`, if `al >= 0`, and `bh`, if `bl >= 0`; with neither, that of the type |
 | `a >> b` | From the smallest to the largest of the four numbers `v / 2^n`, rounded toward negative infinity, for `v` = `al`, `ah` and `n` = `bl`, `bh`, also where `n` is the bit width or more: then it is -1 for a negative `v` and 0 for another one |
 | A conversion of an integer to an integer type (6.14), or from or to a distinct type (5.15) | That of its argument |
@@ -32,9 +33,9 @@ The compiler finds it from the text alone, by this table. In it, the range of `a
 5. R0104 of a conversion of an integer to an integer type, if the range of the argument lies in that of the type.
 6. R0201 of `x[i]`, if `x` has an array type, a column array type, a lanes or a mask type with `N` elements or lanes, and the range of `i` lies from 0 to `N - 1`; also if `N` is above 0 and `i` is the loop variable
    of a `for i in a..b` around it with `al >= 0` and `bh <= N`, even if the loop never runs.
-7. R0201 of `x[i]`, if `x` is the name of a slice, a column slice, a list or a string, `i` is the loop variable of a `for i in a..x.len` around it with `al >= 0`, and, if `x` is a list, the body of this `for` has no `mut` argument that is `x`.
+7. R0201 of `x[i]`, if `x` is the name of a slice, a column slice, a list or a string, `i` is the loop variable of a `for i in a..x.len` around it, of the same `x`, with `al >= 0`, and, if `x` is a list, the body of this `for` has no `mut` argument that is this `x`.
 
-For an operator, the same holds for its `op=`. Leaving a check out changes nothing that a program does, since it can never fail.
+For an operator, the same holds for its `op=`. Parentheses around any part change nothing. Leaving a check out changes nothing that a program does, since it can never fail.
 In a generic function the ranges are the same for every use, since no expression of the type of a type parameter has one.
 
 Accepted, `chidoli check --checks a.chi` writes only `a.chi:13:16: bounds check`:
