@@ -47,6 +47,13 @@ fn main() {
         let other = @storage
     }
 }`, "E6003", arenaCopy},
+		{"10.2 select with arenas", `fn main() {
+    arena a(64) {
+        arena b(64) {
+            let other = select(true, @a, b)
+        }
+    }
+}`, "E6003", arenaCopy},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			source, at := marked(t, tt.source)

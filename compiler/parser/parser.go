@@ -3,6 +3,7 @@ package parser
 
 import (
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
@@ -429,12 +430,8 @@ func (p *parser) parseType(inside bool) ast.Type {
 	name := p.expect(lexer.Identifier)
 	at := ast.At(name.Position)
 	ref := p.qualify(name, inside)
-	arity := 1
-	switch ref.Unqualified() {
-	case ast.ResultName, ast.MapName:
-		arity = 2
-	case ast.ListName, ast.OptionName, ast.PoolName, ast.HandleName:
-	default:
+	arity := builtin.Types[ref.Unqualified()].Arity
+	if arity == 0 {
 		if !p.accept("[") {
 			*tail = &ast.NamedType{At: at, Name: ref}
 			return root

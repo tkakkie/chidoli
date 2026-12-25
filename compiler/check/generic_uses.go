@@ -284,32 +284,24 @@ func (t *checkedType) spellingPrefix() string {
 			length = strconv.FormatInt(t.length, 10)
 		}
 		return prefix + "[" + length + "]"
-	case boolKind:
-		return "bool"
-	case integerKind, floatKind:
-		letter := "i"
-		if t.kind == floatKind {
-			letter = "f"
-		} else if t.unsigned {
-			letter = "u"
-		}
-		return letter + strconv.Itoa(t.bits)
+	case boolKind, integerKind, floatKind:
+		return t.declaredName
 	case optionKind:
-		return "Option"
+		return ast.OptionName
 	case resultKind:
-		return "Result"
+		return ast.ResultName
 	case handleKind:
-		return "Handle"
+		return ast.HandleName
 	case listKind:
-		return "List"
+		return ast.ListName
 	case poolKind:
-		return "Pool"
+		return ast.PoolName
 	case mapKind:
-		return "Map"
+		return ast.MapName
 	case arenaKind:
-		return "Arena"
+		return ast.ArenaName
 	case stringKind:
-		return "str"
+		return ast.StringName
 	default:
 		panic("unexpected type in a use")
 	}
