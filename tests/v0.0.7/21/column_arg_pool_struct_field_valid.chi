@@ -1,0 +1,35 @@
+// rule: 5.10, 20.2, 21.10
+// expect: run
+// stdout:
+// 3.5
+// 2.5
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+struct Body {
+    life: i64
+}
+
+struct World {
+    bodies: Pool[Body]
+    dots: soa [2]Dot
+}
+
+fn add(xs: mut []f32, by: ref []f32) {
+    for i in 0..xs.len {
+        xs[i] += by[i]
+    }
+}
+
+fn main() {
+    arena a(256) {
+        var w = World{bodies: alloc_pool(mut a, 2), dots: zeroed()}
+        w.dots[1] = Dot{x: 1.0, vx: 2.5}
+        add(mut w.dots.x, w.dots.vx)
+        print(w.dots[1].x)
+        print(w.dots[1].vx)
+    }
+}

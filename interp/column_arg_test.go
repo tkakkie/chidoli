@@ -222,6 +222,42 @@ fn main() {
 }`,
 		},
 		{
+			name: "col_and_elem_soa_slice",
+			src: `struct Dot { x: f32
+    vx: f32 }
+fn f(a: mut []f32, b: ref f32) {}
+fn main() {
+    arena a(64) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 2)
+        f(mut ps.x, ps[1].x)
+    }
+}`,
+		},
+		{
+			name: "col_and_whole_soa_slice",
+			src: `struct Dot { x: f32
+    vx: f32 }
+fn f(a: mut []f32, b: ref soa []Dot) {}
+fn main() {
+    arena a(64) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 2)
+        f(mut ps.x, ps)
+    }
+}`,
+		},
+		{
+			name: "col_and_len_soa_slice",
+			src: `struct Dot { x: f32
+    vx: f32 }
+fn f(a: mut []f32, b: i64) {}
+fn main() {
+    arena a(64) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 2)
+        f(mut ps.x, ps.len)
+    }
+}`,
+		},
+		{
 			name: "same_col_empty_soa_array",
 			src: `struct Dot { x: f32
     vx: f32 }
