@@ -16,6 +16,11 @@
 // 123.5
 // 134.5
 // 145.5
+// 10.25
+// 20.25
+// 30.25
+// 40.25
+// 45.75
 // end
 struct Dot {
     x: f32
@@ -56,5 +61,10 @@ fn main() {
         for i in 0..sl.len {
             print(sl[i].x)
         }
+    }
+
+    store4(mut ps.x, 0, load4(ps.vx, 0))
+    for i in 0..ps.len {
+        print(ps[i].x)
     }
 }

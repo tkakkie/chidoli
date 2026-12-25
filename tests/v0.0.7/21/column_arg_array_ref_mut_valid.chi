@@ -29,6 +29,10 @@
 // 111.5
 // 252.5
 // 333.5
+// 140
+// 280
+// 360
+// 1560
 // end
 struct Item {
     tag: u8
@@ -73,6 +77,20 @@ fn add_scaled(dst: mut []f64, src: ref []i32) {
     }
 }
 
+fn add_elem_tag(dst: mut []i32, tag: u8) {
+    for i in 0..dst.len {
+        dst[i] += i32(tag)
+    }
+}
+
+fn sum_pair(a: ref []i32, b: ref []i32) -> i32 {
+    var total: i32 = 0
+    for i in 0..a.len {
+        total += a[i] + b[i]
+    }
+    return total
+}
+
 fn main() {
     var ps: soa [3]Item = zeroed()
     ps[0] = Item{tag: 10, val: 100, weight: 1.5}
@@ -104,4 +122,11 @@ fn main() {
     for i in 0..ps.len {
         print(ps[i].weight)
     }
+
+    add_elem_tag(mut ps.val, ps[2].tag)
+    for i in 0..ps.len {
+        print(ps[i].val)
+    }
+
+    print(sum_pair(ps.val, ps.val))
 }

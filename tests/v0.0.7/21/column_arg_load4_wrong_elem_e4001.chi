@@ -1,0 +1,12 @@
+// rule: 21.10, 28.4
+// expect: compile-error E4001 line 10 column 19
+struct Dot {
+    x: f64
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    let v = load4(ps.x, 0)
+    print(v[0])
+}

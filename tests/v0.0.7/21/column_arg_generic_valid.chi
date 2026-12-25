@@ -11,7 +11,9 @@
 // 2.5
 // 3.5
 // 1.5
+// 31
 // 21
+// 11
 // 11
 // 3
 // 201
@@ -26,7 +28,7 @@ struct Pair {
 }
 
 struct Row {
-    id: i64
+    id: u16
     rate: f32
     pair: Pair
 }
@@ -77,7 +79,9 @@ fn main() {
 
     let p1 = first_of(ps.pair)
     swap_ends(mut ps.pair)
+    print(ps[0].pair.b)
     print(ps[1].pair.b)
+    print(ps[2].pair.b)
     print(p1.b)
 
     arena a(256) {
