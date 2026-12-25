@@ -262,7 +262,7 @@ succeed. Rule 12.2 governs shared outputs.
 
 | Idea | When |
 | --- | --- |
-| A function in which a remaining check is an error | v0.0.7, with `@noalloc`, after 2 and 3 |
+| A function in which a remaining check is an error | After checked index types (#276, #818) |
 | Resource types for which a forgotten cleanup is an error | v0.0.6, with resource types |
 | Building only changed modules, and in parallel | v0.0.6, with modules; that modules do not import each other in a circle is decided before |
 | Returning to the last good state after a stop | After v0.1.0 (D7) |

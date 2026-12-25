@@ -103,7 +103,7 @@ needed, its form is proposed then.
   overflow: the checks of `+` have no cheap form on lanes, and lanes that wrap
   silently would break the rule that only marked code wraps. No sample needs
   them yet.
-- **An alignment chosen by the program.** D30 and D31 ask about it again with
+- **An alignment chosen by the program.** D30 and D31 left the question to
   SIMD. The gains of the [trial](syntax-v0.0.7.md#what-lanes-bring) came without
   one. Asked again when a C library needs one or a measurement shows a gain.
 - **Loads with a mask, gathering from scattered indices, and swapping lanes.**
