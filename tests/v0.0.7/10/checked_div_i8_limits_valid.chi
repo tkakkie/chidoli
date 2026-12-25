@@ -1,0 +1,53 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 127
+// 1
+// 63
+// -127
+// -128
+// none
+// -64
+// 1
+// 3
+// -3
+// -3
+// 0
+// none
+// none
+// none
+// none
+// 0
+// end
+fn show(result: Option[i8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: i8 = 127
+    let low: i8 = -128
+    show(checked_div(high, 1))
+    show(checked_div(high, high))
+    show(checked_div(high, 2))
+    show(checked_div(high, -1))
+    show(checked_div(low, 1))
+    show(checked_div(low, -1))
+    show(checked_div(low, 2))
+    show(checked_div(low, low))
+    show(checked_div(7, 2))
+    show(checked_div(-7, 2))
+    show(checked_div(7, -2))
+    show(checked_div(0, 5))
+    show(checked_div(5, 0))
+    show(checked_div(0, 0))
+    show(checked_div(high, 0))
+    show(checked_div(low, 0))
+    show(checked_div(1, high))
+}

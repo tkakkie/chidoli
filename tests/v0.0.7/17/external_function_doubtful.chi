@@ -1,0 +1,9 @@
+// rule: 17.2, 4.8
+// expect: compile-error E3007 line 4 column 8
+// expect: compile-error E3001 line 8 column 11
+extern "no-name" fn draw(w: i32)
+
+fn main() {
+    draw(true)
+    print(unknown)
+}

@@ -1,0 +1,9 @@
+// rule: 2.10, 2.12
+// expect: compile-error E1003 line 7 column 9
+fn main() {
+    let a = 3
+    let b = 1
+    let m = a
+        & b
+    print(m)
+}

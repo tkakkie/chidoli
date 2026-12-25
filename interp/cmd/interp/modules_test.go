@@ -91,7 +91,7 @@ func TestCLIModulesStopsAndReplay(t *testing.T) {
 	)
 	progHash := fmt.Sprintf("%x", sha256.Sum256([]byte(hashLine)))
 	okRec := filepath.Join(tmp, "ok.rec")
-	if err := os.WriteFile(okRec, []byte("chidoli-record v0.0.6\nprogram "+progHash+"\ncall abs -3 = 3\ncall abs -4 = 4\n"), 0o644); err != nil {
+	if err := os.WriteFile(okRec, []byte("chidoli-record v0.0.7\nprogram "+progHash+"\ncall abs -3 = 3\ncall abs -4 = 4\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errOut = runCLIWithBuffers([]string{"game/ext_main.chi", "--replay", okRec})
@@ -101,7 +101,7 @@ func TestCLIModulesStopsAndReplay(t *testing.T) {
 
 	// Replay with extra line stops with R0602 at main in game/ext_main.chi:4:4.
 	leftRec := filepath.Join(tmp, "left.rec")
-	if err := os.WriteFile(leftRec, []byte("chidoli-record v0.0.6\nprogram "+progHash+"\ncall abs -3 = 3\ncall abs -4 = 4\nclock 1\n"), 0o644); err != nil {
+	if err := os.WriteFile(leftRec, []byte("chidoli-record v0.0.7\nprogram "+progHash+"\ncall abs -3 = 3\ncall abs -4 = 4\nclock 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	code, out, errOut = runCLIWithBuffers([]string{"game/ext_main.chi", "--replay", leftRec})

@@ -29,18 +29,27 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records with: the compiler
-// and, if there is one, the interpreter. Each accepts only records of the version it
-// implements (18.2), so both must move to the version of a new suite in one step;
-// or the interpreter needs a way to be told the version of a record.
+// replayers gives the implementations that r replays records of the current
+// version with.
 func (r testRunner) replayers() []replayer {
+	return r.replayersFor(currentVersion())
+}
+
+// replayersFor gives the implementations that r replays records of recordVersion
+// with: the compiler and, if there is one, the interpreter (passed
+// --record-version when recordVersion is not the current version).
+func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
 	if r.interp != "" {
-		all = append(all, replayer{name: "interpreter", bin: r.interp})
+		var args []string
+		if recordVersion != "" && recordVersion != currentVersion() {
+			args = []string{"--record-version", recordVersion}
+		}
+		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
 	}
 	return all
 }
@@ -376,9 +385,9 @@ var firstExternCalls = map[string]firstExternCall{
 	"18/record_soa_clock_valid.chi":               {"24:23", ""},
 	"18/record_soa_stop_oob_after_clock.chi":      {"18:15", ""},
 	"18/stop_record_after_calls.chi":              {"17:48", ""},
-	"v0.0.6/23/extern_same_c_name_run/main.chi":   {"11:13", ""},
-	"v0.0.6/27/call_frexp_mut_i32_run.chi":        {"15:14", ""},
-	"v0.0.6/27/call_modf_mut_f64_run.chi":         {"17:17", ""},
+	"23/extern_same_c_name_run/main.chi":          {"11:13", ""},
+	"27/call_frexp_mut_i32_run.chi":               {"15:14", ""},
+	"27/call_modf_mut_f64_run.chi":                {"17:17", ""},
 }
 
 // firstCall gives the first external call of the test at relPath.
@@ -432,7 +441,7 @@ func (r testRunner) runExternReplays(workDir, relPath string, modules []programM
 	if err := checkRecordFormForModules(ver, string(raw), modules); err != nil {
 		return err
 	}
-	replayers := r.replayers()
+	replayers := r.replayersFor(ver)
 	for _, p := range replayers {
 		if err := r.checkRuntime(r.replay(p, workDir, baseName, recordName), baseName, hdr); err != nil {
 			return fmt.Errorf("%s with --replay: %w", p.name, err)

@@ -1,0 +1,45 @@
+// rule: 21.3, 6.18
+// expect: run
+// stdout:
+// index
+// value
+// 7
+// 42
+// 99
+// index
+// value
+// 7
+// 42
+// 99
+// end
+struct Cell {
+    kind: u8
+    heat: i32
+    tag: i64
+}
+
+fn index() -> i64 {
+    print("index")
+    return 1
+}
+
+fn value() -> Cell {
+    print("value")
+    return Cell{kind: 7, heat: 42, tag: 99}
+}
+
+fn main() {
+    var ps: soa [2]Cell = zeroed()
+    ps[index()] = value()
+    print(ps[1].kind)
+    print(ps[1].heat)
+    print(ps[1].tag)
+
+    arena a(64) {
+        var sps: soa []Cell = alloc_zeroed(mut a, 2)
+        sps[index()] = value()
+        print(sps[1].kind)
+        print(sps[1].heat)
+        print(sps[1].tag)
+    }
+}

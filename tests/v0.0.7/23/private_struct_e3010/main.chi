@@ -1,0 +1,7 @@
+// rule: 23.5, 23.12, 23.13
+// expect: compile-error E3010 line 5 column 16
+import shapes
+
+fn f(p: shapes.Point) {}
+
+fn main() {}

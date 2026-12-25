@@ -1,0 +1,6 @@
+// rule: 3.2, 3.12
+// expect: compile-error E2001 line 5 column 9
+fn main() {
+    let a: [2]i64 = [1, 2]
+    a[0](1)
+}

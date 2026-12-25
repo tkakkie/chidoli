@@ -1,0 +1,11 @@
+// rule: 3.11, 15.5
+// expect: compile-error E2007 line 10 column 13
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    let a = Shape.Circle(
+        2.5,)
+}

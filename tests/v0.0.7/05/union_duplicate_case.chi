@@ -1,0 +1,8 @@
+// rule: 5.13, 5.2, 15.5
+// expect: compile-error E3002 line 5 column 5
+union Shape {
+    Circle(f32)
+    Circle(f64)
+}
+
+fn main() {}

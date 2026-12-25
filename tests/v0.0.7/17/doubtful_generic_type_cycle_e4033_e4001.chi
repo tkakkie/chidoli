@@ -1,0 +1,19 @@
+// rule: 17.2, 24.7
+// expect: compile-error E4033 line 4 column 8
+// expect: compile-error E4001 line 18 column 18
+struct First[T] {
+    next: Handle[Second[Option[T]]]
+}
+
+struct Second[U] {
+    back: Handle[First[U]]
+}
+
+fn show(s: Second[i32]) {
+    print(s.missing)
+}
+
+fn main() {
+    let a = First{next: zeroed()}
+    let n: i32 = true
+}

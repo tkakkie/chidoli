@@ -1,0 +1,11 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 10 column 5
+fn make[T](o: Option[u8], err: ref T) {
+    let r = ok_or(o, copy(err))
+}
+
+fn main() {
+    var big: [16777216]u8 = zeroed()
+    let o: Option[u8] = None
+    make(o, big)
+}

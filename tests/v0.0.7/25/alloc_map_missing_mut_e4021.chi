@@ -1,0 +1,7 @@
+// rule: 25.3, 6.20
+// expect: compile-error E4021 line 5 column 41
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(a, 3)
+    }
+}

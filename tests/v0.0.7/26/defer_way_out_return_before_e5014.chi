@@ -1,0 +1,15 @@
+// rule: 26.6, 26.5
+// expect: compile-error E5014 line 10 column 9
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(c: bool, file: move File) {
+    // Returning before defer leaves file unended on this path.
+    if c {
+        return
+    }
+    defer close_file(move file)
+}
+
+fn main() {}

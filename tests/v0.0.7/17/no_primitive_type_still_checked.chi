@@ -1,0 +1,16 @@
+// rule: 17.2, 5.10
+// expect: compile-error E3001 line 7 column 11
+// expect: compile-error E4020 line 10 column 23
+// expect: compile-error E4020 line 12 column 26
+// expect: compile-error E4020 line 14 column 28
+struct Box {
+    item: Itme
+}
+
+type Boxed = distinct Box
+
+extern "hold" fn hold(b: Box)
+
+extern "make" fn make() -> Box
+
+fn main() {}

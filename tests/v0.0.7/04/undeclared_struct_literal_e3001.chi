@@ -1,0 +1,5 @@
+// rule: 4.5, 3.6
+// expect: compile-error E3001 line 4 column 13
+fn main() {
+    let s = Missing{}
+}

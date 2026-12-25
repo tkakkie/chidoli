@@ -1,0 +1,48 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// 0
+// 1
+// 2
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn open_first(path: ref str) -> Option[Block] {
+    return None
+}
+
+fn open_second(path: ref str) -> Option[Block] {
+    return None
+}
+
+fn first(a: ref str, b: ref str) -> Option[Block] {
+    match open_first(a) {
+        Some(block) {
+            return Some(move block)
+        }
+        None {}
+    }
+    return open_second(b)
+}
+
+fn main() {
+    for i in 0..3 {
+        match first("a.txt", "b.txt") {
+            Some(block) {
+                if i == 1 {
+                    drop_block(move block)
+                    break
+                }
+                drop_block(move block)
+            }
+            None {
+                print(i)
+            }
+        }
+    }
+}

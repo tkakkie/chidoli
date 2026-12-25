@@ -1,0 +1,33 @@
+// rule: 4.1, 15.5
+// expect: run
+// stdout:
+// 1.5
+// 7
+// end
+type Meters = distinct f32
+
+type Px2 = distinct i32
+
+union Shape {
+    Circle(Meters)
+    Rect2(Px2)
+    A1b
+}
+
+fn show(shape: Shape) {
+    match shape {
+        Shape.Circle(r) {
+            print(f32(r))
+        }
+        Shape.Rect2(x2) {
+            print(i32(x2))
+        }
+        Shape.A1b {}
+    }
+}
+
+fn main() {
+    show(Shape.Circle(Meters(1.5)))
+    show(Shape.Rect2(Px2(7)))
+    show(Shape.A1b)
+}

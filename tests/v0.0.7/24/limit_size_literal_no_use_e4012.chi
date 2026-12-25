@@ -1,0 +1,12 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 9 column 13
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn unused[T](v: ref T, big: ref [9000000]u8) {
+    let p = Pair{first: copy(big), second: copy(big)}
+}
+
+fn main() {}

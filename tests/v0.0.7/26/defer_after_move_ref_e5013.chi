@@ -1,0 +1,16 @@
+// rule: 26.6, 26.5
+// expect: compile-error E5013 line 12 column 16
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn show(file: ref File) {}
+
+fn work(file: move File) {
+    // Checked where defer stands, even when the block is never left.
+    close_file(move file)
+    defer show(file)
+    for {}
+}
+
+fn main() {}

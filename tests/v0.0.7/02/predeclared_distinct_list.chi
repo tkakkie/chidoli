@@ -1,0 +1,5 @@
+// rule: 2.6, 15.5
+// expect: compile-error E3002 line 3 column 6
+type List = distinct i32
+
+fn main() {}

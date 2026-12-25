@@ -1,0 +1,21 @@
+// rule: 24.6
+// expect: run
+// stdout:
+// 1
+// end
+struct Mixed[A, B] {
+    data: [2]A
+    other: B
+}
+
+fn length[T](m: ref Mixed[[9000000]u8, T]) {
+    print(m.data.len)
+}
+
+fn unused_id[T](v: T) -> T {
+    return copy(v)
+}
+
+fn main() {
+    print(1)
+}

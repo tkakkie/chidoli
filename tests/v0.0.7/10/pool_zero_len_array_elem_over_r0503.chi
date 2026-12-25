@@ -1,0 +1,8 @@
+// rule: 10.10, 5.5, 11.2
+// expect: stop R0503 line 5 column 30
+fn main() {
+    arena a(16) {
+        var p: Pool[[0]u8] = alloc_pool(mut a, 1)
+        let h = insert(mut p, [])
+    }
+}

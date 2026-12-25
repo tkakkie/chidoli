@@ -1,0 +1,99 @@
+// rule: 21.3, 21.1
+// expect: run
+// stdout:
+// 10
+// 1.5
+// 20
+// 2.5
+// 10
+// 1.5
+// 5
+// 9
+// 6
+// 8
+// 3
+// 42
+// 10
+// 1.5
+// 5
+// 9
+// end
+struct Pair {
+    id: i32
+    len: f32
+}
+
+struct Tile {
+    kind: u8
+    links: [2]u16
+}
+
+fn swap_pairs(ps: mut soa []Pair, i: i64, j: i64) {
+    let tmp = ps[i]
+    ps[i] = ps[j]
+    ps[j] = tmp
+}
+
+fn swap_tiles(ts: mut soa []Tile, i: i64, j: i64) {
+    let tmp = copy(ts[i])
+    ts[i] = copy(ts[j])
+    ts[j] = copy(tmp)
+}
+
+fn main() {
+    let z = clock_ns()
+    let i0 = z
+    let i1 = z + 1
+
+    // Non-explicit-copy element type: self-assign, copy, swap, and field named len.
+    var pairs: soa [3]Pair = zeroed()
+    pairs[0] = Pair{id: 10, len: 1.5}
+    pairs[1] = Pair{id: 20, len: 2.5}
+    pairs[2] = Pair{id: 30, len: 42.0}
+
+    // Self-assignment keeps the element unchanged.
+    pairs[i0] = pairs[i0]
+    print(pairs[0].id)
+    print(pairs[0].len)
+
+    // Swap two elements via column slice.
+    swap_pairs(mut pairs, i0, i1)
+    print(pairs[0].id)
+    print(pairs[0].len)
+    print(pairs[1].id)
+    print(pairs[1].len)
+
+    // Explicit-copy element type: self-assign with copy, copy, swap.
+    var tiles: soa [2]Tile = zeroed()
+    tiles[0] = Tile{kind: 5, links: [9, 1]}
+    tiles[1] = Tile{kind: 6, links: [8, 2]}
+    tiles[i0] = copy(tiles[i0])
+    print(tiles[0].kind)
+    print(tiles[0].links[0])
+    swap_tiles(mut tiles, i0, i1)
+    print(tiles[0].kind)
+    print(tiles[0].links[0])
+
+    // .len is the column array's length even when the struct has a field named len.
+    print(pairs.len)
+    print(pairs[2].len)
+
+    // Same self-assign and swap on an arena-allocated column slice.
+    arena a(128) {
+        var spairs: soa []Pair = alloc_zeroed(mut a, 2)
+        spairs[0] = Pair{id: 20, len: 2.5}
+        spairs[1] = Pair{id: 10, len: 1.5}
+        spairs[i1] = spairs[i1]
+        swap_pairs(mut spairs, i0, i1)
+        print(spairs[0].id)
+        print(spairs[0].len)
+
+        var stiles: soa []Tile = alloc_zeroed(mut a, 2)
+        stiles[0] = Tile{kind: 6, links: [8, 2]}
+        stiles[1] = Tile{kind: 5, links: [9, 1]}
+        stiles[i1] = copy(stiles[i1])
+        swap_tiles(mut stiles, i0, i1)
+        print(stiles[0].kind)
+        print(stiles[0].links[0])
+    }
+}

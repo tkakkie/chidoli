@@ -1,0 +1,18 @@
+// rule: 6.12
+// expect: run
+// stdout:
+// 65
+// 67
+// 2
+// end
+fn take_u8(b: u8) -> u8 {
+    return b + 1
+}
+
+fn main() {
+    let s = "AB"
+    let b: u8 = s[0]
+    print(b)
+    print(take_u8(s[1]))
+    print(s.len)
+}

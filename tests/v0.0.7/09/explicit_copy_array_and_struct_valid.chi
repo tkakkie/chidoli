@@ -1,0 +1,50 @@
+// rule: 9.1, 9.4
+// expect: run
+// stdout:
+// 1
+// 9
+// 1
+// 11
+// 5
+// 8
+// 5
+// 15
+// end
+struct Bag {
+    items: [2]i32
+}
+
+fn bump_first(a: [2]i32) -> [2]i32 {
+    var out = copy(a)
+    out[0] += 10
+    return copy(out)
+}
+
+fn bump_bag(b: Bag) -> Bag {
+    var out = copy(b)
+    out.items[0] += 10
+    return copy(out)
+}
+
+fn main() {
+    var a: [2]i32 = [1, 2]
+    var b = copy(a)
+    b[0] = 9
+    print(a[0])
+    print(b[0])
+
+    let c = bump_first(copy(a))
+    print(a[0])
+    print(c[0])
+
+    var bag1 = Bag{items: [5, 6]}
+    var bag2: Bag = zeroed()
+    bag2 = copy(bag1)
+    bag2.items[0] = 8
+    print(bag1.items[0])
+    print(bag2.items[0])
+
+    let bag3 = bump_bag(copy(bag1))
+    print(bag1.items[0])
+    print(bag3.items[0])
+}

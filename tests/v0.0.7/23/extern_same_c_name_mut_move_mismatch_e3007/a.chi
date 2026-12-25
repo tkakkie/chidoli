@@ -1,0 +1,3 @@
+pub resource File
+
+extern "game_file" fn close(file: move File)

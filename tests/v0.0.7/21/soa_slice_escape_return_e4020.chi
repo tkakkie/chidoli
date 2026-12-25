@@ -1,0 +1,11 @@
+// rule: 21.4, 5.10
+// expect: compile-error E4020 line 7 column 26
+struct Tile {
+    x: f32
+}
+
+fn make(a: mut Arena) -> soa []Tile {
+    return alloc_zeroed(mut a, 1)
+}
+
+fn main() {}

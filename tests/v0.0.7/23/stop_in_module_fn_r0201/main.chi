@@ -1,0 +1,11 @@
+// rule: 23.12, 23.15, 11.2
+// expect: stop R0201 a.chi line 3 column 14
+// stdout:
+// 1
+// end
+import a
+
+fn main() {
+    print(1)
+    print(a.pick(2))
+}

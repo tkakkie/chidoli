@@ -1,0 +1,52 @@
+// rule: 24.4, 6.20, 20.1, 25.2
+// expect: run
+// stdout:
+// 3
+// 10
+// 2
+// 9
+// 1
+// 99
+// 1
+// 1
+// 77
+// 4
+// end
+fn slice_len[T](xs: ref []T) -> i64 {
+    return xs.len
+}
+
+fn set_first[T](xs: mut []T, v: T) {
+    xs[0] = copy(v)
+}
+
+fn main() {
+    arena a(512) {
+        var arr: [3]i32 = [1, 2, 3]
+        set_first(mut arr, 10)
+        print(slice_len(arr))
+        print(arr[0])
+
+        var lst: List[u8] = alloc_list(mut a, 4)
+        append(mut lst, 5)
+        append(mut lst, 6)
+        set_first(mut lst, 9)
+        print(slice_len(lst))
+        print(lst[0])
+
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        let h = insert(mut p, 42)
+        set_first(mut p.rows, 99)
+        print(slice_len(p.rows))
+        print(p.rows[0])
+
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let r = put(mut m, 7, 70)
+        set_first(mut m.values, 77)
+        print(slice_len(m.keys))
+        print(slice_len(m.values))
+        print(m.values[0])
+
+        print(slice_len([1, 2, 3, 4]))
+    }
+}

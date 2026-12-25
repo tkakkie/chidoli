@@ -1,0 +1,8 @@
+// rule: 26.2
+// expect: compile-error E4034 line 5 column 22
+fn make() -> Option[i64] {
+    let n: i64 = 1
+    return Some(move n)
+}
+
+fn main() {}

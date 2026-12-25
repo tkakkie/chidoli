@@ -1,0 +1,12 @@
+// rule: 26.6
+// expect: compile-error E5013 line 9 column 22
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(file: move File) -> Option[File] {
+    defer close_file(move file)
+    return Some(move file)
+}
+
+fn main() {}

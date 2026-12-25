@@ -1,0 +1,9 @@
+// rule: 7.3, 4.6
+// expect: compile-error E3005 line 8 column 5
+struct Point {
+    x: i32
+}
+
+fn main() {
+    Point = 1
+}

@@ -1,0 +1,10 @@
+// rule: 7.10
+// expect: compile-error E4024 line 5 column 9
+fn show(r: Result[i64, bool]) {
+    match r {
+        Result.Ok(v) {}
+        Err(e) {}
+    }
+}
+
+fn main() {}

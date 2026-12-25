@@ -1,0 +1,7 @@
+// rule: 4.1, 13.3
+// expect: compile-error E3003 line 3 column 4
+fn badName() {
+    print(unknown)
+}
+
+fn main() {}

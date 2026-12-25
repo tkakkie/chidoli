@@ -1,0 +1,13 @@
+// rule: 26.3, 27.2
+// expect: compile-error E6006 line 10 column 27
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_size" fn file_size(file: ref File) -> i64
+
+fn check() -> Option[i64] {
+    return Some(file_size(open_file("a")?))
+}
+
+fn main() {}

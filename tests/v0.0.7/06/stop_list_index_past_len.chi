@@ -1,0 +1,13 @@
+// rule: 6.12, 11.2
+// expect: stop R0201 line 11 column 17
+// stdout:
+// 10
+// end
+fn main() {
+    arena frame(64) {
+        var xs: List[i32] = alloc_list(mut frame, 4)
+        append(mut xs, 10)
+        print(xs[0])
+        print(xs[1])
+    }
+}

@@ -1,0 +1,11 @@
+// rule: 24.1, 4.2
+// expect: compile-error E3002 line 7 column 12
+struct Item {
+    x: i32
+}
+
+struct Box[Item] {
+    value: i32
+}
+
+fn main() {}

@@ -2,9 +2,13 @@
 
 Pass/fail tests written from the specification only. Each test refers to a
 rule number and checks the expected error code, exit code or output. The
-format is defined by section 15 of the specification.
+format is defined by section 15 of the specification. There are two versions in
+this tree:
 
-- `tests/v0.0.6/`: the conformance suite for v0.0.6 (current).
+- `tests/v0.0.6/`: the conformance suite for v0.0.6 (frozen, still used by the
+  compiler).
+- `tests/v0.0.7/`: the conformance suite for v0.0.7 (current), carried over from
+  v0.0.6; tests of the new rules follow.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
@@ -20,11 +24,11 @@ When the suite of a new version is added beside an older one:
   rules); otherwise the implementations take no version flag and behave the
   same. `-run` for such a program needs its path in the current version.
 - Each implementation accepts only records of its own version (18.2), and the
-  runner has the interpreter replay what the compiler wrote. So when a new
-  version is added, the compiler and the interpreter move to its records in the
-  same step (or the interpreter needs a way to be told the version of a record),
-  and tests of the older suite with external functions leave the compiler's list
-  then.
+  runner has the interpreter replay what the compiler wrote. While two versions
+  stand side by side, the interpreter accepts records of the current version
+  (`v0.0.7`) by default and records of the older version with
+  `--record-version v0.0.6`, which the runner passes when replaying records of
+  `v0.0.6`.
 
 ## Running
 
@@ -35,7 +39,7 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.6/16/`), runner unit
+  `tests/v0.0.6/16/` and `tests/v0.0.7/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It

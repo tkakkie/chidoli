@@ -1,0 +1,10 @@
+// rule: 26.2, 3.14
+// expect: compile-error E5008 line 6 column 18
+resource File
+
+fn work(found: move Option[File]) -> Option[File] {
+    let x = move found?
+    return Some(move x)
+}
+
+fn main() {}

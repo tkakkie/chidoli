@@ -452,7 +452,7 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 				{mem: &memObj{buf: bBuf}, off: 0},
 				{ref: &sliceView{mem: &memObj{buf: sBuf}, off: 0, elemType: TypeU8, length: 2}},
 			}
-			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil)
+			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil, DefaultRecordVersion)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -536,7 +536,7 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 				{ref: &sliceView{mem: &memObj{buf: sBuf}, off: 0, elemType: TypeU8, length: bigLen}},
 				{mem: &memObj{buf: tailBuf}, off: 0},
 			}
-			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil)
+			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil, DefaultRecordVersion)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -617,7 +617,7 @@ fn main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\ncall fill x", recordProgramHash([]byte(src)))
+	head := fmt.Sprintf("chidoli-record v0.0.7\nprogram %x\ncall fill x", recordProgramHash([]byte(src)))
 	if _, err := f.WriteString(head); err != nil {
 		t.Fatal(err)
 	}
@@ -1101,7 +1101,7 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 	t.Run("buffered_no_seek", func(t *testing.T) {
 		t.Parallel()
 		crs := &countingReadSeeker{rs: strings.NewReader(testHead + "call f x0102 = x0a0b\n")}
-		rec, err := newRecord(crs, testHash, nil)
+		rec, err := newRecord(crs, testHash, nil, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1122,7 +1122,7 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 		inHex := strings.Repeat("01", n)
 		outHex := strings.Repeat("02", n)
 		crs := &countingReadSeeker{rs: strings.NewReader(testHead + "call f x" + inHex + " = x" + outHex + "\n")}
-		rec, err := newRecord(crs, testHash, nil)
+		rec, err := newRecord(crs, testHash, nil, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}

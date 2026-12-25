@@ -1,0 +1,16 @@
+// rule: 24.7
+// expect: compile-error E4033 line 10 column 4
+// walk does not grow, so only grow is reported.
+fn walk[T](v: ref T, n: i64) {
+    if n > 0 {
+        walk(v, n - 1)
+    }
+}
+
+fn grow[T](v: T, n: i64) {
+    if n > 0 {
+        grow(Some(copy(v)), n - 1)
+    }
+}
+
+fn main() {}

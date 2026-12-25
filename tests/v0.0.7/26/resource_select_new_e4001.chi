@@ -1,0 +1,9 @@
+// rule: 26.3, 10.2
+// expect: compile-error E4001 line 8 column 26
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn main() {
+    let x = select(true, open_file("a"), open_file("b"))
+}

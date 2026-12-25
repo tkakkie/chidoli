@@ -1,0 +1,63 @@
+// rule: 23.4, 23.9, 20.1, 21.1
+// expect: run
+// stdout:
+// 5
+// 8
+// 9
+// 11
+// 14
+// end
+import shapes
+
+fn sum_soa(pts: ref soa []shapes.Point) -> i64 {
+    return pts[0].x + pts[1].y
+}
+
+fn main() {
+    let arr: [2]shapes.Point = [shapes.Point{x: 2, y: 3}, shapes.Point{x: 4, y: 5}]
+    print(arr[0].x + arr[0].y)
+    let opt: Option[shapes.Shape] = Some(shapes.Shape.Dot(8))
+    match opt {
+        Some(s) {
+            match s {
+                shapes.Shape.Dot(v) {
+                    print(v)
+                }
+                shapes.Shape.Empty {
+                    print(0)
+                }
+            }
+        }
+        None {
+            print(0)
+        }
+    }
+    arena mem(4096) {
+        var sl: []shapes.Point = alloc_zeroed(mut mem, 1)
+        sl[0] = shapes.Point{x: 9, y: 0}
+        print(sl[0].x)
+        var lst: List[shapes.Shape] = alloc_list(mut mem, 2)
+        append(mut lst, shapes.Shape.Dot(11))
+        match lst[0] {
+            shapes.Shape.Dot(v) {
+                print(v)
+            }
+            shapes.Shape.Empty {
+                print(0)
+            }
+        }
+        var pool: Pool[shapes.Point] = alloc_pool(mut mem, 2)
+        let h: Handle[shapes.Point] = insert(mut pool, shapes.Point{x: 6, y: 7})
+        match get(pool, h) {
+            Some(p) {
+                var cols: soa [2]shapes.Point = zeroed()
+                cols[0] = p
+                cols[1] = shapes.Point{x: 1, y: 8}
+                print(sum_soa(cols))
+            }
+            None {
+                print(0)
+            }
+        }
+    }
+}

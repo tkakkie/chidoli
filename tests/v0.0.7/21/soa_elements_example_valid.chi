@@ -1,0 +1,24 @@
+// rule: 21.3, 9.3
+// expect: run
+// stdout:
+// 7
+// 2
+// 7
+// end
+struct Tile {
+    kind: u8
+    height: f32
+    links: [2]u16
+}
+
+fn main() {
+    var tiles: soa [3]Tile = zeroed()
+    tiles[1].kind = 7
+    tiles[1].links[0] = 2
+    tiles[2] = copy(tiles[1])
+    print(tiles[2].kind)
+    print(tiles[2].links[0])
+    let first = copy(tiles[1])
+    tiles[1].kind = 0
+    print(first.kind)
+}

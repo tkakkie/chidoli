@@ -1,0 +1,5 @@
+import box
+
+pub fn make_box(x: i64) -> box.Box[i64] {
+    return box.Box{val: x}
+}

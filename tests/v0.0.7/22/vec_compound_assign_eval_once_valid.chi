@@ -1,0 +1,38 @@
+// rule: 22.3, 6.18
+// expect: run
+// stdout:
+// 1
+// 2
+// 1
+// 3
+// 1
+// 4
+// 1
+// 5
+// 6
+// 10
+// end
+fn pick() -> i64 {
+    print(1)
+    return 0
+}
+
+fn delta(tag: i64, x: f32, y: f32) -> Vec2 {
+    print(tag)
+    return Vec2{x: x, y: y}
+}
+
+fn factor(tag: i64, s: f32) -> f32 {
+    print(tag)
+    return s
+}
+
+fn main() {
+    var a: [1]Vec2 = [Vec2{x: 1.0, y: 2.0}]
+    a[pick()] += delta(2, 3.0, 4.0)
+    a[pick()] -= delta(3, 1.0, 1.0)
+    a[pick()] *= factor(4, 4.0)
+    a[pick()] /= factor(5, 2.0)
+    print(a[0].x)
+    print(a[0].y)
+}

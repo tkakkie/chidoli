@@ -1,0 +1,4 @@
+// rule: 24.1, 4.7
+// expect: compile-error E3006 line 4 column 4
+// Parameter x: T avoids an error E4031 on T; by 4.7 it is E3006 alone, too.
+fn main[T](x: T) {}

@@ -1,0 +1,15 @@
+// rule: 26.2, 26.3, 10.2
+// expect: compile-error E6004 line 11 column 47
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_close" fn close_file(file: move File)
+
+fn pick(found: move Option[File]) -> Option[File] {
+    // open_file("a") is no place; found is a place of a resource type.
+    let chosen = select(true, open_file("a"), found)
+    return move chosen
+}
+
+fn main() {}

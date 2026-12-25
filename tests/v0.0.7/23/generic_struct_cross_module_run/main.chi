@@ -1,0 +1,19 @@
+// rule: 23.4, 23.9, 24.2, 24.5
+// expect: run
+// stdout:
+// 12
+// 34
+// end
+import a
+import util
+
+fn read_val(h: ref util.Holder[a.Item]) -> i64 {
+    return h.val.x
+}
+
+fn main() {
+    let h1: util.Holder[a.Item] = util.Holder{val: a.Item{x: 12}}
+    let h2 = util.Holder{val: a.Item{x: 34}}
+    print(read_val(h1))
+    print(read_val(h2))
+}

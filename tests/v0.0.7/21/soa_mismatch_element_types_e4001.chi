@@ -1,0 +1,14 @@
+// rule: 21.1
+// expect: compile-error E4001 line 13 column 27
+struct Tile {
+    x: f32
+}
+
+struct Other {
+    x: f32
+}
+
+fn main() {
+    var a: soa [4]Tile = zeroed()
+    let b: soa [4]Other = a
+}

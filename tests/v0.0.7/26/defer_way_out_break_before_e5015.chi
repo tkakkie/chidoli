@@ -1,0 +1,18 @@
+// rule: 26.6, 26.5
+// expect: compile-error E5015 line 9 column 5
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(n: i64, file: move File) {
+    // With continue instead of the first break this is accepted.
+    for {
+        if clock_ns() < n {
+            break
+        }
+        defer close_file(move file)
+        break
+    }
+}
+
+fn main() {}

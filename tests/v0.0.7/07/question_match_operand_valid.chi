@@ -1,0 +1,50 @@
+// rule: 7.11, 7.10
+// expect: run
+// stdout:
+// 1.5
+// nothing
+// none
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn shape_of(n: i64) -> Option[Shape] {
+    if n == 0 {
+        return None
+    }
+    if n == 1 {
+        return Some(Shape.Nothing)
+    }
+    return Some(Shape.Circle(1.5))
+}
+
+fn show(n: i64) -> Option[i64] {
+    match shape_of(n)? {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print("nothing")
+        }
+    }
+    return Some(n)
+}
+
+fn main() {
+    match show(2) {
+        Some(v) {}
+        None {}
+    }
+    match show(1) {
+        Some(v) {}
+        None {}
+    }
+    match show(0) {
+        Some(v) {}
+        None {
+            print("none")
+        }
+    }
+}

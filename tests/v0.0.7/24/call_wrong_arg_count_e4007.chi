@@ -1,0 +1,9 @@
+// rule: 24.4, 6.19
+// expect: compile-error E4007 line 8 column 13
+fn id[T](x: T) -> T {
+    return copy(x)
+}
+
+fn main() {
+    let n = id(1, 2)
+}

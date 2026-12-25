@@ -1,0 +1,11 @@
+// rule: 26.6, 26.5
+// expect: compile-error E5014 line 9 column 1
+resource File
+
+fn show(file: ref File) {}
+
+fn work(file: move File) {
+    defer show(file)
+}
+
+fn main() {}

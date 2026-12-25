@@ -1,0 +1,16 @@
+// rule: 24.6, 5.6, 11.5
+// expect: compile-error E4012 line 15 column 5
+fn over_size[T](v: ref T) {
+    let o: Option[T] = None
+}
+
+fn over_frame[T](v: ref T) {
+    let a = copy(v)
+    let b = copy(v)
+    over_size(v)
+}
+
+fn main() {
+    var big: [16777216]u8 = zeroed()
+    over_frame(big)
+}

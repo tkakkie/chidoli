@@ -1,0 +1,11 @@
+// rule: 7.3, 4.6, 6.20
+// expect: compile-error E3005 line 10 column 11
+struct Point {
+    x: i32
+}
+
+fn f(x: mut i32) {}
+
+fn main() {
+    f(mut Point)
+}

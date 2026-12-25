@@ -1,0 +1,14 @@
+// rule: 26.2, 26.8
+// expect: compile-error E4021 line 10 column 10
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn show(file: ref File) {}
+
+fn finish(file: move File) {
+    show(move file)
+    close_file(move file)
+}
+
+fn main() {}

@@ -1,0 +1,33 @@
+// rule: 7.11
+// expect: run
+// stdout:
+// 10
+// false
+// end
+fn check(n: i64) -> Result[i64, bool] {
+    if n < 0 {
+        return Err(false)
+    }
+    return Ok(n)
+}
+
+fn twice(n: i64) -> Result[i64, bool] {
+    let v = check(n)?
+    return Ok(v * 2)
+}
+
+fn show(r: Result[i64, bool]) {
+    match r {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    show(twice(5))
+    show(twice(-5))
+}

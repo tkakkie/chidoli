@@ -1,0 +1,10 @@
+// rule: 6.20
+// expect: compile-error E4021 line 9 column 14
+fn read_ref(x: ref i32) {
+    print(x)
+}
+
+fn main() {
+    var x: i32 = 1
+    read_ref(mut x)
+}

@@ -1,0 +1,10 @@
+// rule: 7.8
+// expect: compile-error E4016 line 5 column 9
+fn sign(x: i32) -> i32 {
+    if x < 0 {
+        return
+    }
+    return 1
+}
+
+fn main() {}

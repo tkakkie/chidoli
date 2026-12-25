@@ -1,0 +1,7 @@
+// rule: 5.10
+// expect: compile-error E4020 line 4 column 11
+struct S {
+    name: str
+}
+
+fn main() {}

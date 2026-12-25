@@ -1,0 +1,14 @@
+// rule: 26.5
+// expect: compile-error E5014 line 10 column 5
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn work() -> Option[i64] {
+    for i in 0..2 {
+        let file = open_file("a")?
+    }
+    return Some(1)
+}
+
+fn main() {}

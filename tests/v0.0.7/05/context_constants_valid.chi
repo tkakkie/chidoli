@@ -1,0 +1,66 @@
+// rule: 5.16, 6.9, 15.5
+// expect: run
+// stdout:
+// 0
+// 1
+// 1
+// 1.5
+// 4
+// true
+// 1
+// end
+type Meters = distinct f32
+
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+let start: Option[i64] = None
+let unit = Meters(1.0)
+let item = Some(1)
+let shape: Shape = Shape.Circle(1.5)
+let result: Result[i64, bool] = Ok(4)
+let failure: Result[i64, bool] = Err(true)
+let raw = f32(unit)
+
+fn main() {
+    match start {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(0)
+        }
+    }
+    print(f32(unit))
+    match item {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+    match shape {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {}
+    }
+    match result {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+    match failure {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+    print(raw)
+}

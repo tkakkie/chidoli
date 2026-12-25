@@ -1,0 +1,7 @@
+// rule: 23.4, 3.23
+// expect: compile-error E3001 line 5 column 15
+import score
+
+fn f(x: score.List[i32]) {}
+
+fn main() {}

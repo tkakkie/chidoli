@@ -1,0 +1,18 @@
+// rule: 24.4
+// expect: compile-error E4001 line 17 column 25
+// T is already settled to u8 by o, so "x" is E4001 rather than E4020.
+fn value_or[T](o: Option[T], other: T) -> T {
+    match copy(o) {
+        Some(v) {
+            return copy(v)
+        }
+        None {
+            return copy(other)
+        }
+    }
+}
+
+fn main() {
+    let o: Option[u8] = None
+    let r = value_or(o, "x")
+}

@@ -1,0 +1,10 @@
+// rule: 5.13, 15.5
+// expect: compile-error E4001 line 9 column 26
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    let s = Shape.Circle(true)
+}

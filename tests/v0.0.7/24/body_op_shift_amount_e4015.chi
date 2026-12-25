@@ -1,0 +1,7 @@
+// rule: 24.3, 6.6
+// expect: compile-error E4015 line 4 column 15
+fn f[T](a: T) {
+    let b = 1 << a
+}
+
+fn main() {}

@@ -1,0 +1,16 @@
+// rule: 2.6
+// expect: run
+// stdout:
+// 3
+// end
+struct Flags {
+    copy: bool
+}
+
+fn main() {
+    let f = Flags{copy: true}
+    let print_count = 3
+    if f.copy {
+        print(print_count)
+    }
+}

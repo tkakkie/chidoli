@@ -1,0 +1,8 @@
+// rule: 25.3, 10.2
+// expect: compile-error E4007 line 6 column 19
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let old = put(mut m, 1)
+    }
+}

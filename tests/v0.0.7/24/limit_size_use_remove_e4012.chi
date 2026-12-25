@@ -1,0 +1,13 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 11 column 9
+fn drop_one[T](p: mut Pool[T], h: Handle[T]) {
+    let r = remove(mut p, h)
+}
+
+fn main() {
+    arena frame(16) {
+        var p: Pool[[16777216]u8] = alloc_pool(mut frame, 0)
+        let h: Handle[[16777216]u8] = zeroed()
+        drop_one(mut p, h)
+    }
+}

@@ -1,0 +1,5 @@
+import box
+
+pub fn read_box(b: box.Box[i64]) -> i64 {
+    return b.val
+}

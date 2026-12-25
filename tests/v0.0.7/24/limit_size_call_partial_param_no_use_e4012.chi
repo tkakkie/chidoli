@@ -1,0 +1,12 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 9 column 13
+// T stands in the result Option[Result[[2]A, B]], but not in [2][9000000]u8.
+fn both[A, B](a: ref A, b: ref B) -> Option[Result[[2]A, B]] {
+    return None
+}
+
+fn unused[T](v: ref T, big: ref [9000000]u8) {
+    let r = both(big, v)
+}
+
+fn main() {}

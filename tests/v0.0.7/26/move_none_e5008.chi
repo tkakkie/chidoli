@@ -1,0 +1,18 @@
+// rule: 26.2, 3.14
+// expect: compile-error E5008 line 17 column 15
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn keep(found: move Option[File]) {
+    match move found {
+        Some(file) {
+            close_file(move file)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    keep(move None)
+}

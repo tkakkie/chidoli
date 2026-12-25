@@ -1,0 +1,16 @@
+// rule: 17.2, 4.5, 24.2
+// expect: compile-error E3001 line 5 column 11
+// expect: compile-error E4001 line 15 column 18
+struct Box[T] {
+    item: Missing
+}
+
+fn show(b: Box[i32]) {
+    print(b.item + 1)
+    print(b.other)
+}
+
+fn main() {
+    let b = Box{item: 1}
+    let n: i32 = 1.5
+}

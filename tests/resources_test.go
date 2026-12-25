@@ -1530,8 +1530,8 @@ func TestResources(t *testing.T) {
 		t.Fatalf("%s: %v", listFile, err)
 	}
 	runAll := os.Getenv("CHIDOLI_ALL") == "1"
-	if !anySectionTestListed(allTests, required, []string{resourceVersion}, "26") && !runAll {
-		t.Skipf("no test of %s/26/ listed in %s; set CHIDOLI_ALL=1 to run", resourceVersion, listFile)
+	if !anySectionTestListed(allTests, required, suiteVersions, "26") && !runAll {
+		t.Skipf("no test of a 26/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 
 	link := testdataLinkPath(t, "resources.c")

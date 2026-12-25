@@ -1,0 +1,9 @@
+// rule: 10.10, 11.2
+// expect: stop R0503 line 7 column 24
+fn main() {
+    arena a(8) {
+        let s1: []u8 = alloc_zeroed(mut a, 1)
+        let p: Pool[i64] = alloc_pool(mut a, 0)
+        let s2: []u8 = alloc_zeroed(mut a, 1)
+    }
+}

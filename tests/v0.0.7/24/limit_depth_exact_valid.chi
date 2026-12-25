@@ -1,0 +1,33 @@
+// rule: 24.6, 5.6
+// expect: run
+// stdout:
+// 0
+// end
+struct D10[T] {
+    v: [1][1][1][1][1][1][1][1][1]T
+}
+
+struct D100[T] {
+    v: [1][1][1][1][1][1][1][1][1]D10[D10[D10[D10[D10[D10[D10[D10[D10[T]]]]]]]]]
+}
+
+struct D999[T] {
+    v: [1][1][1][1][1][1][1][1]D10[D10[D10[D10[D10[D10[D10[D10[D10[D100[D100[D100[D100[D100[D100[D100[D100[D100[T]]]]]]]]]]]]]]]]]]
+}
+
+fn wrap[T](v: ref T) -> i64 {
+    let o: Option[D999[T]] = None
+    match copy(o) {
+        Some(x) {
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn main() {
+    let x: u8 = 0
+    print(wrap(x))
+}

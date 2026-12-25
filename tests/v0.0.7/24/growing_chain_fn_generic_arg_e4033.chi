@@ -1,0 +1,14 @@
+// rule: 24.7
+// expect: compile-error E4033 line 7 column 4
+struct Box[T] {
+    value: T
+}
+
+fn grow[T](b: ref Box[T], n: i64) {
+    if n > 0 {
+        let wrapped = Box{value: copy(b)}
+        grow(wrapped, n - 1)
+    }
+}
+
+fn main() {}

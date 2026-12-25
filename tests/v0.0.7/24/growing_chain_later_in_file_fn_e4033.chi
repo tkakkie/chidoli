@@ -1,0 +1,20 @@
+// rule: 24.7
+// expect: compile-error E4033 line 8 column 4
+// entry calls into the circle but is not in it, so loop_a is reported.
+fn entry[T](v: ref T, n: i64) {
+    loop_a(v, n)
+}
+
+fn loop_a[T](v: ref T, n: i64) {
+    if n > 0 {
+        loop_b(Some(copy(v)), n - 1)
+    }
+}
+
+fn loop_b[U](v: U, n: i64) {
+    if n > 0 {
+        loop_a(v, n - 1)
+    }
+}
+
+fn main() {}

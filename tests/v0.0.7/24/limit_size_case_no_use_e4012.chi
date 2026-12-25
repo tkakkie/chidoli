@@ -1,0 +1,11 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 8 column 13
+union Boxed[A] {
+    One(A)
+}
+
+fn unused[T](v: ref T, big: ref [16777216]u8) {
+    let c = Boxed.One(copy(big))
+}
+
+fn main() {}

@@ -1,0 +1,3 @@
+pub fn fc() {
+    print(missing_c)
+}

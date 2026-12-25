@@ -1,0 +1,19 @@
+// rule: 18.2, 18.4, 15.3
+// expect: run
+// stdout:
+// 0
+// 1000
+// 5
+// 2000
+// 6
+// end
+extern "abs" fn absolute(x: i32) -> i32
+
+fn main() {
+    for i in 0..2 {
+        print(clock_ns())
+    }
+    print(absolute(-5))
+    print(clock_ns())
+    print(absolute(-6))
+}

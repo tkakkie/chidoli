@@ -1,0 +1,5 @@
+// rule: 23.5, 3.23
+// expect: compile-error E2001 line 3 column 5
+pub pub fn f() {}
+
+fn main() {}

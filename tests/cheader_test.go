@@ -362,9 +362,9 @@ func setupCHeaderTest(t *testing.T) (testRunner, bool) {
 	if err != nil {
 		t.Fatalf("%s: %v", listFile, err)
 	}
-	listed := anySectionTestListed(allTests, required, []string{"v0.0.6"}, "27")
+	listed := anySectionTestListed(allTests, required, suiteVersions, "27")
 	if !listed && os.Getenv("CHIDOLI_ALL") != "1" {
-		t.Skipf("no test of v0.0.6/27/ listed in %s; set CHIDOLI_ALL=1 to run", listFile)
+		t.Skipf("no test of a 27/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 	r := testRunner{
 		kind:     implCompiler,

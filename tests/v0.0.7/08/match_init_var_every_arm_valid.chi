@@ -1,0 +1,27 @@
+// rule: 8.1, 7.10
+// expect: run
+// stdout:
+// 2
+// end
+union Light {
+    Red
+    Amber(i32)
+    Green(bool)
+}
+
+fn main() {
+    let light = Light.Amber(2)
+    var code: i32
+    match light {
+        Light.Red {
+            code = 1
+        }
+        Light.Amber(n) {
+            code = n
+        }
+        Light.Green(on) {
+            code = 3
+        }
+    }
+    print(code)
+}

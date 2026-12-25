@@ -1,0 +1,20 @@
+// rule: 7.12, 7.8
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// end
+fn f(early: bool) {
+    defer print(2)
+    print(1)
+    if early {
+        return
+    }
+    print("not here")
+}
+
+fn main() {
+    f(true)
+    print(3)
+}

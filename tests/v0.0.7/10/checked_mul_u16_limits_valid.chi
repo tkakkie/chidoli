@@ -1,0 +1,37 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 65535
+// 0
+// none
+// 65534
+// none
+// 0
+// 0
+// 0
+// 0
+// end
+fn show(result: Option[u16]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: u16 = 65535
+    let low: u16 = 0
+    show(checked_mul(high, 1))
+    show(checked_mul(high, low))
+    show(checked_mul(high, 2))
+    show(checked_mul(32767, 2))
+    show(checked_mul(32768, 2))
+    show(checked_mul(low, 1))
+    show(checked_mul(low, low))
+    show(checked_mul(low, 2))
+    show(checked_mul(low, high))
+}

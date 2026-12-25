@@ -1,0 +1,15 @@
+// rule: 26.4
+// expect: compile-error E5016 line 11 column 42
+resource File
+
+fn pass_file(file: move File) -> File {
+    return move file
+}
+
+fn work(file: move File) -> Option[File] {
+    // Some is skipped, so ? comes from pass_file, not move file.
+    let next = Some(pass_file(move file))?
+    return Some(move next)
+}
+
+fn main() {}

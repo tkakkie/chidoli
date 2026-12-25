@@ -1,0 +1,13 @@
+// rule: 21.4, 6.19, 6.20
+// expect: compile-error E4001 line 12 column 10
+struct Particle {
+    x: f32
+    y: f32
+}
+
+fn take(x: ref i32) {}
+
+fn main() {
+    var ps: soa [2]Particle = zeroed()
+    take(ps[0])
+}

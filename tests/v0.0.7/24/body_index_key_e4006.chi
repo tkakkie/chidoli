@@ -1,0 +1,8 @@
+// rule: 24.3, 6.12
+// expect: compile-error E4006 line 5 column 16
+fn f[T](a: T) {
+    let arr: [2]i32 = [1, 2]
+    let v = arr[a]
+}
+
+fn main() {}

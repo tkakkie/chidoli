@@ -1,0 +1,7 @@
+// rule: 26.5
+// expect: compile-error E5014 line 5 column 29
+resource File
+
+fn forget(file: move File) {}
+
+fn main() {}

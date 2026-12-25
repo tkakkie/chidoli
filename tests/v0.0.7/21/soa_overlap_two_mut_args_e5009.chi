@@ -1,0 +1,18 @@
+// rule: 21.4, 8.7, 13.3
+// expect: compile-error E5009 line 17 column 14
+struct Pair {
+    x: f32
+    y: f32
+}
+
+struct Particle {
+    pos: Pair
+    vel: Pair
+}
+
+fn pair_mut(a: mut Pair, b: mut Pair) {}
+
+fn main() {
+    var ps: soa [2]Particle = zeroed()
+    pair_mut(mut ps[0].pos, mut ps[1].pos)
+}

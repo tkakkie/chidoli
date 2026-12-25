@@ -1,0 +1,7 @@
+// rule: 23.12, 23.15, 11.2, 11.3
+// expect: stop R0401 a.chi line 5 column 7
+import a
+
+fn main() {
+    a.outer()
+}

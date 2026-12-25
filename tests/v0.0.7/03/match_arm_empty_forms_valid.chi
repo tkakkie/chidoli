@@ -1,0 +1,35 @@
+// rule: 3.10, 15.5
+// expect: run
+// stdout:
+// 5
+// end
+union Shape {
+    A
+    B
+    C
+    D
+    E(i32)
+}
+
+fn show(shape: Shape) {
+    match shape {
+        Shape.A {}
+        Shape.B { }
+        Shape.C {
+        }
+        Shape.D {
+            // nothing
+        }
+        Shape.E(n) {
+            print(n)
+        }
+    }
+}
+
+fn main() {
+    show(Shape.A)
+    show(Shape.B)
+    show(Shape.C)
+    show(Shape.D)
+    show(Shape.E(5))
+}

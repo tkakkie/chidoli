@@ -1,0 +1,9 @@
+// rule: 3.14, 13.3
+// expect: compile-error E5008 line 8 column 11
+fn f(p: mut i32) {}
+
+fn main() {
+    var a: i32 = 1
+    var b: i32 = 2
+    f(mut a + b)
+}
