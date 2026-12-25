@@ -26,7 +26,11 @@ Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
 
 Every measured `chidoli build` passes `--no-cache` (15.7) so no build
-is reused (12.9).
+is reused (12.9). Earlier outputs are removed before each measured run
+(outside the timed part), and every successful build must produce a new,
+non-empty executable and, with `--emit-c`, a non-empty regular C file.
+Compile-error runs (2a and 2b) set `CC` to a stand-in that leaves a marker
+and fail if the C compiler is invoked.
 
 ## Running
 
@@ -72,7 +76,10 @@ go test ./bench/...
   the larger IQR; it is re-measured once and is a regression only if it counts
   again and both slowdowns are at least 10% of the baseline median
   ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
-  Baseline items that fail report `no baseline`.
+  Baseline items that fail in the first measurement report `no baseline`; a
+  baseline that worked in the first measurement and fails during slowdown re-measurement keeps the
+  first result in the report (`slowdown (re-measurement failed)`) and is a
+  measurement failure (exit `2`).
 - `-scale`: multiply time targets (never item 4 ratios) by
   `calibration time / referenceCalibration`, and divide the throughput target
   of item 1 by it. Without it, absolute targets are used and the calibration
@@ -109,8 +116,8 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | --- | --- | --- |
 | 1 | Front end: `BenchmarkFrontEnd` of `./compiler` (Program 1,000, 5,000, 10,000 and 50,000 lines; LongFunction 300 and 3,000 lines), median and IQR of the lines per second of each run, with lines counted by `gen.Measure` (LongFunction 300 has 319), and of the allocated bytes per run (recorded, no target) | 200,000 lines/s |
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
-| 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
-| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its error on the right line | 100 ms |
+| 2a | Start-up: `chidoli build` on a file whose first token is a lexical error, without invoking `CC` | 20 ms |
+| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its `E4001` error at the exact line and column and without invoking `CC` | 100 ms |
 | 3 | Full `chidoli build` (including C compilation) of Appendices A to F (C and F with `--link`), G (v0.0.7), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, Modules 10,000 (three modules with `--link`), and Lanes 1,000 | G 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
 | 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (of all modules), across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, Modules 10,000, and Lanes 1,000 | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
