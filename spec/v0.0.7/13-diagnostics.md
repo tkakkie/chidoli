@@ -42,7 +42,7 @@ within a declaration one is chosen by phase and then as below:
    struct fields, array lengths, global constants, `main` (E3006), and the
    limit on global constants of 12.6.
 5. Names, types and copies in function bodies: E3xxx, E4xxx (except
-   E4019), E5003, E5010, E5012, E5008 for `.len` and swizzles, E6xxx, E7xxx, 24.6 for bodies.
+   E4019), E5003, E5010, E5012, E5008 for `.len`, swizzles, lanes, E6xxx, E7xxx, 24.6 for bodies.
 6. Initialization and flow in function bodies, and frame costs: E5001,
    E5002, E5004–E5007, E5009, E5011, E4019.
 7. 24.6 as stated, 24.7 for functions, and the column limit of 12.6.
@@ -108,9 +108,9 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
 call has no other shape error), the field list of a struct literal (E4008), an expected type that
-is not an array type for an array literal (21.5) or `filled` (but 28.1), or not a value type for `zeroed` (E4001), no expected
-type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for an
-`alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
+is not an array type for an array literal (21.5), or not a value type for `zeroed` (E4001), no expected
+type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for
+`filled`, an `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
 argument against a parameter, a field against its type, an element against
 an element type). So `f(0, unknown)` with `fn f(x: i32)` has E4007 and
@@ -196,7 +196,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (also at the ends of 23 to 29; not all rules are named here):
+**13.4** Compile error codes (also at the ends of 23 to 28; not all rules are named here):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |

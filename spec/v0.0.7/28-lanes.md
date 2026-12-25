@@ -12,7 +12,7 @@ The first two are the **lanes types**, the other two the **mask types**. The val
 
 They are value types (5.9) of the depth 0 (5.6), no explicit-copy types (5.7), and may stand wherever a value type may
 (5.10). None of them is a primitive type, a struct or an array. So none stands after `distinct`, as a key of a map (25.1),
-as the element of a column array (21.1) or, at any depth, in the type of an external function (27.1): all E4020. They have
+as the element of a column array or slice (21.1) or, at any depth, in the type of an external function (27.1): all E4020. They have
 no fields, `len` included (E4005), no conversion (E4014 for `f32(v)`, E3005 for `f32x8(x)`) and no `print` (E4001).
 
 `zeroed()` gives lanes that are all `0.0`, or `false`. `filled(x)` with an expected lanes or mask type is accepted too: `x`
@@ -43,8 +43,8 @@ of a lane, and never regroups them.
 `a += b`, `a -= b`, `a *= b`, `a /= b`, `m &= n` and `m |= n` follow 7.3 and 6.18. The place is evaluated once, and its old
 value is read as a whole before any lane is written. The operators are allowed in constant expressions.
 
-The operands are typed as 6.2 says, with no exception for a single number: they are a pair, and the expected type of the whole
-is expected for both, but not for a comparison. Every other operator follows 6.4 as it stands, whose table has no lanes and no
+The operands are typed as 6.2 says, or 22.4 beside a vector, with no exception for a single number: they are a pair, and the expected type of the whole
+is expected for both, but not for a comparison. Every other operator follows 6.4 as it stands: two operands of a pair with different types are E4001. Its table has no lanes and no
 masks: `%`, `^`, the operators of the first two rows on masks, those of the last two on lanes, and `and`, `or` and `not` on
 either are **E4002**. So is a shift, `<<=` and `>>=` included, whose left operand is of such a type; as its right operand, that type is E4015. A mask is no condition (E4003, 7.5).
 
@@ -152,9 +152,8 @@ Rejected, in that `main`, the loads after `let w =`: `load4(xs)` (E4007), `load4
   expected type, an operand whose own type is a mask type passes too. So `select(m & n, a, b)` and `select(~m, a, b)` are accepted, and
   `select(zeroed(), 1, 2)` still has a `bool`. If the first argument is then a `bool`, the call is that of 10.1, which takes lanes and masks as
   any other value type. If it is a mask, the call is that of the table.
-- `a` and `b` are a pair with the expected type of the whole (6.2) in both forms. With a mask, if they are a pair without an error and
-  their type is no lanes or mask type with as many lanes as `m`, that is E4001 at the operand typed first. If the first argument has an error
-  or an unknown type, this is not checked (13.3).
+- `a` and `b` are a pair with the expected type of the whole (6.2), 10.2 holds for them, and the type of the call is that of the pair. This is so in both forms, and also if the first argument has an error or an unknown type. With a mask, if they are a pair without an error and
+  their type is no lanes or mask type with as many lanes as `m`, that is E4001 at the operand typed first.
 - Both `a` and `b` are always evaluated (10.3), so a `select` does not guard a load that is out of bounds.
 - As for the other built-ins, a wrong number of arguments is E4007, an unused result E4017 (7.4), and a call in a constant expression
   E7002 (6.9).
@@ -188,7 +187,7 @@ expected type (E4009 at `filled`), `any_of(v)` and `any_of(true)` (E4001 at the 
 | `f32x4`, `f32x8` | `typedef struct { float e[4]; } chd_f32x4;` and the same with `e[8]` as `chd_f32x8` |
 | `boolx4`, `boolx8` | `typedef struct { int32_t e[4]; } chd_boolx4;` and the same with `e[8]` as `chd_boolx8`. A lane is 0 for `false` and -1 for `true`, and never another number |
 
-- The C asserts the sizes and the alignments of 28.1, as 14.3 says, for each of these types that it uses. Each is stored in this form everywhere: in variables, elements, fields, parameters and results.
+- The C asserts the sizes and the alignments of 28.1, as 14.3 says, for each of these types that it uses. Each is stored in this form everywhere: in variables, elements, fields, parameters and results. A parameter without a mode is read through the pointer at each use, as a struct is (14.7).
 - An operator, `sqrt`, `select` and `filled` evaluate their operands into temporaries (14.6) and then compute every lane into a temporary that holds the
   result. For `op=` the result is stored after all its lanes are computed. The C may compute four lanes at once, in a local type
   `float` or `int32_t` with `__attribute__((vector_size(16)))`, which Clang and GCC define on every platform of 1.3 and whose operators work lane by
@@ -211,8 +210,9 @@ With the flags of 14.9, C does what 22.1 asks for these types too. The accepted 
 
 | Trigger | Code | Help |
 | --- | --- | --- |
-| A number beside lanes in an operator of 28.2 (`v * 2.0`, `v < x`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`. |
-| `f32x8(x)`, and the same with the other three types | E3005 | Write `let v: f32x8 = filled(x)`, or load the lanes with `load8(xs, i)`. |
+| The two operands of an operator or `op=` have different types, one of them `f32x4` or `f32x8` and the other a number type (`v * 2.0`, `x < v`, `v += 2.0`) | E4001 | Spread the number first: `let all: f32x8 = filled(x)`. |
+| `f32x8(...)` or `f32x4(...)` | E3005 | Write `let v: f32x8 = filled(x)`, or load the lanes with `load8(xs, i)`. |
+| `boolx8(...)` or `boolx4(...)` | E3005 | Write `let m: boolx8 = filled(x)`, or compare lanes. |
 | `filled` or `zeroed` beside lanes in a comparison | E4009 | A comparison does not give its operands a type. Bind the value first: `let limit: f32x8 = filled(x)`. |
 | A mask as a condition or as the argument of `assert`, or as an operand of `and`, `or` or `not` | E4003, E4001, E4002 | A mask has a `bool` for each lane. Ask `any_of(m)` or `all_of(m)`; join masks with `&`, `\|` and `~`. |
 | A target or `mut` argument whose chain contains the index of a lane (28.3) | E5008 | A lane is a value. Write the numbers into an array and load it, or choose lanes with `select`. |
