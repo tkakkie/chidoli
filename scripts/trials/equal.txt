@@ -1,0 +1,3 @@
+# Faults that change no meaning, so no test can notice them. The trials
+# (main.go) leave them out. An entry is the line that the report of a run
+# prints, below a comment with the reason; an empty line ends the comment.

@@ -18,7 +18,7 @@ changes. Work on a branch with your prefix and open a pull request to `main`.
 ## Rules for everyone
 
 - Never change `docs/decisions.md`, `docs/workflow.md`,
-  `docs/review-tiers.md`, `docs/codebase-review.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `docs/review-tiers.md`, `docs/codebase-review.md`, `docs/fault-trials.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
   `scripts/` or `LICENSE`.
 - Write everything in English: code, comments, docs, commit messages, pull
   requests.

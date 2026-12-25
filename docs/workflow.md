@@ -154,7 +154,7 @@ or issue of the milestone is open, `non-blocking` included, or while
   which paths each branch prefix may touch
   ([`scripts/check-paths.sh`](../scripts/check-paths.sh)).
 - No agent may change the **protected paths**: `docs/decisions.md`,
-  `docs/workflow.md`, `docs/review-tiers.md`, `docs/codebase-review.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
+  `docs/workflow.md`, `docs/review-tiers.md`, `docs/codebase-review.md`, `docs/fault-trials.md`, `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`,
   `scripts/` or `LICENSE`. Only Claude Code may edit inbox files (to answer
   questions); the others may only add them, and none may delete one.
 - Conformance tests, UB checks on generated C, comparison with the
@@ -355,6 +355,7 @@ maintainer.
    confirmed miss first opens or keeps a blocking `found-in-review` issue,
    and a pass clears it; then the result goes, with the run id, in an App comment on #487, open
    or closed, which marks the run done.
+   [Trials](fault-trials.md) are read.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
    1. An open issue for a failure on `main` whose fix has not started:
@@ -592,14 +593,14 @@ specification".
   builds.
 - **A time budget.** Five minutes is the target for a pull-request run;
   when runs regularly take longer, the slow job is split or moved to a later
-  tier. Ten minutes is the hard limit for one job. A new push to a pull
+  tier. Ten minutes is the hard limit for one job, [trials](fault-trials.md) apart. A new push to a pull
   request cancels the run it replaces.
 
 ### Other limits
 
 - **Dependencies.** The compiler and the interpreter use only the Go
   standard library. `go.mod` and `go.sum` are code-owned: the implementer
-  may change them, but the maintainer approves the pull request.
+  may change them; the maintainer approves that.
 - **Pull request size.** One topic per pull request, about 400 changed lines
   at most, not counting test files. A larger change is split, or its
   description says why it cannot be.

@@ -1,0 +1,41 @@
+name: trials
+
+# Puts faults into the compiler and the interpreter and counts how many the
+# tests notice (docs/fault-trials.md). Apart from the other checks: nothing
+# waits for this workflow.
+on:
+  schedule:
+    - cron: "47 19 * * *"
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: The order of the faults (default is the number of the run)
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  trials:
+    # On the branch of a pull request a failure would count as one of its checks.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # The program ends itself after 40 minutes, so that its report is kept.
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Try faults
+        env:
+          SEED: ${{ inputs.seed || github.run_number }}
+        run: go run ./scripts/trials -seed "$SEED" -time 40m -json "$RUNNER_TEMP/trials.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trials
+          path: ${{ runner.temp }}/trials.json
+          retention-days: 90
