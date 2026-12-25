@@ -296,6 +296,7 @@ func (c *checker) drainPendingTypes() {
 				savedEnv, savedMod := c.typeEnv, c.curMod
 				c.typeEnv, c.curMod = f.env, f.mod
 				f.ht.Elem = c.resolveType(f.elem)
+				f.ht.elemKey = ""
 				c.typeEnv, c.curMod = savedEnv, savedMod
 			}
 		}
@@ -487,10 +488,18 @@ type formalTypeKey struct {
 	te   TypeExpr
 }
 
+type unifyFastEntry struct {
+	arg      *Type
+	bindings []*Type
+}
+
 type formalTypeEntry struct {
-	deps   []string
-	fixed  *Type
-	byArgs map[string]*Type
+	deps       []string
+	fixed      *Type
+	byArgs     map[string]*Type
+	unifyByArg map[string][]*Type
+	unifyFast  [4]unifyFastEntry
+	unifyNext  int
 }
 
 func collectTypeParamDeps(te TypeExpr, tpSet map[string]bool, seen map[string]bool) {
@@ -629,6 +638,7 @@ func (c *checker) resolveFormalType(decl any, declMod *Module, typeParams []stri
 // actual, settling unsettled type parameters in tpSet and verifying already
 // settled ones and concrete structure (24.4 rule 4).
 func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool, settled map[string]*Type, argPos Pos) {
+	c.stats.unifyVisits++
 	if actual == nil {
 		failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
 	}
@@ -733,11 +743,63 @@ func (c *checker) unifyTypeExpr(te TypeExpr, actual *Type, tpSet map[string]bool
 	}
 }
 
+func (c *checker) applyUnifyBindings(deps []string, bindings []*Type, settled map[string]*Type, argPos Pos) {
+	for i, tp := range deps {
+		if prev, ok := settled[tp]; ok {
+			if !prev.Equal(bindings[i]) {
+				failf("E4001: argument type mismatch for %s at %d:%d", tp, argPos.Line, argPos.Col)
+			}
+			continue
+		}
+		settled[tp] = bindings[i]
+	}
+}
+
+func (c *checker) unifyFormalType(entry *formalTypeEntry, declMod *Module, ptExpr TypeExpr, argTyp *Type, tpSet map[string]bool, settled map[string]*Type, argPos Pos) {
+	if argTyp == nil {
+		failf("E4001: argument type mismatch at %d:%d", argPos.Line, argPos.Col)
+	}
+	for i := range entry.unifyFast {
+		if entry.unifyFast[i].arg == argTyp {
+			c.applyUnifyBindings(entry.deps, entry.unifyFast[i].bindings, settled, argPos)
+			return
+		}
+	}
+	var argKey string
+	if entry.unifyByArg != nil {
+		argKey = typeKey(argTyp)
+		if bindings, ok := entry.unifyByArg[argKey]; ok {
+			entry.unifyFast[entry.unifyNext] = unifyFastEntry{arg: argTyp, bindings: bindings}
+			entry.unifyNext = (entry.unifyNext + 1) % len(entry.unifyFast)
+			c.applyUnifyBindings(entry.deps, bindings, settled, argPos)
+			return
+		}
+	}
+	callerMod := c.curMod
+	c.curMod = declMod
+	c.unifyTypeExpr(ptExpr, argTyp, tpSet, settled, argPos)
+	c.curMod = callerMod
+	if c.canCacheFormalType() {
+		bindings := make([]*Type, len(entry.deps))
+		for i, tp := range entry.deps {
+			bindings[i] = settled[tp]
+		}
+		if entry.unifyByArg == nil {
+			entry.unifyByArg = make(map[string][]*Type)
+		}
+		if argKey == "" {
+			argKey = typeKey(argTyp)
+		}
+		entry.unifyByArg[argKey] = bindings
+		entry.unifyFast[entry.unifyNext] = unifyFastEntry{arg: argTyp, bindings: bindings}
+		entry.unifyNext = (entry.unifyNext + 1) % len(entry.unifyFast)
+	}
+}
+
 // settleTypeParams types args in the three-group order of 24.4 and returns the
 // settled concrete type arguments for typeParams. Parameter types are resolved
 // in declMod while arguments are checked in the caller's module.
 func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []string, paramTypes []TypeExpr, paramModes []ParamMode, args []Expr, callPos Pos) []*Type {
-	callerMod := c.curMod
 	tpSet := make(map[string]bool, len(typeParams))
 	for _, tp := range typeParams {
 		tpSet[tp] = true
@@ -818,9 +880,7 @@ func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []strin
 			} else {
 				argTyp = c.checkExpr(arg, nil)
 			}
-			c.curMod = declMod
-			c.unifyTypeExpr(ptExpr, argTyp, tpSet, settled, argPos)
-			c.curMod = callerMod
+			c.unifyFormalType(entry, declMod, ptExpr, argTyp, tpSet, settled, argPos)
 		}
 	}
 

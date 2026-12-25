@@ -1,9 +1,12 @@
 package interp
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
+	"syscall"
 )
 
 const maxModules = 1024
@@ -40,13 +43,54 @@ func LoadProgram(mainPath string) (*Program, error) {
 	mods := []*Module{mainMod}
 	byName := make(map[string]*Module)
 	var dirEntries map[string]bool
+	dirCaseSensitive := false
+	readDir := dirPart
+	if readDir == "" {
+		readDir = "."
+	}
 
 	for i := 0; i < len(mods); i++ {
 		cur := mods[i]
 		if cur.Prog == nil {
 			entryName := cur.Name + ".chi"
-			if !dirEntries[entryName] {
-				return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
+			if i == 1 {
+				// 23.2: a directory that cannot be read is a usage error, also
+				// when no name in it is read below.
+				d, err := os.Open(readDir)
+				if err != nil {
+					return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
+				}
+				d.Close()
+			}
+			if dirEntries != nil {
+				if !dirEntries[entryName] {
+					return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
+				}
+			} else {
+				_, err := os.Lstat(cur.Path)
+				if err != nil {
+					// The longest names of modules are too long for a file.
+					if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENAMETOOLONG) {
+						return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
+					}
+					return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read %s: %v", cur.Path, err)}
+				}
+				if !dirCaseSensitive {
+					_, altErr := os.Lstat(dirPart + cur.Name + ".CHI")
+					// Two files with these names say nothing: some mounts
+					// ignore case and still number each spelling apart.
+					if errors.Is(altErr, os.ErrNotExist) {
+						dirCaseSensitive = true
+					} else {
+						dirEntries, err = readChiDirEntries(readDir)
+						if err != nil {
+							return nil, err
+						}
+						if !dirEntries[entryName] {
+							return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
+						}
+					}
+				}
 			}
 			src, err := readModuleFile(cur.Path)
 			if err != nil {
@@ -68,20 +112,6 @@ func LoadProgram(mainPath string) (*Program, error) {
 			}
 			if len(mods) >= maxModules {
 				return nil, &LoadError{Msg: fmt.Sprintf("E9001: %s:%d:%d: program exceeds %d modules", cur.Path, imp.Pos.Line, imp.Pos.Col, maxModules)}
-			}
-			if dirEntries == nil {
-				readDir := dirPart
-				if readDir == "" {
-					readDir = "."
-				}
-				entries, err := os.ReadDir(readDir)
-				if err != nil {
-					return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
-				}
-				dirEntries = make(map[string]bool, len(entries))
-				for _, e := range entries {
-					dirEntries[e.Name()] = true
-				}
 			}
 			m := &Module{Name: imp.Name, Path: modPath}
 			byName[imp.Name] = m
@@ -121,6 +151,29 @@ func LoadProgram(mainPath string) (*Program, error) {
 
 	mainProg.Modules = mods
 	return mainProg, nil
+}
+
+func readChiDirEntries(readDir string) (map[string]bool, error) {
+	f, err := os.Open(readDir)
+	if err != nil {
+		return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
+	}
+	defer f.Close()
+	dirEntries := make(map[string]bool)
+	for {
+		names, err := f.Readdirnames(256)
+		for _, name := range names {
+			if strings.HasSuffix(name, ".chi") {
+				dirEntries[name] = true
+			}
+		}
+		if err == io.EOF {
+			return dirEntries, nil
+		}
+		if err != nil {
+			return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
+		}
+	}
 }
 
 func readModuleFile(path string) ([]byte, error) {

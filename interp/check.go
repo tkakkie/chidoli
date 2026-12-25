@@ -23,6 +23,7 @@ type checkStats struct {
 	placeVisits   uint64
 	typesMade     uint64
 	arrayLenEvals uint64
+	unifyVisits   uint64
 }
 
 type handleFixup struct {
