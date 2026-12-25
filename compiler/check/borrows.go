@@ -106,6 +106,9 @@ collect:
 		switch n := ungroup(node).(type) {
 		case *ast.Field:
 			steps = append(steps, placeStep{field: n.Name.Text})
+			if len(steps) == 1 && f.expression(n).place == ColumnPlace {
+				steps = append(steps, placeStep{})
+			}
 			node = n.Base
 		case *ast.Index:
 			steps = append(steps, placeStep{}) // All indices match.

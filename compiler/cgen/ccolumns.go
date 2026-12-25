@@ -2,11 +2,35 @@ package cgen
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
+
+func (g *generator) borrowColumn(at lexer.Position, field *ast.Field, member int, mode lexer.Kind, want check.Type) string {
+	sequence := g.body.Expression(field.Base).Type
+	base := g.access(field.Base, mode)
+	pointer := fmt.Sprintf("(%s *)", g.elementType(want.Elem()))
+	if sequence.Kind() == check.ArrayKind {
+		data := "0"
+		if sequence.Length() != 0 {
+			data = pointer + base.member(user(field.Name.Text)+"[0]").address()
+		}
+		return g.viewHeader(at, want, data, strconv.FormatInt(sequence.Length(), 10))
+	}
+	length := base.member("len").load()
+	offset := "0"
+	if member != 0 {
+		offset = g.columnAccessOffset(sequence, length, member, want.Elem().Align())
+	}
+	// The conditional guards offset computation and pointer arithmetic for
+	// empty slices, whose data pointer can be null.
+	data := fmt.Sprintf("%s ? %s(void *)(%s + %s) : 0", length, pointer, base.member("p").load(), offset)
+	return g.viewHeader(at, want, data, length)
+}
 
 func (g *generator) emitColumnArrayType(t check.Type, name string) {
 	count := g.program.FieldCount(t.Elem())

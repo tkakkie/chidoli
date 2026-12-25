@@ -1,0 +1,48 @@
+// rule: 29.2, 29.3, 7.12, 10.10, 25.3
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 99
+// 0
+// 0
+// end
+fn finish() {
+    print(99)
+}
+
+@noalloc
+fn work(p: mut Pool[i64], m: mut Map[i32, i64]) {
+    defer finish()
+    let h = insert(mut p, 10)
+    match set(mut p, h, 20) {
+        Some(old) {
+            print(old)
+        }
+        None {}
+    }
+    match remove(mut p, h) {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+    let prev = put(mut m, 1, 30)
+    match remove(mut m, 1) {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    arena storage(512) {
+        var p: Pool[i64] = alloc_pool(mut storage, 4)
+        var m: Map[i32, i64] = alloc_map(mut storage, 4)
+        work(mut p, mut m)
+        print(p.rows.len)
+        print(m.values.len)
+    }
+}

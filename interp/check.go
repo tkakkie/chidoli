@@ -423,6 +423,9 @@ func (c *checker) resolveType(te TypeExpr) *Type {
 			if pt := PrimitiveType(t.Name); pt != nil {
 				return pt
 			}
+			if lt := LanesOrMaskType(t.Name); lt != nil {
+				return lt
+			}
 			if t.Name == "str" {
 				return TypeStr
 			}
@@ -1201,9 +1204,13 @@ doneSpine:
 	if len(spine) == 0 {
 		switch x.Op {
 		case TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq:
-			c.checkPair(x.Left, x.Right, nil)
-			x.Typ = TypeBool
-			return TypeBool
+			lt := c.checkPair(x.Left, x.Right, nil)
+			if lt.IsLanes() {
+				x.Typ = lt.MaskType()
+			} else {
+				x.Typ = TypeBool
+			}
+			return x.Typ
 		case TokStar, TokSlash:
 			x.Typ = c.checkMulDiv(x, expected)
 			return x.Typ
@@ -1229,8 +1236,13 @@ doneSpine:
 			} else {
 				c.checkExpr(b.Right, nil)
 			}
-			b.Typ = TypeBool
-			lt = TypeBool
+			if lt.IsLanes() {
+				b.Typ = lt.MaskType()
+				lt = b.Typ
+			} else {
+				b.Typ = TypeBool
+				lt = TypeBool
+			}
 		case TokShl, TokShr:
 			b.Typ = lt
 			c.checkDefaultExpected(b.Right, TypeU32)
@@ -1534,7 +1546,8 @@ checkBase:
 			}
 			c.checkDefaultExpected(x.Index, TypeI64)
 			switch bt.Kind {
-			case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues:
+			case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyPoolRows, TyMapKeys, TyMapValues,
+				TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 				x.Typ = bt.Elem
 			case TyStr:
 				x.Typ = TypeU8
@@ -1792,7 +1805,11 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 	case CallAssert:
 		c.checkExpr(args[0], TypeBool)
 	case CallSelect:
-		c.checkExpr(args[0], TypeBool)
+		ct := c.checkExpr(args[0], TypeBool)
+		if !ct.IsMask() && ct.Kind != TyBool {
+			pos := exprPos(args[0])
+			failf("E4001: select condition must be bool or mask at %d:%d", pos.Line, pos.Col)
+		}
 		if expected != nil && expected.IsNoCopy() {
 			failf("E4001: select requires value expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
@@ -1800,6 +1817,10 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 			call.Typ = c.checkSelectNoExpected(args[1], args[2])
 		} else {
 			call.Typ = c.checkPair(args[1], args[2], expected)
+		}
+		if ct.IsMask() && (!call.Typ.IsLanesOrMask() || call.Typ.Len != ct.Len) {
+			pos := exprPos(args[1])
+			failf("E4001: select with mask requires matching lanes or mask operands at %d:%d", pos.Line, pos.Col)
 		}
 	case CallCopy:
 		call.Typ = args[0].GetType()
@@ -1815,8 +1836,8 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		if expected == nil {
 			failf("E4009: filled() without expected type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
-		if expected.Kind != TyArray && expected.Kind != TySoaArray {
-			failf("E4001: filled() without expected array type at %d:%d", call.NamePos.Line, call.NamePos.Col)
+		if expected.Kind != TyArray && expected.Kind != TySoaArray && !expected.IsLanesOrMask() {
+			failf("E4001: filled() without expected array, lanes or mask type at %d:%d", call.NamePos.Line, call.NamePos.Col)
 		}
 		call.Typ = expected
 		c.checkExpr(args[0], expected.Elem)
@@ -1948,9 +1969,9 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		call.Typ = TypeVec3
 	case CallSqrt:
 		t := c.checkExpr(args[0], expected)
-		if t.Kind != TyF32 && t.Kind != TyF64 {
+		if t.Kind != TyF32 && t.Kind != TyF64 && !t.IsLanes() {
 			pos := exprPos(args[0])
-			failf("E4001: sqrt() requires f32 or f64 at %d:%d", pos.Line, pos.Col)
+			failf("E4001: sqrt() requires f32, f64 or lanes at %d:%d", pos.Line, pos.Col)
 		}
 		call.Typ = t
 	case CallAllocMap:
@@ -1971,6 +1992,42 @@ func (c *checker) checkBuiltin(call *CallExpr, kind CallKind, expected *Type) *T
 		c.checkExpr(args[1], mt.Key)
 		c.checkExpr(args[2], mt.Elem)
 		call.Typ = NewOptionType(mt.Elem)
+	case CallLoad4, CallLoad8:
+		it := c.checkDefaultExpected(args[1], TypeI64)
+		if !it.IsInt() {
+			pos := exprPos(args[1])
+			failf("E4001: %s() index must be an integer at %d:%d", call.Name, pos.Line, pos.Col)
+		}
+		if kind == CallLoad4 {
+			call.Typ = TypeF32x4
+		} else {
+			call.Typ = TypeF32x8
+		}
+	case CallStore4, CallStore8:
+		it := c.checkDefaultExpected(args[1], TypeI64)
+		if !it.IsInt() {
+			pos := exprPos(args[1])
+			failf("E4001: %s() index must be an integer at %d:%d", call.Name, pos.Line, pos.Col)
+		}
+		if kind == CallStore4 {
+			c.checkExpr(args[2], TypeF32x4)
+		} else {
+			c.checkExpr(args[2], TypeF32x8)
+		}
+	case CallAnyOf, CallAllOf:
+		mt := c.checkExpr(args[0], nil)
+		if !mt.IsMask() {
+			pos := exprPos(args[0])
+			failf("E4001: %s() requires a mask at %d:%d", call.Name, pos.Line, pos.Col)
+		}
+		call.Typ = TypeBool
+	case CallCountOf:
+		mt := c.checkExpr(args[0], nil)
+		if !mt.IsMask() {
+			pos := exprPos(args[0])
+			failf("E4001: count_of() requires a mask at %d:%d", pos.Line, pos.Col)
+		}
+		call.Typ = TypeI64
 	default:
 		panic(fmt.Sprintf("unexpected built-in CallKind: %d", kind))
 	}
@@ -2040,6 +2097,9 @@ func isPlace(e Expr, visits *uint64) bool {
 		case *IndexExpr:
 			if x.placeState != memoUnknown {
 				res = x.placeState == memoTrue
+			} else if x.Base.GetType() != nil && x.Base.GetType().IsLanesOrMask() {
+				x.placeState = memoFalse
+				res = false
 			} else {
 				path = append(path, x)
 				cur = x.Base

@@ -1,0 +1,32 @@
+// rule: 28.4, 6.17, 6.21
+// expect: run
+// stdout:
+// 1
+// 2
+// 3
+// 0
+// 7
+// 7
+// end
+fn pick_row() -> i64 {
+    print(1)
+    return 1
+}
+
+fn pick_idx() -> i64 {
+    print(2)
+    return 1
+}
+
+fn make_val() -> f32x8 {
+    print(3)
+    return filled(7.0)
+}
+
+fn main() {
+    var grid: [2][9]f32 = zeroed()
+    store8(mut grid[pick_row()], pick_idx(), make_val())
+    print(grid[1][0])
+    print(grid[1][1])
+    print(grid[1][8])
+}

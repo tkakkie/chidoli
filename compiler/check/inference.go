@@ -182,6 +182,9 @@ func (c *checker) inferArgument(i int, arg inferenceArgument, settled []*checked
 				if result.layoutMismatch && !literal {
 					help = sequenceLayoutHelp
 				}
+				if columnHelp := c.columnLengthHelp(arg.node, e.typ, arg.param); columnHelp != "" {
+					help = columnHelp
+				}
 				c.error(anchor(arg.node), result.code, "type mismatch", help)
 				e = invalid()
 			case "E4020":

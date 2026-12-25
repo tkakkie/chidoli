@@ -246,13 +246,14 @@ const (
 	OrdinaryPlace
 	RowsPlace
 	ColumnElementPlace
+	ColumnPlace
 )
 
 func (k PlaceKind) IsPlace() bool {
 	switch k {
 	case NotPlace:
 		return false
-	case OrdinaryPlace, RowsPlace, ColumnElementPlace:
+	case OrdinaryPlace, RowsPlace, ColumnElementPlace, ColumnPlace:
 		return true
 	default:
 		panic("unexpected place kind")
@@ -269,7 +270,7 @@ type Expression struct {
 	Borrowed bool
 	Stable   bool
 	Swizzle  string
-	Member   int // Struct field index or union case tag.
+	Member   int // Struct field or column index, or union case tag.
 }
 
 func (b *Body) Expression(e ast.Expr) Expression {

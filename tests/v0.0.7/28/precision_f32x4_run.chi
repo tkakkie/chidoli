@@ -1,0 +1,31 @@
+// rule: 28.2, 22.1, 12.4
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 1.66666663
+// 2.33333325
+// 1.66666663
+// 2.33333325
+// end
+fn mul_add(a: f32x4, b: f32x4, c: f32x4) -> f32x4 {
+    return a * b + c
+}
+
+fn main() {
+    let a: f32x4 = filled(1.0000001192092896)
+    let b: f32x4 = filled(0.9999999403953552)
+    let c: f32x4 = filled(-1.0)
+    print((a * b + c)[0])
+    let r = mul_add(a, b, c)
+    print(r[0])
+    print(r[3])
+
+    let num = load4([5.0, 7.0, 5.0, 7.0], 0)
+    let den: f32x4 = filled(3.0)
+    let q = num / den
+    for k in 0..4 {
+        print(q[k])
+    }
+}

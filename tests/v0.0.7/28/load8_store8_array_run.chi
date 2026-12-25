@@ -1,0 +1,40 @@
+// rule: 28.4, 6.20
+// expect: run
+// stdout:
+// 1
+// 8
+// 3
+// 10
+// 1
+// 11
+// 12
+// 13
+// 14
+// 15
+// 16
+// 17
+// 18
+// 10
+// 21
+// 28
+// end
+fn main() {
+    var xs: [10]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    let i0: u8 = 0
+    let i2: i32 = 2
+    let first = load8(xs, i0)
+    print(first[0])
+    print(first[7])
+    let last = load8(xs, i2)
+    print(last[0])
+    print(last[7])
+    let idx: u64 = 1
+    let vals = load8([11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0], 0)
+    store8(mut xs, idx, vals)
+    for k in 0..10 {
+        print(xs[k])
+    }
+    let lit = load8([21.0, 22.0, 23.0, 24.0, 25.0, 26.0, 27.0, 28.0], 0)
+    print(lit[0])
+    print(lit[7])
+}

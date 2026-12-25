@@ -1,0 +1,51 @@
+// rule: 28.2, 7.3, 6.18
+// expect: run
+// stdout:
+// 1.5
+// 1
+// 5
+// 8
+// 1
+// 2
+// 3
+// 4
+// 0.5
+// -2
+// 6
+// 16
+// 1
+// 2
+// 3
+// 4
+// 99
+// 3
+// 4
+// 5
+// 6
+// end
+fn pick() -> i64 {
+    print(99)
+    return 1
+}
+
+fn show4(v: f32x4) {
+    for k in 0..4 {
+        print(v[k])
+    }
+}
+
+fn main() {
+    var v = load4([1.0, 2.0, 3.0, 4.0], 0)
+    let d = load4([0.5, -1.0, 2.0, 4.0], 0)
+    v += d
+    show4(v)
+    v -= d
+    show4(v)
+    v *= d
+    show4(v)
+    v /= d
+    show4(v)
+    var arr: [2]f32x4 = [zeroed(), load4([1.0, 2.0, 3.0, 4.0], 0)]
+    arr[pick()] += filled(2.0)
+    show4(arr[1])
+}
