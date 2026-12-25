@@ -515,11 +515,11 @@ extern "close_f" fn close_f(f: move File)
 func TestResourceRecordSyntaxValidation(t *testing.T) {
 	t.Parallel()
 	hash := strings.Repeat("a", 64)
-	validV6 := []string{
+	goodLines := []string{
 		"call f #1 = #9223372036854775807\n",
 		"call f = none\n",
 	}
-	invalidV6 := []string{
+	badLines := []string{
 		"call f #0 =\n",
 		"call f #01 =\n",
 		"call f #9223372036854775808 =\n",
@@ -527,13 +527,13 @@ func TestResourceRecordSyntaxValidation(t *testing.T) {
 		"call f #-1 =\n",
 	}
 	for _, ver := range []string{"v0.0.6", "v0.0.7"} {
-		for _, line := range validV6 {
+		for _, line := range goodLines {
 			rec := "chidoli-record " + ver + "\nprogram " + hash + "\n" + line
 			if _, err := checkRecordVersion(strings.NewReader(rec), ver); err != nil {
 				t.Fatalf("expected valid %s record for %q, got %v", ver, line, err)
 			}
 		}
-		for _, line := range invalidV6 {
+		for _, line := range badLines {
 			rec := "chidoli-record " + ver + "\nprogram " + hash + "\n" + line
 			if _, err := checkRecordVersion(strings.NewReader(rec), ver); err == nil {
 				t.Fatalf("expected invalid %s record for %q", ver, line)

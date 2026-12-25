@@ -322,7 +322,7 @@ func TestInterpCLI(t *testing.T) {
 		{"unknown_option", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
 		}, []string{"--sanitize", "ok.chi"}},
-		{"unknown_record_version_option", func(t *testing.T, dir string) {
+		{"record_version_without_replay", func(t *testing.T, dir string) {
 			writeCLIFile(t, filepath.Join(dir, "ok.chi"), cliValidProgram)
 		}, []string{"--record-version", "v0.0.5", "ok.chi"}},
 		{"unknown_short_option", func(t *testing.T, dir string) {

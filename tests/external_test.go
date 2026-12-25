@@ -29,12 +29,6 @@ type replayer struct {
 	args      []string // what stands before the source file
 }
 
-// replayers gives the implementations that r replays records of the current
-// version with.
-func (r testRunner) replayers() []replayer {
-	return r.replayersFor(currentVersion())
-}
-
 // replayersFor gives the implementations that r replays records of recordVersion
 // with: the compiler and, if there is one, the interpreter (passed
 // --record-version when recordVersion is not the current version).
@@ -572,12 +566,24 @@ func TestExternHelperProcess(t *testing.T) {
 	impl, rest, _ := strings.Cut(args, " ")
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
-	if strings.HasPrefix(rest, "--record-version") {
-		end(2, "", "usage error: unknown option --record-version\n")
+	// Records are of the current version, but with this fault of the version before
+	// it. Of that the runner tells the interpreter, and only the interpreter.
+	head := recordHead(source)
+	option := ""
+	if is("record_version_before") {
+		before := versionBefore(currentVersion())
+		head = strings.Replace(head, currentVersion(), before, 1)
+		option = "--record-version " + before + " "
+	}
+	replays := strings.Contains(rest, " --replay ")
+	if after, ok := strings.CutPrefix(rest, option); replays && impl == "interpreter" && ok {
+		rest = after
+	} else if replays && impl == "interpreter" || strings.Contains(rest, "--record-version") {
+		end(2, "", fmt.Sprintf("usage error: %s with %q, want the option %q\n", impl, rest, option))
 	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
-		record := recordHead(source) + lines
+		record := head + lines
 		switch fault {
 		case "record_hash":
 			record = recordHead([]byte("other")) + lines
@@ -591,8 +597,6 @@ func TestExternHelperProcess(t *testing.T) {
 			record = recordHead(source) + "clock 0\ncall abs 0x4018000000000000 x0000000 = 0x3fe8000000000000 x03000000\n"
 		case "record_no_call":
 			record = recordHead(source) + "clock 0\n"
-		case "record_version_before":
-			record = strings.Replace(record, currentVersion(), versionBefore(currentVersion()), 1)
 		}
 		if !is("record_missing") {
 			if err := os.WriteFile("run.rec", []byte(record), 0o644); err != nil {
@@ -615,7 +619,7 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(0, fullOut, "")
 	case "sample.chi --replay cut.rec":
-		if cut, err := os.ReadFile("cut.rec"); err != nil || string(cut) != recordHead(source)+"clock 0\n" {
+		if cut, err := os.ReadFile("cut.rec"); err != nil || string(cut) != head+"clock 0\n" {
 			end(3, "", "the record is not cut off before its first call")
 		}
 		stop := "stop[R0601] sample.chi:13:11: no line left\n"
@@ -643,7 +647,7 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(101, "0\n", stop)
 	case "sample.chi --replay misfit.rec":
-		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != recordHead(source)+"clock 0\n"+misfitLine {
+		if misfit, err := os.ReadFile("misfit.rec"); err != nil || string(misfit) != head+"clock 0\n"+misfitLine {
 			end(3, "", "the first call line is not replaced")
 		}
 		if is("misfit_stdout") || is("no_output_both") {
@@ -883,6 +887,16 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 		}
 		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
 		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
+	}
+	// It takes one of its own version, which the interpreter is told, but not the compiler.
+	{
+		env := []string{
+			"CHIDOLI_FAKE_HELPER=extern",
+			"CHIDOLI_FAKE_FAULT=record_version_before",
+			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
+		}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "")
 	}
 	// The interpreter alone accepts the end at the first external call only there,
 	// and only with the output before it.

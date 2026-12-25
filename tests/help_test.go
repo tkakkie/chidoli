@@ -809,6 +809,14 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	if !ok {
 		return helpUnclassified
 	}
+	// The rows of 28.7, and those of 21.7 and 25.7 for a lanes type as an element
+	// or a key: which one holds is not to be read from the place of the error alone.
+	switch want.code {
+	case "E3005", "E4001", "E4002", "E4003", "E4009", "E4020", "E5008":
+		if usesLanes(src) {
+			return helpUnclassified
+		}
+	}
 	switch want.code {
 	case "E1003":
 		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'"} {
@@ -855,16 +863,10 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		if !bytes.Contains(src, []byte("Vec2")) && !bytes.Contains(src, []byte("Vec3")) && !bytes.Contains(src, []byte("Vec4")) && !hasGenericFn(src) {
 			return helpNotDue
 		}
-	case "E4003":
-		if !bytes.Contains(src, []byte("boolx4")) && !bytes.Contains(src, []byte("boolx8")) && !bytes.Contains(src, []byte("f32x4")) && !bytes.Contains(src, []byte("f32x8")) {
-			return helpNotDue
-		}
+	case "E4003", "E4009":
+		return helpNotDue // only 28.7 has rows
 	case "E4005":
-		if !hasGenericFn(src) && !containsWord(src, "Map") {
-			return helpNotDue
-		}
-	case "E4009":
-		if !bytes.Contains(src, []byte("f32x4")) && !bytes.Contains(src, []byte("f32x8")) && !bytes.Contains(src, []byte("boolx4")) && !bytes.Contains(src, []byte("boolx8")) {
+		if !hasGenericFn(src) && !containsWord(src, "Map") && (!containsWord(src, "soa") || versionOf(relPath) == "v0.0.6") {
 			return helpNotDue
 		}
 	case "E4020":
@@ -888,6 +890,17 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	}
 	return helpUnclassified
+}
+
+// usesLanes reports whether src names a type of lanes or masks (28.1) or a
+// built-in that gives or takes one (28.4, 28.5).
+func usesLanes(src []byte) bool {
+	for _, w := range []string{"f32x4", "f32x8", "boolx4", "boolx8", "load4", "load8", "store4", "store8", "any_of", "all_of", "count_of"} {
+		if containsWord(src, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseSpec135Codes extracts the error codes listed in the 13.5 table of
@@ -1186,6 +1199,11 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"not_generic_e4005", "fn get_x(a: P) {\n    let v = a.x[0]\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpNotDue},
 		{"import_e4005", "import level\n\nfn main() {\n    let n = level.start().len\n}\n", expectedError{code: "E4005", line: 4, column: 27}, helpUnclassified},
 		{"import_uninit_e4022", "import level\n\nfn f() {\n    var file: level.File\n}\n", expectedError{code: "E4022", line: 4, column: 9}, helpUnclassified},
+		{"mask_condition_e4003", "fn main() {\n    let m: boolx4 = zeroed()\n    if m {}\n}\n", expectedError{code: "E4003", line: 3, column: 8}, helpUnclassified},
+		{"loaded_condition_e4003", "fn f(xs: ref []f32) {\n    if load4(xs, 0) < load4(xs, 1) {}\n}\n", expectedError{code: "E4003", line: 2, column: 8}, helpUnclassified},
+		{"filled_alone_e4009", "fn main() {\n    let v = filled(1.0)\n}\n", expectedError{code: "E4009", line: 2, column: 13}, helpNotDue},
+		{"scalar_condition_e4003", "fn main() {\n    if 1 {}\n}\n", expectedError{code: "E4003", line: 2, column: 8}, helpNotDue},
+		{"column_value_e4005", "fn f(ps: ref soa []P) {\n    print(ps.x)\n}\n", expectedError{code: "E4005", line: 2, column: 14}, helpUnclassified},
 		{"generic_eq_e4002", "fn same[T](a: T, b: T) -> bool {\n    return a == b\n}\n", expectedError{code: "E4002", line: 2, column: 14}, helpUnclassified},
 		{"generic_field_e4005", "fn get_x[T](a: T) {\n    let v = a.x\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpUnclassified},
 		{"map_len_e4005", "fn f(m: ref Map[u8, i64]) {\n    let n = m.len\n}\n", expectedError{code: "E4005", line: 2, column: 15}, helpUnclassified},
@@ -1298,6 +1316,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"question_question", "02/op_question_question_e1003.chi", 0},
 		{"unary_amp", "02/disallowed_unary_amp.chi", 0},
 		{"single_quote", "02/disallowed_single_quote.chi", 0},
+		{"at_sign", "02/disallowed_at.chi", 0},
 		// E2001
 		{"ternary", "03/disallowed_ternary.chi", 0},
 		{"type_without_distinct", "03/distinct_without_distinct.chi", 0},
@@ -1361,6 +1380,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"soa_bad_elem_e4020", "21/soa_element_primitive_e4020.chi", 0},
 		{"soa_borrow_elem_e5012", "21/soa_borrow_mut_elem_e5012.chi", 0},
 		{"soa_layout_mismatch_e4001", "21/soa_mismatch_array_type_e4001.chi", 0},
+		{"soa_column_value_e4005", "21/soa_column_whole_access_e4005.chi", 0},
 		// 22.7
 		{"vec_mul_vec_e4002", "22/vec2_mul_vec2_e4002.chi", 0},
 		{"vec_div_vec_e4002", "22/vec2_div_vec2_e4002.chi", 0},
