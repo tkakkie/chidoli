@@ -29,6 +29,9 @@ func TestDeterminism(t *testing.T) {
 			t.Fatalf("Modules(1000) file %d is not deterministic", i)
 		}
 	}
+	if !bytes.Equal(Lanes(1000), Lanes(1000)) {
+		t.Fatal("Lanes(1000) is not deterministic")
+	}
 }
 
 func TestLineCountsAndLimits(t *testing.T) {
@@ -72,6 +75,20 @@ func TestLineCountsAndLimits(t *testing.T) {
 	checkCanonicalLayout(t, "AppendixE", AppendixE())
 	for _, f := range AppendixF() {
 		checkCanonicalLayout(t, "AppendixF/"+f.Name, f.Src)
+	}
+	checkCanonicalLayout(t, "AppendixG", AppendixG())
+
+	for _, n := range []int{200, 1000} {
+		src := Lanes(n)
+		st := Measure(src)
+		if st.Lines != n {
+			t.Errorf("Lanes(%d): got %d non-blank lines, want %d", n, st.Lines, n)
+		}
+		if err := checkSourceLimits(st); err != nil {
+			t.Errorf("Lanes(%d): %v", n, err)
+		}
+		checkCanonicalLayout(t, fmt.Sprintf("Lanes(%d)", n), src)
+		checkFuncLengths(t, fmt.Sprintf("Lanes(%d)", n), src, 10, 50)
 	}
 
 	for _, n := range []int{200, 10000} {
@@ -214,6 +231,19 @@ func TestAppendixFMatchesSpec(t *testing.T) {
 	}
 }
 
+// TestAppendixGMatchesSpec checks that the sample of v0.0.7 is the code block
+// of Appendix G.
+func TestAppendixGMatchesSpec(t *testing.T) {
+	specPath := filepath.Join("..", "..", "spec", "v0.0.7", "appendix-g-lanes-sample.md")
+	blocks := fencedBlocks(t, specPath)
+	if len(blocks) != 1 {
+		t.Fatalf("%s: %d code blocks, want 1", specPath, len(blocks))
+	}
+	if !bytes.Equal(AppendixG(), blocks[0]) {
+		t.Fatalf("AppendixG() differs from first code block in %s", specPath)
+	}
+}
+
 func TestLateError4KeepsTotalDecl(t *testing.T) {
 	src := string(LateError(4))
 	want := "fn main() {\n    var total: i64 = true\n    print(total)\n}\n"
@@ -291,7 +321,7 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 		indent := len(line) - len(trimmed)
 
 		effectiveDepth := depth
-		if strings.HasPrefix(trimmed, "}") {
+		if strings.HasPrefix(trimmed, "}") || strings.HasPrefix(trimmed, "]") {
 			effectiveDepth--
 		}
 		if indent != effectiveDepth*4 {
@@ -306,6 +336,12 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 					// Zero or one blank line allowed between consecutive global lets or imports (16.2).
 				} else if prevTopKind == "comment" {
 					// Top-level comments attach directly to the following line.
+				} else if prevTopKind == "mark" {
+					// A @noalloc mark stands directly before its declaration (16.2, 29.1).
+					if blankRun != 0 {
+						t.Errorf("%s:%d: want 0 blank lines after @noalloc, got %d", name, lineNo, blankRun)
+						return
+					}
 				} else if blankRun != 1 {
 					t.Errorf("%s:%d: want 1 blank line before top-level decl, got %d", name, lineNo, blankRun)
 					return
@@ -316,10 +352,10 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 		blankRun = 0
 
 		// Update block depth.
-		if strings.HasPrefix(trimmed, "}") {
+		if strings.HasPrefix(trimmed, "}") || strings.HasPrefix(trimmed, "]") {
 			depth--
 		}
-		if strings.HasSuffix(trimmed, "{") && !strings.HasSuffix(trimmed, "{}") {
+		if (strings.HasSuffix(trimmed, "{") && !strings.HasSuffix(trimmed, "{}")) || strings.HasSuffix(trimmed, "[") {
 			depth++
 		}
 	}
@@ -340,6 +376,8 @@ func topDeclKind(trimmed string) string {
 		return "let"
 	case strings.HasPrefix(trimmed, "//"):
 		return "comment"
+	case trimmed == "@noalloc":
+		return "mark"
 	default:
 		return "other"
 	}
@@ -560,6 +598,75 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		}
 		if want := "1\n0\n4\n2\n"; string(out) != want {
 			t.Fatalf("appendix_f (with level.txt) printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("appendix_g.chi", func(t *testing.T) {
+		p := filepath.Join(tmp, "appendix_g.chi")
+		if err := os.WriteFile(p, AppendixG(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmtCmd := exec.Command(bin, "fmt", "--check", "appendix_g.chi")
+		fmtCmd.Dir = tmp
+		if out, err := fmtCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check appendix_g.chi failed: %v\n%s", err, out)
+		}
+		chkCmd := exec.Command(bin, "check", "appendix_g.chi")
+		chkCmd.Dir = tmp
+		if out, err := chkCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli check appendix_g.chi failed: %v\n%s", err, out)
+		}
+		exePath := filepath.Join(tmp, "appendix_g")
+		cmd := exec.Command(bin, "build", "appendix_g.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build appendix_g.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_g failed: %v\n%s", err, out)
+		}
+		// The output that Appendix G gives.
+		want := "129\n129\n8\n8\n11\n11\ntrue\n"
+		if string(out) != want {
+			t.Fatalf("appendix_g printed %q, want %q", out, want)
+		}
+	})
+
+	t.Run("lanes_1k.chi", func(t *testing.T) {
+		src := Lanes(1000)
+		p := filepath.Join(tmp, "lanes_1k.chi")
+		if err := os.WriteFile(p, src, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		fmtCmd := exec.Command(bin, "fmt", "--check", "lanes_1k.chi")
+		fmtCmd.Dir = tmp
+		if out, err := fmtCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli fmt --check lanes_1k.chi failed: %v\n%s", err, out)
+		}
+		got, err := os.ReadFile(p)
+		if err != nil || !bytes.Equal(got, src) {
+			t.Fatalf("chidoli fmt --check modified lanes_1k.chi (err=%v)", err)
+		}
+		chkCmd := exec.Command(bin, "check", "lanes_1k.chi")
+		chkCmd.Dir = tmp
+		if out, err := chkCmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli check lanes_1k.chi failed: %v\n%s", err, out)
+		}
+		exePath := filepath.Join(tmp, "lanes_1k")
+		cmd := exec.Command(bin, "build", "lanes_1k.chi", "-o", exePath)
+		cmd.Dir = tmp
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build lanes_1k.chi failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running lanes_1k failed: %v\n%s", err, out)
+		}
+		// The compiler and the interpreter gave the same; floats are the same on
+		// every target (22.1, 28.2).
+		if want := "5580\n191.28125\n"; string(out) != want {
+			t.Fatalf("lanes_1k printed %q, want %q", out, want)
 		}
 	})
 

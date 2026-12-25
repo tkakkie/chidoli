@@ -22,7 +22,7 @@ import (
 // error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (for v0.0.6 it is on Appendix F) and earlier
+// target moves with each version (for v0.0.7 it is on Appendix G) and earlier
 // samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
@@ -82,8 +82,9 @@ func buildWorkloads() []*workload {
 		timed(appC, "3: Build Appendix C", 0),
 		timed(mk("Appendix D", "appd.chi", "", true, gen.AppendixD()), "3: Build Appendix D", 0),
 		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", 0),
+		timed(appF, "3: Build Appendix F", 0),
 		// The 300 ms sample target (D26, 3) moves with each version.
-		timed(appF, "3: Build Appendix F", target3Sample),
+		timed(mk("Appendix G", "appg.chi", "", true, gen.AppendixG()), "3: Build Appendix G", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
@@ -92,6 +93,7 @@ func buildWorkloads() []*workload {
 		timed(mk("LongFunction 300", "lf300.chi", "long", true, gen.LongFunction(300)), "3: Build LongFunction 300", 0),
 		timed(mk("LongFunction 3,000", "lf3000.chi", "long", true, gen.LongFunction(3000)), "3: Build LongFunction 3,000", 0),
 		timed(mod10k, "3: Build Modules 10,000", 0),
+		timed(mk("Lanes 1,000", "lanes1k.chi", "", true, gen.Lanes(1000)), "3: Build Lanes 1,000", 0),
 	}
 }
 
