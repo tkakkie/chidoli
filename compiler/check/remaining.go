@@ -193,7 +193,7 @@ func (c *checker) planAssignment(n *ast.Assign, left expression) {
 	if !left.known() || n.Op.Kind == "=" {
 		return
 	}
-	if !c.wideIndex(n.Target) {
+	if left.typ.lanes() || !c.wideIndex(n.Target) {
 		c.columnLoop.countValue()
 	}
 	// The old value of an assignment target always has its type range.
@@ -366,8 +366,7 @@ func (r *columnRange) countValue() {
 	}
 }
 
-// wideIndex reports whether the place has an index of 64 bits. Its cost pays for
-// the temporary values of two compound assignments to the place.
+// wideIndex reports whether the place has an index of 64 bits.
 func (c *checker) wideIndex(e ast.Expr) bool {
 	for {
 		if index, ok := e.(*ast.Index); ok {
@@ -411,7 +410,8 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 // Without optimization each copy of a body has its own storage for temporary
 // values, while the cost of 11.3 counts the source once. Most parts of a body
 // stay below the limit of 11.8 also in two copies. Calls, swizzles and compound
-// assignments (but those of wideIndex) can be above it, so the loops of a
+// assignments can be above it. A 64-bit index covers the extra temporaries
+// of a compound assignment except for lanes and masks. The loops of a
 // function that are in the C twice have together at most this many of them,
 // arguments included. The first loops in the source come first; others are
 // written once.

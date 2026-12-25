@@ -303,13 +303,16 @@ fn update(xs: mut []f32x8, i: i64, a: f32x8, b: f32x8) {
 }
 
 fn main() {
-    var xs: [2]f32x8 = [filled(1.0), filled(3.0)]
-    let a = xs[0]
-    let b = xs[1]
-    update(mut xs, 1, a, b)
+    let a: [8]f32 = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+    let b: [8]f32 = [8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0]
+    var xs: [2]f32x8 = [load8(a, 0), load8(b, 0)]
+    let x = xs[0]
+    let y = xs[1]
+    update(mut xs, 1, x, y)
+    print(xs[1][1])
     print(xs[1][7])
 }
-`, "13\n"},
+`, "25\n3\n"},
 		{"groups and mask", `fn main() {
     let xs: [5]f32 = [0.0, 1.0, 2.0, 3.0, 4.0]
     let i: u64 = 1
@@ -336,12 +339,9 @@ fn main() {
 func TestLaneStackFrames(t *testing.T) {
 	const count = 100
 	for _, width := range []int{4, 8} {
-		for _, stmt := range []string{"a += b", "a = -a", "a = a / b", "m = a < b", "m &= n", "m = ~m", "m = m | n",
-			"a = select(m, a, b)", "m = select(m, n, m)", "m = select(a < b, m, ~n)", "a = sqrt(a)", "a = filled(b[1])", "print(count_of(m))"} {
-			t.Run(fmt.Sprintf("%s %d", stmt, width), func(t *testing.T) {
+		run := func(name, source string, loops int) {
+			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				source := fmt.Sprintf("fn work(a: mut f32x%[1]d, b: f32x%[1]d, m: mut boolx%[1]d, n: boolx%[1]d) {\n", width) +
-					strings.Repeat("    "+stmt+"\n", count) + "}\n\nfn main() {}\n"
 				tokens, d := lexer.Scan([]byte(source))
 				if d != nil {
 					t.Fatal(d.Format("lanes.chi"))
@@ -368,9 +368,43 @@ func TestLaneStackFrames(t *testing.T) {
 				u := usage["chdu_work"]
 				t.Logf("frame including call allowance = %d, limit = %d", u.total, 4*frames.Costs["chdu_work"])
 				if !u.exact || u.err != nil {
-					t.Fatalf("stack report for work: %+v", u)
+					t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
+				}
+				if got := strings.Count(code.String(), "for (int64_t chdu_i = "); got != loops {
+					t.Fatalf("got %d loop copies, want %d", got, loops)
 				}
 			})
+		}
+		for _, stmt := range []string{"a += b", "a = -a", "a = a / b", "m = a < b", "m &= n", "m = ~m", "m = m | n",
+			"a = select(m, a, b)", "m = select(m, n, m)", "m = select(a < b, m, ~n)", "a = sqrt(a)", "a = filled(b[1])", "print(count_of(m))"} {
+			source := fmt.Sprintf("fn work(a: mut f32x%[1]d, b: f32x%[1]d, m: mut boolx%[1]d, n: boolx%[1]d) {\n", width) +
+				strings.Repeat("    "+stmt+"\n", count) + "}\n\nfn main() {}\n"
+			run(fmt.Sprintf("%s %d", stmt, width), source, 0)
+		}
+		for _, tc := range []struct{ kind, stmt string }{
+			{"f32", "xs[i] += b"},
+			{"bool", "xs[i] &= b"},
+		} {
+			typ := fmt.Sprintf("%sx%d", tc.kind, width)
+			for _, repeats := range []int{count, 16, 17} {
+				source := fmt.Sprintf(`struct P {
+    x: f32
+}
+
+fn work(ps: mut soa []P, xs: mut []%[1]s, b: %[1]s, n: i64) {
+    for i in 0..n {
+        ps[i].x = 1.0
+%[2]s    }
+}
+
+fn main() {}
+`, typ, strings.Repeat("        "+tc.stmt+"\n", repeats))
+				loops := 1
+				if repeats <= 16 {
+					loops = 2
+				}
+				run(fmt.Sprintf("column %s %d", typ, repeats), source, loops)
+			}
 		}
 	}
 }

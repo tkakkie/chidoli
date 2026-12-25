@@ -77,6 +77,22 @@ fn probe(u: u8, xs: ref []f32) {
 	}
 }
 
+// 13.3 and 28.5. An unknown condition without a new error preserves the pair type.
+func TestLaneSelectUnknownCondition(t *testing.T) {
+	for _, cond := range []string{"~b", "b == 1", "not b"} {
+		t.Run(cond, func(t *testing.T) {
+			checkDiagnostics(t, `let a = nope
+let b = a
+
+fn main() {
+    let v: f32x4 = zeroed()
+    print(select(`+cond+`, v, v))
+}
+`, "E3001@1:9 E4001@6:11")
+		})
+	}
+}
+
 // 13.3 and 17.1. A fixed result type survives an unknown argument type.
 func TestLaneUnknownArguments(t *testing.T) {
 	for _, call := range []string{

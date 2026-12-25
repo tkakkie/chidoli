@@ -185,6 +185,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.uncheckedArguments(n)
 			return invalid()
 		}
+		before := c.errorCount
 		cond := c.builtinArgument(n, entry, 0, selectConditionType, false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && !a.typ.valueOrUnknown() {
@@ -200,7 +201,7 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.error(anchor(first), "E4001", "expected lanes or a mask of the same width", "")
 			return invalid()
 		}
-		if !cond.bad && a.known() && b.known() {
+		if c.errorCount == before && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
 	case builtin.Saturating, builtin.Wrapping:
