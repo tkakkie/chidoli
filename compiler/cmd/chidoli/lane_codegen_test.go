@@ -535,3 +535,106 @@ func TestPaddedColumnStackFrames(t *testing.T) {
 		}
 	}
 }
+
+// 11.8 and 21.9. Small rows leave the least room for temporaries per access.
+func TestWholeColumnStackFrames(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields, stmt string
+		array              bool
+		loops              int
+		counts             []int
+	}{
+		{"byte/read", "x: u8", "let a%d = ps[i]", false, 0, []int{70, 300}},
+		{"byte/zero", "x: u8", "ps[i] = zeroed()", false, 0, []int{100, 300}},
+		{"pair/copy", "x: u8\n    y: u8", "ps[i] = ps[j]", false, 0, []int{30, 70, 100, 300}},
+		{"pair/array", "x: u8\n    y: u8", "ps[i] = ps[j]", true, 0, []int{70, 300}},
+		{"float/literal", "x: f32", "ps[i] = D{x: 2.0}", false, 0, []int{70, 300}},
+		{"pair/parameter", "x: u8\n    y: u8", "ps[i] = v", true, 0, []int{100, 300}},
+		{"byte/single-loop", "x: u8", "ps[j] = ps[j]", false, 1, []int{100, 300}},
+		{"pair/array-loop", "x: u8\n    y: u8", "ps[i] = ps[i]", true, 1, []int{300}},
+		{"byte/loop", "x: u8", "ps[i] = ps[i]", false, 2, []int{16, 100, 300}},
+		{"pair/read-loop", "x: u8\n    y: u8", "let a%d = ps[i]", false, 2, []int{100, 300}},
+		{"float/zero-loop", "x: f32", "ps[i] = zeroed()", false, 2, []int{100, 300}},
+		{"padded/loop", "x: f32\n    b: u8\n    y: i32", "ps[i] = ps[i]", false, 2, []int{50, 100}},
+		{"optional/loop", "x: u8\n    y: Option[u8]", "ps[i] = ps[i]", false, 2, []int{100}},
+		{"nested/loop", "x: u8", "ps[i].cells[k] = ps[i].cells[j]", false, 2, []int{300}},
+		{"helper/loop", "x: u8\n    y: [16]u8", "ps[i] = copy(ps[i])", false, 2, []int{300}},
+		{"large/loop", "x: u8\n    y: [128]i64", "ps[i] = copy(ps[i])", false, 2, []int{16, 100}},
+		{"large/array", "x: u8\n    y: [128]i64", "ps[i] = copy(ps[j])", true, 0, []int{100}},
+	} {
+		for _, n := range tc.counts {
+			t.Run(fmt.Sprintf("%s/%d", tc.name, n), func(t *testing.T) {
+				t.Parallel()
+				var source strings.Builder
+				sequence := "[]"
+				if tc.array {
+					sequence = "[40]"
+				}
+				params := ", i: u8, j: u8"
+				if tc.loops != 0 {
+					params = ", n: u8"
+				}
+				if tc.loops == 1 && !tc.array {
+					params += ", j: u8"
+				}
+				if strings.Contains(tc.stmt, "= v") {
+					params += ", v: D"
+				}
+				fmt.Fprintf(&source, "struct D {\n    %s\n}\n\n", tc.fields)
+				row := "D"
+				if tc.name == "nested/loop" {
+					source.WriteString("struct Outer {\n    cells: soa [2]D\n}\n\n")
+					row = "Outer"
+					params += ", k: u8, j: u8"
+				}
+				fmt.Fprintf(&source, "fn work(ps: mut soa %s%s%s) {\n", sequence, row, params)
+				indent := "    "
+				if tc.loops != 0 {
+					source.WriteString("    for i in 0..n {\n")
+					indent = "        "
+				}
+				if tc.loops == 2 && row == "D" {
+					fieldValue := "1"
+					if strings.Contains(tc.fields, "x: f32") {
+						fieldValue = "1.0"
+					}
+					fmt.Fprintf(&source, "        ps[i].x = %s\n", fieldValue)
+				}
+				for i := range n {
+					fmt.Fprintln(&source, indent+strings.ReplaceAll(tc.stmt, "%d", fmt.Sprint(i)))
+				}
+				if tc.loops != 0 {
+					source.WriteString("    }\n")
+				}
+				source.WriteString("}\n\nfn main() {}\n")
+				checkLaneStackFrame(t, source.String(), tc.loops, tc.name == "padded/loop", true)
+			})
+		}
+	}
+	// An outer index that is a call pins the address of the inner columns.
+	for _, fields := range []string{"a: u8", "a: u8\n    b: u8", "a: u8\n    b: u8\n    c: i16", "a: f32\n    b: f32", "a: u8\n    b: [16]u8"} {
+		for i, stmt := range [][2]string{
+			{"w[ix(k)].t[ix(j)]", "w[ix(j)].t[ix(k)]"},
+			{"w[ix(k)].t[ix(j)]", "v"},
+			{"w[ix(k)].t[j]", "v"},
+			{"let a%d", "w[ix(k)].t[ix(j)]"},
+		} {
+			value := stmt[1]
+			if strings.Contains(fields, "[") {
+				value = "copy(" + value + ")" // 12.7: a row with an array is not copied without it.
+			}
+			for _, n := range []int{100, 300} {
+				t.Run(fmt.Sprintf("pinned/%s/%d/%d", strings.Join(strings.Fields(fields), ""), i, n), func(t *testing.T) {
+					t.Parallel()
+					var source strings.Builder
+					fmt.Fprintf(&source, "struct D {\n    %s\n}\n\nstruct W {\n    f: f32\n    t: soa [2]D\n}\n\nfn ix(x: u8) -> u8 {\n    return x\n}\n\nfn work(w: mut []W, v: D, k: u8, j: u8) {\n", fields)
+					for i := range n {
+						fmt.Fprintln(&source, "    "+strings.ReplaceAll(stmt[0], "%d", fmt.Sprint(i))+" = "+value)
+					}
+					source.WriteString("}\n\nfn main() {}\n")
+					checkLaneStackFrame(t, source.String(), 0, false, true)
+				})
+			}
+		}
+	}
+}

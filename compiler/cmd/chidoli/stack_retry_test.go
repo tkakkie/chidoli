@@ -604,11 +604,11 @@ fi
 
 struct Tile {
     kind: u8
-    links: [2]i32
+    links: [4]i32
 }
 
 fn main() {
-    arena work(64) {
+    arena work(128) {
         var tiles: soa []Tile = alloc_zeroed(mut work, 3)
         tiles[0].kind = 1
         tiles[0].links[1] = zext()
