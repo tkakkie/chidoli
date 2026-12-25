@@ -316,8 +316,9 @@ func checkStopAtCallInModules(stderr string, modules []programModule, cName stri
 
 // checkReachedCall checks a run of the interpreter without --replay that comes to a
 // call of an external function (12.5): exit code 2, a single error line naming the
-// external function by its C name (not a crash trace), and as standard output what
-// the program prints before the call.
+// external function by its C name, and as standard output what
+// the program prints before the call. The rules ask only for a message; the one line
+// and the name are a convention of this repository (see checkUsageStderr).
 func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName string) error {
 	if err := r.checkExecOK(res, 2, "run up to the first external call", nil); err != nil {
 		return err
@@ -326,7 +327,7 @@ func (r testRunner) checkReachedCall(res execResult, hdr testHeader, cName strin
 		return err
 	}
 	nameRe := regexp.MustCompile(`(?:^|[^A-Za-z0-9_])` + regexp.QuoteMeta(cName) + `(?:[^A-Za-z0-9_]|$)`)
-	if !strings.Contains(res.stderr, "external") || !nameRe.MatchString(res.stderr) {
+	if !nameRe.MatchString(res.stderr) {
 		return errors.New(formatFailure(fmt.Sprintf("stderr does not report the external call %q (12.5)", cName), res, nil))
 	}
 	return checkOutputStart(res, hdr)

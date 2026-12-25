@@ -799,7 +799,10 @@ var acceptedLines = []string{
 }
 
 // checkUsageStderr checks that stderr is a single non-empty error line and not
-// a Go panic or runtime crash trace, which also exits with code 2.
+// a Go panic or runtime crash trace, which also exits with code 2. The rules do
+// not ask for one line: it is a convention of this repository that tells a
+// message from a trace. It does not hold where the C compiler failed (12.3),
+// whose messages may have several lines.
 func checkUsageStderr(res execResult) error {
 	trimmed := strings.TrimSuffix(res.stderr, "\n")
 	if strings.TrimSpace(trimmed) == "" {
@@ -1177,6 +1180,7 @@ func TestReplayChecks(t *testing.T) {
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "usage error: cannot replay \"a.rec\": bad line\n"}), "")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: crash}), "crash trace")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "panic: boom\n"}), "crash trace")
+	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stderr: "fatal error: boom\n"}), "crash trace")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2}), "no message")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 101}), "exited with 101, want 2")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stdout: "3\n", stderr: "usage\n"}), "no standard output")
