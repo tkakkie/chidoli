@@ -1,8 +1,8 @@
 # 1. Scope
 
-## 1.1 Included in v0.0.6
+## 1.1 Included in v0.0.7
 
-Everything v0.0.5 has: primitive types, functions, value structs, fixed-size
+Everything v0.0.6 has: primitive types, functions, value structs, fixed-size
 arrays, global immutable constants, `if`, `for`, `break`, `continue`,
 `return`, assertions, bounds checks, initialization checks, checked integer
 arithmetic, explicit `copy`, the argument modes `ref` and `mut`, arenas,
@@ -15,17 +15,20 @@ remain, recording and replaying a run, the formatter (`chidoli fmt`),
 checking without building (`chidoli check`), C output, arrays and slices of
 structs that are stored as one column for each field (`soa [N]T`, `soa []T`),
 the vector types `Vec2`, `Vec3` and `Vec4` with operators and swizzles, the
-built-ins `dot`, `cross` and `sqrt`, and a list of the layout of types
-(`chidoli check --layout`).
-
-New in v0.0.6: programs of several files, with imports and visibility; generic
-functions, structs and unions; the map `Map[K, V]`; resource types, whose values
-are ended exactly once, and the argument mode `move`; C functions that take
+built-ins `dot`, `cross` and `sqrt`, a list of the layout of types
+(`chidoli check --layout`), programs of several files, with imports and visibility, generic
+functions, structs and unions, the map `Map[K, V]`, resource types, whose values
+are ended exactly once, and the argument mode `move`, C functions that take
 pointers, and a list of their declarations in C (`chidoli check --c-header`).
+
+New in v0.0.7: lanes of 4 or 8 `f32` that are computed together, their masks, and
+loads and stores between them and slices (28); one column of a column array as the
+argument for a slice (21.10); the mark `@noalloc` for functions that take no memory
+(29); and more checks that the compiler proves needless (30).
 
 ## 1.2 Not included
 
-The following do not exist in v0.0.6. Using a word reserved for them is error
+The following do not exist in v0.0.7. Using a word reserved for them is error
 **E1004** (examples in 2.5); other uses fail as ordinary syntax, name or type
 errors.
 
@@ -54,7 +57,7 @@ errors.
 
 ## 1.3 Platforms
 
-v0.0.6 supports Linux and macOS on x86-64 and AArch64, built with Clang or
+v0.0.7 supports Linux and macOS on x86-64 and AArch64, built with Clang or
 GCC. On all four, bytes have 8 bits, `float` and `double` are IEEE 754
 binary32 and binary64, and the type layout of section 5.5 holds. Other
 platforms are out of scope.
