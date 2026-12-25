@@ -19,7 +19,7 @@ Rejected: `var hits: List[i32]` (E4022 at `hits`), `var bodies: Pool[Body]`
 **7.2** `zeroed()`, `filled(...)` and `[]` are typed with the expected type
 they are given, required or default (6.2): `zeroed()` takes any value type
 (5.9; otherwise **E4001**),
-`filled(...)` a type that 10.2 allows, and `[]` an array type of length 0
+`filled(...)` needs a type that 10.2 allows, and `[]` an array type of length 0
 (6.16). Without an expected type they have no type and cannot initialize an
 untyped declaration (**E4009**).
 
