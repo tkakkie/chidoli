@@ -2942,42 +2942,79 @@ func (g *structGen) emitSoaHelpers() {
 }
 
 // emitLanesHelper emits a @noalloc helper exercising f32x4, f32x8, boolx4,
-// boolx8, load4/8, store4/8, mask ops, any_of/all_of/count_of, and select (28, 29).
+// boolx8, load4/8, store4/8, mask ops, any_of/all_of/count_of, and select (28, 29),
+// drawing operators, positions, values and lane indices from g.rng.
 func (g *structGen) emitLanesHelper() {
+	arithOps := []string{"+", "-", "*", "/"}
+	cmpOps := []string{"==", "!=", "<", "<=", ">", ">="}
+	assignOps := []string{"+=", "-=", "*=", "/="}
+	maskOps := []string{"&", "|"}
+	maskAssignOps := []string{"&=", "|="}
+	consts := []string{"0.25", "0.5", "1.5", "2.0"}
+	op1 := arithOps[g.rng.intn(len(arithOps))]
+	op2 := arithOps[g.rng.intn(3)]
+	aOp := assignOps[g.rng.intn(len(assignOps))]
+	aVal := consts[g.rng.intn(len(consts))]
+	cmp1 := cmpOps[g.rng.intn(len(cmpOps))]
+	cmp2 := cmpOps[g.rng.intn(len(cmpOps))]
+	cmp3 := cmpOps[g.rng.intn(len(cmpOps))]
+	mOp1 := maskOps[g.rng.intn(len(maskOps))]
+	mOp2 := maskOps[g.rng.intn(len(maskOps))]
+	maOp := maskAssignOps[g.rng.intn(len(maskAssignOps))]
+	maVal := "false"
+	if g.rng.chance(1, 2) {
+		maVal = "true"
+	}
+	op8a := arithOps[g.rng.intn(3)]
+	op8b := arithOps[g.rng.intn(3)]
+	off4 := g.rng.intn(5)
+	idx4 := g.rng.intn(4)
+	idx8 := g.rng.intn(8)
+
 	g.wf("@noalloc\n")
 	g.wf("fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
-	g.wf("    let a4: f32x4 = load4(xs, 0)\n")
-	g.wf("    let b4: f32x4 = load4(ys, 0)\n")
+	g.wf("    let a4: f32x4 = load4(xs, %d)\n", off4)
+	g.wf("    let b4: f32x4 = load4(ys, %d)\n", off4)
 	g.wf("    let s4: f32x4 = filled(scale)\n")
 	g.wf("    let z4: f32x4 = zeroed()\n")
-	g.wf("    var r4: f32x4 = a4 * s4 + b4\n")
-	g.wf("    r4 -= filled(0.25)\n")
-	g.wf("    let m4: boolx4 = r4 > b4\n")
-	g.wf("    let n4: boolx4 = (a4 >= z4) & ~m4\n")
-	g.wf("    let c4: f32x4 = select(m4 | n4, sqrt(select(r4 > z4, r4, -r4)), b4)\n")
-	g.wf("    store4(mut xs, 0, c4)\n")
+	g.wf("    var r4: f32x4 = (a4 %s s4) %s b4\n", op1, op2)
+	g.wf("    r4 %s filled(%s)\n", aOp, aVal)
+	g.wf("    let m4: boolx4 = r4 %s b4\n", cmp1)
+	g.wf("    let n4: boolx4 = (a4 %s z4) %s ~m4\n", cmp2, mOp1)
+	g.wf("    let c4: f32x4 = select(m4 %s n4, sqrt(select(r4 > z4, r4, -r4)), b4)\n", mOp2)
+	g.wf("    store4(mut xs, %d, c4)\n", off4)
 	g.wf("    let a8: f32x8 = load8(xs, 0)\n")
 	g.wf("    let b8: f32x8 = load8(ys, 0)\n")
-	g.wf("    var m8: boolx8 = a8 < b8\n")
-	g.wf("    m8 |= filled(false)\n")
-	g.wf("    let c8: f32x8 = select(m8, a8 + b8, a8 - b8)\n")
+	g.wf("    var m8: boolx8 = a8 %s b8\n", cmp3)
+	g.wf("    m8 %s filled(%s)\n", maOp, maVal)
+	g.wf("    let c8: f32x8 = select(m8, a8 %s b8, a8 %s b8)\n", op8a, op8b)
 	g.wf("    store8(mut xs, 0, c8)\n")
 	g.wf("    print(any_of(m4))\n")
 	g.wf("    print(all_of(m8))\n")
-	g.wf("    print(c4[0])\n")
-	g.wf("    print(m8[7])\n")
+	g.wf("    print(c4[%d])\n", idx4)
+	g.wf("    print(m8[%d])\n", idx8)
 	g.wf("    return count_of(m4) + count_of(m8)\n")
 	g.wf("}\n\n")
 }
 
 func (g *structGen) emitLanesMain() {
+	inits := []string{"-1.5", "0.5", "1.25", "2.0", "3.5"}
+	biases := []string{"1.5", "2.5", "3.5"}
+	steps := []string{"0.25", "0.5", "0.75"}
+	scales := []string{"-1.5", "0.75", "1.25", "2.0"}
+	initX := inits[g.rng.intn(len(inits))]
+	initY := inits[g.rng.intn(len(inits))]
+	bias := biases[g.rng.intn(len(biases))]
+	stepY := steps[g.rng.intn(len(steps))]
+	scale := scales[g.rng.intn(len(scales))]
+
 	lv := g.freshVar()
-	g.wf("    var %s: soa [8]Vec2 = filled(Vec2{x: 1.5, y: 2.0})\n", lv)
+	g.wf("    var %s: soa [8]Vec2 = filled(Vec2{x: %s, y: %s})\n", lv, initX, initY)
 	g.wf("    for i in 0..%s.len {\n", lv)
-	g.wf("        %s[i].x = f32(i) - 2.5\n", lv)
-	g.wf("        %s[i].y = f32(i) * 0.5 + 1.0\n", lv)
+	g.wf("        %s[i].x = f32(i) - %s\n", lv, bias)
+	g.wf("        %s[i].y = f32(i) * %s + 1.0\n", lv, stepY)
 	g.wf("    }\n")
-	g.wf("    print(lanes_step(mut %s.x, %s.y, 1.25))\n", lv, lv)
+	g.wf("    print(lanes_step(mut %s.x, %s.y, %s))\n", lv, lv, scale)
 	g.wf("    for i in 0..%s.len {\n", lv)
 	g.wf("        print(%s[i].x)\n", lv)
 	g.wf("    }\n")

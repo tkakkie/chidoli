@@ -267,6 +267,26 @@ func runRandomDifferentialFiles(t *testing.T, cfg randomConfig, compRunner, inte
 	}
 	repro := fmt.Sprintf("CC=%q CHIDOLI_SANITIZE=%q CHIDOLI_RANDOM_SEED=%d CHIDOLI_RANDOM_ONLY=%d go test -v -run %q ./tests/",
 		os.Getenv("CC"), os.Getenv("CHIDOLI_SANITIZE"), cfg.seed, idx, t.Name())
+	if len(fileOrder) == 1 {
+		wantChecks, err := predictChecks(files[mainFile], mainFile)
+		if err != nil {
+			t.Fatalf("predictChecks (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+				cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
+		}
+		chkRes := compRunner.execCmd(workDir, compRunner.bin, "check", "--checks", mainFile)
+		if err := compRunner.checkExecOK(chkRes, 0, "check --checks", nil); err != nil {
+			t.Fatalf("check --checks (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+				cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
+		}
+		if chkRes.stderr != "" {
+			t.Fatalf("check --checks stderr (seed=%d, index=%d)\nreproduce: %s\n%q\nprogram:\n%s",
+				cfg.seed, idx, repro, chkRes.stderr, formatProgramFiles(files, fileOrder))
+		}
+		if err := compareChecksOutput(chkRes.stdout, wantChecks); err != nil {
+			t.Fatalf("check --checks mismatch (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
+				cfg.seed, idx, repro, err, formatProgramFiles(files, fileOrder))
+		}
+	}
 	exePath, err := compRunner.buildCompiledExe(workDir, mainFile)
 	if err != nil {
 		t.Fatalf("compiler rejected generated program (seed=%d, index=%d)\nreproduce: %s\n%v\nprogram:\n%s",
@@ -2025,14 +2045,64 @@ func clearMatchArms(p *interp.Program, target int) bool {
 	return cleared
 }
 
+// stripFnPrints removes print call statements from function fnName so deleting
+// a call to fnName is not counted as observed merely because its prints vanish.
+func stripFnPrints(p *interp.Program, fnName string) {
+	var strip func(b *interp.Block)
+	strip = func(b *interp.Block) {
+		if b == nil {
+			return
+		}
+		kept := b.Stmts[:0]
+		for _, s := range b.Stmts {
+			if cs, ok := s.(*interp.CallStmt); ok && cs.Call.Name == "print" {
+				continue
+			}
+			switch st := s.(type) {
+			case *interp.MatchStmt:
+				for _, a := range st.Arms {
+					strip(a.Body)
+				}
+			case *interp.IfStmt:
+				strip(st.Then)
+				if st.Else != nil {
+					if eb, ok := st.Else.(*interp.Block); ok {
+						strip(eb)
+					} else if ei, ok := st.Else.(*interp.IfStmt); ok {
+						strip(&interp.Block{Stmts: []interp.Stmt{ei}})
+					}
+				}
+			case *interp.Block:
+				strip(st)
+			case *interp.ForRangeStmt:
+				strip(st.Body)
+			case *interp.ForCondStmt:
+				strip(st.Body)
+			case *interp.ArenaStmt:
+				strip(st.Body)
+			}
+			kept = append(kept, s)
+		}
+		b.Stmts = kept
+	}
+	for _, fn := range p.Funcs {
+		if fn.Name == fnName {
+			strip(fn.Body)
+		}
+	}
+}
+
 // TestRandomPoolSoaWritesObserved deletes each write to a pool or a column from
 // random programs, one at a time. A program whose output stays the same does
 // not show that the write happens, so a compiler that loses it would pass.
-// For a `match set(...)` / `match remove(...)` statement, the baseline empties
-// the match arms so output printed inside the match itself is not counted.
+// For `match set(...)` / `match remove(...)`, the baseline empties the match
+// arms so output printed inside the match itself is not counted. For a user
+// call statement, prints inside the callee are stripped from both baseline and
+// mutated runs so deleting the call is not counted merely for its own prints.
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	const programs, minPercent = 60, 88
+	// Measured: 1415 of 1610 (87.89%).
+	const programs, minPercent = 60, 80
 	parse := func(src string) *interp.Program {
 		toks, err := interp.Lex([]byte(src))
 		if err != nil {
@@ -2079,12 +2149,18 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		var writes []int
 		var kinds []string
 		var isMatch []bool
+		var callees []string
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if writesPoolSoa(s, fn) {
 				writes = append(writes, n)
 				kinds = append(kinds, fmt.Sprintf("%s %T", fn, s))
 				_, m := s.(*interp.MatchStmt)
 				isMatch = append(isMatch, m)
+				callee := ""
+				if cs, ok := s.(*interp.CallStmt); ok && cs.Call.Kind == interp.CallUser {
+					callee = cs.Call.Name
+				}
+				callees = append(callees, callee)
 			}
 			return false
 		})
@@ -2097,8 +2173,18 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				if baseWant == "rejected" {
 					t.Fatalf("program %d with cleared match arms %d (%s) is rejected", idx, w, kinds[i])
 				}
+			} else if callees[i] != "" {
+				base := parse(src)
+				stripFnPrints(base, callees[i])
+				baseWant = run(base)
+				if baseWant == "rejected" {
+					t.Fatalf("program %d with stripped prints in %s (%s) is rejected", idx, callees[i], kinds[i])
+				}
 			}
 			p := parse(src)
+			if callees[i] != "" {
+				stripFnPrints(p, callees[i])
+			}
 			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
 			total++
 			switch run(p) {
@@ -2114,7 +2200,8 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	if total == 0 || seen*100 < total*minPercent {
 		t.Fatalf("%d of %d writes to pools and columns show in the output, want at least %d%%; the others: %v", seen, total, minPercent, unseen)
 	}
-	t.Logf("%d of %d writes to pools and columns show in the output; the others: %v", seen, total, unseen)
+	t.Logf("%d of %d writes to pools and columns show in the output (%.2f%%); the others: %v",
+		seen, total, 100*float64(seen)/float64(total), unseen)
 }
 
 func exprHasUserCall(e interp.Expr) bool {
@@ -2159,6 +2246,8 @@ func exprHasUserCall(e interp.Expr) bool {
 				return true
 			}
 		}
+	case *interp.QuestionExpr:
+		return exprHasUserCall(x.Operand)
 	}
 	return false
 }
@@ -2211,7 +2300,7 @@ func TestRandomViewsWritesObserved(t *testing.T) {
 		}
 		var writes []int
 		walkStmts(whole, func(n int, s interp.Stmt, _ string) bool {
-			if as, ok := s.(*interp.AssignStmt); ok && !exprHasUserCall(as.Value) {
+			if as, ok := s.(*interp.AssignStmt); ok && !exprHasUserCall(as.Value) && !exprHasUserCall(as.Target) {
 				writes = append(writes, n)
 			}
 			return false

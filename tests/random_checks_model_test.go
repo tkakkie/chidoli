@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -186,7 +185,7 @@ func predictChecksRaw(src, fileName string) ([]predictedCheck, error) {
 	}
 	for _, fn := range prog.Funcs {
 		if len(fn.TypeParams) > 0 {
-			continue
+			return nil, fmt.Errorf("predictChecks does not support generic function %s (rule 24.8)", fn.Name)
 		}
 		p.pushScope()
 		for _, param := range fn.Params {
@@ -210,7 +209,8 @@ func predictChecksRaw(src, fileName string) ([]predictedCheck, error) {
 }
 
 // predictChecks computes the exact `chidoli check --checks` lines for a
-// single-file program from rules 12.7, 12.10, 30.1 and 30.2 alone.
+// single-file program without generic functions, from rules 12.7, 12.10,
+// 30.1 and 30.2 alone.
 func predictChecks(src, fileName string) ([]string, error) {
 	raw, err := predictChecksRaw(src, fileName)
 	if err != nil {
@@ -981,52 +981,10 @@ func compareChecksOutput(gotOut string, want []string) error {
 	return nil
 }
 
-// TestChecksModelAgainstCompiler runs `chidoli check --checks` on checks
-// programs and compares place by place with predictChecks (30.1, 30.2).
-func TestChecksModelAgainstCompiler(t *testing.T) {
-	if testing.Short() {
-		t.Skip("skipping compiler --checks comparison in -short mode")
-	}
-	const compilerDir = "../compiler/cmd/chidoli"
-	requireImplDir(t, "compiler", compilerDir)
-	compBin := buildImpl(t, compilerDir, "chidoli")
-	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
-
-	runN := checksProgramCount(defaultRandomCount)
-	if v := os.Getenv("CHIDOLI_RANDOM_COUNT"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 && n < runN {
-			runN = n
-		}
-	}
-	for i := 0; i < runN; i++ {
-		t.Run(strconv.Itoa(i), func(t *testing.T) {
-			t.Parallel()
-			src, _ := generateChecksModel(1, i)
-			fn := fmt.Sprintf("chk_%d.chi", i)
-			want, err := predictChecks(src, fn)
-			if err != nil {
-				t.Fatalf("index %d: predictChecks: %v\nprogram:\n%s", i, err, src)
-			}
-			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, fn), []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			res := compRunner.execCmd(dir, compBin, "check", "--checks", fn)
-			if err := compRunner.checkExecOK(res, 0, "check --checks", nil); err != nil {
-				t.Fatalf("index %d: %v\nprogram:\n%s", i, err, src)
-			}
-			if res.stderr != "" {
-				t.Fatalf("index %d: check --checks stderr: %q\nprogram:\n%s", i, res.stderr, src)
-			}
-			if err := compareChecksOutput(res.stdout, want); err != nil {
-				t.Fatalf("index %d: %v\nprogram:\n%s", i, err, src)
-			}
-		})
-	}
-}
-
 // TestChecksModelSpecCases checks predictChecks against `chidoli check --checks`
-// on targeted cases covering every row of 30.1 and every item of 30.2.
+// on targeted cases covering every row of 30.1 and every item of 30.2 with
+// real ranges (loop variables, &, select, >>, %) just inside and just past
+// both ends.
 func TestChecksModelSpecCases(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping compiler --checks spec cases in -short mode")
@@ -1165,6 +1123,273 @@ fn main() {
 }
 `,
 		},
+		{
+			name: "ranges_add_sub_neg_mul",
+			src: `fn f(c: bool) {
+    let a: [4]i32 = zeroed()
+    let a7: [7]i32 = zeroed()
+    for i in 0..4 {
+        print(a[3 - i])
+        print(a[2 - i])
+        print(a[1 - i])
+        print(a[4 - i])
+        print(a[-i + 3])
+        print(a[-i + 2])
+        print(a[-i + 4])
+    }
+    for i in -3..1 {
+        print(a[-i])
+        print(a[-i - 1])
+        print(a[-i + 1])
+    }
+    for i in -1..2 {
+        print(a[i + 1])
+        print(a[i + 0])
+        print(a[i + 2])
+        print(a[i + 3])
+        print(a[i * -1 + 1])
+        print(a[i * i])
+        print(a[i * i + 1])
+        print(a[i * i + 2])
+        print(a[i * i + 3])
+    }
+    let k = select(c, 1, 2) - select(c, 0, 1)
+    print(a[k])
+    print(a[k - 1])
+    print(a[k + 1])
+    print(a[k + 2])
+    let u: i64 = select(c, -2, -1)
+    let v: i64 = select(c, -2, 1)
+    print(a7[u * v + 2])
+    print(a7[u * v + 1])
+    print(a7[u * v + 3])
+    let s: i8 = select(c, -2, 2)
+    print(s + 125)
+    print(s + 126)
+    print(s + -126)
+    print(s + -127)
+    print(125 - s)
+    print(126 - s)
+    print(-126 - s)
+    print(-127 - s)
+    let p: i8 = select(c, -127, 127)
+    let q: i8 = select(c, -128, 0)
+    print(-p)
+    print(-q)
+    let ms: i8 = select(c, -16, 15)
+    let ms2: i8 = select(c, -17, 15)
+    print(ms * 8)
+    print(ms * -8)
+    print(ms2 * 8)
+}
+
+fn main() {
+    f(true)
+}
+`,
+		},
+		{
+			// Each corner is the lower or the upper end of some line: the
+			// index fits exactly, then lies one below and one above.
+			name: "range_corners",
+			src: `fn f(c: bool) {
+    let a5: [5]i32 = zeroed()
+    let a6: [6]i32 = zeroed()
+    let p: i64 = select(c, 2, 3)
+    let n: i64 = select(c, -3, -2)
+    let b: i64 = select(c, 6, 12)
+    let m: i64 = select(c, -12, -6)
+    let s: u32 = select(c, 1, 2)
+    print(a6[p * p - 4])
+    print(a6[p * p - 5])
+    print(a6[p * p - 3])
+    print(a6[n * n - 4])
+    print(a6[n * n - 5])
+    print(a6[n * n - 3])
+    print(a6[n * p + 9])
+    print(a6[n * p + 8])
+    print(a6[n * p + 10])
+    print(a6[p * n + 9])
+    print(a6[p * n + 8])
+    print(a6[p * n + 10])
+    print(a5[b / p - 2])
+    print(a5[b / p - 3])
+    print(a5[b / p - 1])
+    print(a5[m / p + 6])
+    print(a5[m / p + 5])
+    print(a5[m / p + 7])
+    print(a5[b / n + 6])
+    print(a5[b / n + 5])
+    print(a5[b / n + 7])
+    print(a5[m / n - 2])
+    print(a5[m / n - 3])
+    print(a5[m / n - 1])
+    print(a6[(b >> s) - 1])
+    print(a6[(b >> s) - 2])
+    print(a6[(b >> s) + 0])
+    print(a5[(m >> s) + 6])
+    print(a5[(m >> s) + 5])
+    print(a5[(m >> s) + 7])
+}
+
+fn main() {
+    f(true)
+}
+`,
+		},
+		{
+			name: "rem_divisor_range",
+			src: `fn f(c: bool, w: i64) {
+    let a: [9]i32 = zeroed()
+    let p: i64 = select(c, 3, 5)
+    let n: i64 = select(c, -5, -3)
+    print(a[w % p + 4])
+    print(a[w % p + 3])
+    print(a[w % p + 5])
+    print(a[w % n + 4])
+    print(a[w % n + 3])
+    print(a[w % n + 5])
+}
+
+fn main() {
+    f(true, 7)
+}
+`,
+		},
+		{
+			name: "ranges_div_rem_shifts",
+			src: `fn f(c: bool, j: i64, w: i32) {
+    let a: [4]i32 = zeroed()
+    let a5: [5]i32 = zeroed()
+    let a7: [7]i32 = zeroed()
+    let a9: [9]i32 = zeroed()
+    print((w / -3) * 3)
+    print((w / -2) * 2)
+    print(-(w % 7))
+    let n: i64 = select(c, -6, 6)
+    let dn: i64 = select(c, -3, -2)
+    let dp: i64 = select(c, 2, 3)
+    print(a7[n / dn + 3])
+    print(a7[n / dn + 2])
+    print(a7[n / dn + 4])
+    print(a7[n / dp + 3])
+    print(a7[n / dp + 2])
+    print(a7[n / dp + 4])
+    for i in -2..3 {
+        let r = i % 7
+        print(a5[r + 2])
+        print(a5[r + 1])
+        print(a5[r + 3])
+    }
+    for i in -1..10 {
+        let r1 = i % 4
+        print(a5[r1 + 1])
+        print(a5[r1])
+        print(a5[r1 + 2])
+    }
+    for i in -10..2 {
+        let r2 = i % 4
+        print(a5[r2 + 3])
+        print(a5[r2 + 2])
+        print(a5[r2 + 4])
+    }
+    print(a[(j >> 63) + 1])
+    print(a[j >> 63])
+    print(a[(j >> 63) + 3])
+    print(a[(j >> 63) + 4])
+    let v: i64 = select(c, -8, 8)
+    let sh: u32 = select(c, 1, 2)
+    print(a9[(v >> sh) + 4])
+    print(a9[(v >> sh) + 3])
+    print(a9[(v >> sh) + 5])
+    let shhi: u32 = select(c, 63, 64)
+    print(a[(v >> shhi) + 1])
+    print(a[v >> shhi])
+    let s1: i8 = select(c, -32, 31)
+    let s2: i8 = select(c, -32, 32)
+    let s3: i8 = select(c, -33, 31)
+    let sh8: u32 = select(c, 0, 8)
+    print(s1 << sh)
+    print(s2 << sh)
+    print(s3 << sh)
+    print(s1 << sh8)
+    let zero: i8 = 0
+    print(zero << sh8)
+    print(zero << sh)
+}
+
+fn main() {
+    f(true, 1, 5)
+}
+`,
+		},
+		{
+			name: "ranges_conv_select_bitand_reversed_lanes",
+			src: `fn f(c: bool, w: i64) {
+    let a: [4]i32 = zeroed()
+    let s1: i32 = select(c, -128, 127)
+    let s2: i32 = select(c, -129, 127)
+    let s3: i32 = select(c, -128, 128)
+    print(i8(s1))
+    print(i8(s2))
+    print(i8(s3))
+    for i in 0..3 {
+        for j in 1..4 {
+            print(a[select(c, i, j)])
+            print(a[select(c, i - 1, j)])
+            print(a[select(c, i, j + 1)])
+        }
+    }
+    print(a[select(c, 1, 0)])
+    print(a[select(c, 1, -1)])
+    print(a[w & 3])
+    print(a[w & 4])
+    print(a[(w & 3) - 1])
+    print(a[3 & w])
+    let neg: i64 = select(c, -4, -1)
+    print(a[neg & w])
+    for i in 3..2 {
+        print(a[i])
+        print(a[i + 1])
+    }
+    for i in 2..2 {
+        print(a[i])
+        print(a[i + 1])
+    }
+    let v4: f32x4 = zeroed()
+    let m4: boolx4 = zeroed()
+    let v8: f32x8 = zeroed()
+    let m8: boolx8 = zeroed()
+    for i in 0..4 {
+        print(v4[i])
+        print(v4[i - 1])
+        print(v4[i + 1])
+        print(m4[i])
+        print(m4[i - 1])
+        print(m4[i + 1])
+        print(m4[i & 3])
+        print(m4[w & 3])
+        print(m4[w & 4])
+    }
+    for i in 0..5 {
+        print(v4[i])
+        print(m4[i])
+    }
+    for i in 0..8 {
+        print(v8[i])
+        print(v8[i - 1])
+        print(v8[i + 1])
+        print(m8[i])
+        print(m8[i - 1])
+        print(m8[i + 1])
+    }
+}
+
+fn main() {
+    f(true, 1)
+}
+`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -1194,8 +1419,9 @@ func stopCodeStr(code int) string {
 	return fmt.Sprintf("R%04d", code)
 }
 
-// TestChecksProbesMatch30Model verifies that each stopping probe's own kept/omitted
-// list in random_checks_test.go matches the rule 30.1/30.2 predictor at its stop place.
+// TestChecksProbesMatch30Model verifies that every probe's own kept and omitted
+// lists in random_checks_test.go (both quiet and stopping) match the rule
+// 30.1/30.2 predictor at its checked place.
 func TestChecksProbesMatch30Model(t *testing.T) {
 	t.Parallel()
 	runN := checksProgramCount(defaultRandomCount)
@@ -1213,22 +1439,48 @@ func TestChecksProbesMatch30Model(t *testing.T) {
 				at[k] = append(at[k], stopCodeStr(c.code))
 			}
 		}
-		last := probes[len(probes)-1]
-		if last.stop == "" {
-			continue
-		}
-		got := at[[2]int{last.stopLine, last.stopCol}]
-		want := slices.Clone(last.kept)
-		slices.Sort(want)
-		if !slices.Equal(got, want) {
-			mismatches++
-			if mismatches <= 10 {
-				t.Errorf("index %d (%s at %d:%d): 30.1/30.2 predicts kept=%v, probe model says kept=%v omitted=%v",
-					i, last.key, last.stopLine, last.stopCol, got, want, last.omitted)
+		for _, p := range probes {
+			if p.stopLine == 0 || p.stopCol == 0 {
+				mismatches++
+				if mismatches <= 10 {
+					t.Errorf("index %d (%s): probe location not found (expr=%q tok=%q)", i, p.key, p.stopExpr, p.stopTok)
+				}
+				continue
+			}
+			got := at[[2]int{p.stopLine, p.stopCol}]
+			want := slices.Clone(p.kept)
+			slices.Sort(want)
+			omittedPresent := false
+			for _, om := range p.omitted {
+				if slices.Contains(got, om) {
+					omittedPresent = true
+				}
+			}
+			if !slices.Equal(got, want) || omittedPresent {
+				mismatches++
+				if mismatches <= 10 {
+					t.Errorf("index %d (%s at %d:%d, stop=%q): 30.1/30.2 predicts kept=%v, probe model says kept=%v omitted=%v",
+						i, p.key, p.stopLine, p.stopCol, p.stop, got, want, p.omitted)
+				}
 			}
 		}
 	}
 	if mismatches > 10 {
 		t.Errorf("... and %d more probe mismatches", mismatches-10)
+	}
+}
+
+func TestChecksModelRejectsGeneric(t *testing.T) {
+	t.Parallel()
+	const src = `fn id[T](x: T) -> T {
+    return x
+}
+
+fn main() {
+    print(id(1))
+}
+`
+	if _, err := predictChecks(src, "gen.chi"); err == nil {
+		t.Fatal("predictChecks accepted a program with a generic function, want error")
 	}
 }
