@@ -6,18 +6,18 @@
 // 23
 // 21.0237961
 // 28.0178509
-// 4
+// 3
 // 24
 // 27
-// 2
+// 3
 // 4
 // 14
 // 24
 // 31
 // 38
-// 3
+// 4
 // 34.5
-// 3
+// 2
 // end
 struct Unaligned {
     tag: u8
@@ -44,11 +44,11 @@ fn main() {
             arr[i].tag = u8(i + 1)
             arr[i].v8 = load8([b + 1.0, b + 2.0, b + 3.0, b + 4.0, b + 5.0, b + 6.0, b + 7.0, b + 8.0], 0)
             arr[i].tag2 = u8(i + 11)
-            let lim8: f32x8 = filled(b + f32(i + 2))
+            let lim8: f32x8 = filled(b + f32(i + 1))
             arr[i].m8 = arr[i].v8 > lim8
             arr[i].tag3 = u8(i + 21)
             arr[i].v4 = load4([b + 1.5, b + 2.5, b + 3.5, b + 4.5], 0)
-            let lim4: f32x4 = filled(b + f32(i + 1))
+            let lim4: f32x4 = filled(b + f32(i))
             arr[i].m4 = arr[i].v4 < lim4
         }
         mutate(mut arr[2])
