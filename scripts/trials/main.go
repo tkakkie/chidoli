@@ -1,14 +1,12 @@
 // Command trials puts one small fault at a time into the compiler or the
-// interpreter and looks whether a test notices it. It changes no file: the go
-// command reads the changed source through -overlay.
+// interpreter and looks whether a test notices it (docs/fault-trials.md). It
+// changes no file: the go command reads the changed source through -overlay.
 //
 //	go run ./scripts/trials -seed 1 -time 40m [-count n] [-json file]
 //
-// The report, in Markdown, goes to standard output. A fault that no test
-// notices is no error: somebody first checks by hand whether it changes the
-// meaning at all and whether a rule covers it. One that changes nothing goes
-// into equal.txt. The program fails only if the tests fail without a fault or
-// if it cannot do its work.
+// The report, in Markdown, goes to standard output, also after an error. A
+// fault that no test notices is no error. The program fails if the tests fail
+// without a fault or if it cannot do its work.
 package main
 
 import (
@@ -19,35 +17,42 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
-// directories hold the code that gets the faults.
-var directories = []string{"compiler", "interp"}
+// packages have the faults.
+var packages = []string{"./compiler/...", "./interp/..."}
 
 // stages are the tests, quick ones first. The package with the fault comes
 // before them.
-var stages = [][]string{{"./compiler/...", "./interp/..."}, {"./tests/..."}}
+var stages = [][]string{packages, {"./tests/..."}}
 
 type result struct {
 	Fault   fault   `json:"fault"`
 	Noticed bool    `json:"noticed"`
-	By      string  `json:"by,omitempty"` // the packages of the stage that failed
+	By      string  `json:"by,omitempty"` // the first test or package that failed
 	Seconds float64 `json:"seconds"`
 }
 
 type report struct {
 	Seed       uint64   `json:"seed"`
 	Places     int      `json:"places"`      // all faults that could be tried
-	NoProgram  int      `json:"no_program"`  // drawn, but it does not compile
+	NoProgram  int      `json:"no_program"`  // drawn, but the code or its tests do not compile
 	Results    []result `json:"results"`     // tried to the end
 	Seconds    float64  `json:"seconds"`     // time of the whole run
-	CPUSeconds float64  `json:"cpu_seconds"` // of all commands
+	CPUSeconds float64  `json:"cpu_seconds"` // of all commands that ended
 	Stale      []string `json:"stale,omitempty"`
+	Error      string   `json:"error,omitempty"`
+}
+
+type options struct {
+	seed  uint64
+	limit time.Duration
+	count int             // 0: only the time counts
+	save  func(r *report) // after each fault, so that a killed run leaves a report
+	log   io.Writer
 }
 
 func main() {
@@ -56,134 +61,118 @@ func main() {
 	count := flag.Int("count", 0, "stop after this many faults (0: only the time counts)")
 	out := flag.String("json", "", "also write the report to this file")
 	flag.Parse()
-	r, err := run(".", *seed, *limit, *count, os.Stderr)
-	if err == nil && *out != "" {
-		var data []byte
-		if data, err = json.MarshalIndent(r, "", "  "); err == nil {
-			err = os.WriteFile(*out, append(data, '\n'), 0o644)
+	save := func(r *report) {
+		if *out != "" {
+			if err := r.write(*out); err != nil {
+				fmt.Fprintln(os.Stderr, "trials:", err)
+				os.Exit(1)
+			}
 		}
 	}
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "trials:", err)
+	r := run(".", options{*seed, *limit, *count, save, os.Stderr})
+	save(r)
+	fmt.Print(r.markdown())
+	if r.Error != "" {
+		fmt.Fprintln(os.Stderr, "trials:", r.Error)
 		os.Exit(1)
 	}
-	fmt.Print(r.markdown())
 }
 
-func run(root string, seed uint64, limit time.Duration, count int, log io.Writer) (*report, error) {
+func run(root string, o options) *report {
+	r := &report{Seed: o.seed}
 	began := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), limit)
+	ctx, cancel := context.WithTimeout(context.Background(), o.limit)
 	defer cancel()
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return nil, err
+	g := &goCommand{ctx: ctx, root: root}
+	update := func() { r.Seconds, r.CPUSeconds = time.Since(began).Seconds(), g.cpu.Seconds() }
+	if err := try(r, g, o, update); err != nil {
+		r.Error = err.Error()
 	}
+	update()
+	return r
+}
+
+func try(r *report, g *goCommand, o options, update func()) error {
+	root, err := filepath.EvalSymlinks(g.root)
+	if err == nil {
+		root, err = filepath.Abs(root)
+	}
+	if err != nil {
+		return err
+	}
+	g.root = root
 	known, err := readKnown(filepath.Join(root, "scripts", "trials", "equal.txt"))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	all, err := findFaults(root, directories)
+	files, err := g.files(packages)
 	if err != nil {
-		return nil, err
+		return err
+	}
+	all, err := findFaults(root, files)
+	if err != nil {
+		return err
 	}
 	faults, stale := known.remove(all)
+	r.Places, r.Stale = len(faults), stale
 	if len(faults) == 0 {
-		return nil, errors.New("no place for a fault")
+		return errors.New("no place for a fault")
 	}
 	dir, err := os.MkdirTemp("", "trials")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer os.RemoveAll(dir)
 
-	r := &report{Seed: seed, Places: len(faults), Stale: stale}
-	g := &goCommand{ctx: ctx, root: root}
-	// Without a fault every test has to pass, or a failure says nothing.
+	// Without a fault all has to pass, or a failure says nothing.
+	if outcome, detail, err := g.build(); err != nil || outcome != passed {
+		return fmt.Errorf("the build without a fault: %s%w", detail, orFailed(err))
+	}
 	for _, stage := range stages {
-		if output, ok, err := g.test(stage); err != nil {
-			return nil, fmt.Errorf("the tests without a fault: %w", err)
-		} else if !ok {
-			return nil, fmt.Errorf("the tests fail without a fault:\n%s", output)
+		if outcome, detail, err := g.test(stage); err != nil || outcome != passed {
+			return fmt.Errorf("the tests without a fault: %s%w", detail, orFailed(err))
 		}
 	}
-	shuffle(faults, seed)
+	shuffle(faults, o.seed)
 	for _, f := range faults {
-		if count > 0 && len(r.Results) == count {
+		if o.count > 0 && len(r.Results) == o.count {
 			break
 		}
 		start := time.Now()
 		if g.overlay, err = writeOverlay(root, dir, f); err != nil {
-			return nil, err
+			return err
 		}
-		_, ok, err := g.run("build", "./...")
-		if err == nil && !ok {
+		outcome, by, err := g.build()
+		for _, stage := range append([][]string{{"./" + filepath.ToSlash(filepath.Dir(f.File))}}, stages...) {
+			if err != nil || outcome != passed {
+				break
+			}
+			outcome, by, err = g.test(stage)
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return nil // This fault was not tried to the end, so it does not count.
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", f, err)
+		}
+		if outcome == notBuilt {
 			r.NoProgram++
 			continue
 		}
-		res := result{Fault: f}
-		for _, stage := range append([][]string{{"./" + filepath.ToSlash(filepath.Dir(f.File))}}, stages...) {
-			if err != nil || res.Noticed {
-				break
-			}
-			if _, ok, err = g.test(stage); err == nil && !ok {
-				res.Noticed, res.By = true, strings.Join(stage, " ")
-			}
-		}
-		if errors.Is(err, context.DeadlineExceeded) {
-			break // This fault was not tried to the end, so it does not count.
-		}
-		if err != nil {
-			return nil, err
-		}
-		res.Seconds = time.Since(start).Seconds()
+		res := result{Fault: f, Noticed: outcome == failed, By: by, Seconds: time.Since(start).Seconds()}
 		r.Results = append(r.Results, res)
-		fmt.Fprintf(log, "noticed %-5t %4.0f s  %s\n", res.Noticed, res.Seconds, f)
+		update()
+		o.save(r)
+		fmt.Fprintf(o.log, "noticed %-5t %4.0f s  %s\n", res.Noticed, res.Seconds, f)
 	}
-	r.Seconds, r.CPUSeconds = time.Since(began).Seconds(), g.cpu.Seconds()
-	return r, nil
+	return nil
 }
 
-// goCommand runs the go command with the current overlay. Tests that build the
-// compiler themselves get the overlay too, through GOFLAGS.
-type goCommand struct {
-	ctx     context.Context
-	root    string
-	overlay string
-	cpu     time.Duration
-}
-
-func (g *goCommand) test(packages []string) (string, bool, error) {
-	// A fault can make a loop endless; no package needs this long without one.
-	// The go command does not know that some tests build the compiler, so a
-	// stored result would say nothing (-count=1).
-	return g.run(append([]string{"test", "-count=1", "-vet=off", "-failfast", "-timeout=10m"}, packages...)...)
-}
-
-// run reports whether the command ended well. The error is for a command that
-// could not run to its end.
-func (g *goCommand) run(args ...string) (string, bool, error) {
-	cmd := exec.CommandContext(g.ctx, "go", args...)
-	cmd.Dir = g.root
-	cmd.Env = os.Environ()
-	if g.overlay != "" {
-		cmd.Env = append(cmd.Env, "GOFLAGS="+strings.TrimSpace(os.Getenv("GOFLAGS")+" -overlay="+g.overlay))
+func orFailed(err error) error {
+	if err == nil {
+		return errors.New("failed")
 	}
-	// The programs under test end with the go command.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = 10 * time.Second
-	output, err := cmd.CombinedOutput()
-	if s := cmd.ProcessState; s != nil {
-		g.cpu += s.UserTime() + s.SystemTime()
-	}
-	if g.ctx.Err() != nil {
-		return "", false, g.ctx.Err()
-	}
-	var exit *exec.ExitError
-	if errors.As(err, &exit) {
-		return string(output), false, nil
-	}
-	return string(output), err == nil, err
+	return err
 }
 
 func writeOverlay(root, dir string, f fault) (string, error) {
@@ -204,6 +193,14 @@ func writeOverlay(root, dir string, f fault) (string, error) {
 	return overlay, os.WriteFile(overlay, data, 0o600)
 }
 
+func (r *report) write(path string) error {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(data, '\n'), 0o644)
+}
+
 func (r *report) markdown() string {
 	var b strings.Builder
 	noticed := 0
@@ -212,23 +209,27 @@ func (r *report) markdown() string {
 			noticed++
 		}
 	}
-	share := "no fault tried to the end"
+	share := "No fault tried to the end"
 	if n := len(r.Results); n > 0 {
 		share = fmt.Sprintf("%d of %d noticed (%d %%)", noticed, n, 100*noticed/n)
 	}
 	fmt.Fprintf(&b, "## Trials of faults\n\n%s. Seed %d, %.0f minutes, %.0f minutes of computing time. %d places for a fault; %d drawn did not compile.\n",
 		share, r.Seed, r.Seconds/60, r.CPUSeconds/60, r.Places, r.NoProgram)
-	if noticed < len(r.Results) {
-		b.WriteString("\nNot noticed. Check by hand first: does it change the meaning, and does a rule cover it? One that changes nothing goes into `scripts/trials/equal.txt` with its reason:\n\n```text\n")
-		for _, res := range r.Results {
-			if !res.Noticed {
-				fmt.Fprintf(&b, "# line %d\n%s\n", res.Fault.Line, res.Fault.key())
-			}
+	block := func(title string, lines []string) {
+		if len(lines) > 0 {
+			fmt.Fprintf(&b, "\n%s\n\n```text\n%s\n```\n", title, strings.Join(lines, "\n"))
 		}
-		b.WriteString("```\n")
 	}
-	if len(r.Stale) > 0 {
-		b.WriteString("\nEntries of `equal.txt` that match nothing any more; remove them:\n\n```text\n" + strings.Join(r.Stale, "\n") + "\n```\n")
+	if r.Error != "" {
+		block("**The run failed:**", []string{r.Error})
 	}
+	var missed []string
+	for _, res := range r.Results {
+		if !res.Noticed {
+			missed = append(missed, fmt.Sprintf("# line %d\n%s", res.Fault.Line, res.Fault.key()))
+		}
+	}
+	block("Not noticed; check each by hand as `docs/fault-trials.md` says:", missed)
+	block("Entries of `equal.txt` that match nothing any more. Check them again or remove them:", r.Stale)
 	return b.String()
 }

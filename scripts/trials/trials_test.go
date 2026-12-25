@@ -2,12 +2,17 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -62,6 +67,33 @@ func (t T) m() { x += 0x10 }
 	}
 }
 
+// A change anywhere in a function makes its faults others, one outside does not.
+func TestKeys(t *testing.T) {
+	keys := func(source string) (keys []string) {
+		faults, err := faultsOf("p.go", []byte(source))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range faults {
+			keys = append(keys, f.key())
+		}
+		return keys
+	}
+	const source = "package p\n\nfunc f(a int) bool {\n\treturn a > 1 ||\n\t\ta < -1\n}\n"
+	before := keys(source)
+	if after := keys(strings.Replace(source, "\n\nfunc", "\n\nvar x = 1\n\nfunc", 1)); !slices.Equal(before, after) {
+		t.Errorf("before %q, after %q", before, after)
+	}
+	for i, key := range keys(strings.Replace(source, "< -1", "< -2", 1)) {
+		if slices.Contains(before, key) {
+			t.Errorf("fault %d is still %q", i, key)
+		}
+	}
+	if slices.Sort(before); len(slices.Compact(before)) != 5 {
+		t.Errorf("keys %q", before)
+	}
+}
+
 func TestKnownFaults(t *testing.T) {
 	a := fault{File: "a.go", Function: "f", Change: "1 plus 1", Text: "return 1"}
 	b := fault{File: "a.go", Function: "g", Change: "1 plus 1", Text: "return 1"}
@@ -111,25 +143,44 @@ func TestShuffle(t *testing.T) {
 }
 
 // module writes a small module with the layout that the stages expect.
-func module(t *testing.T, compilerTest string) string {
+func module(t *testing.T, change map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
-	for name, text := range map[string]string{
+	files := map[string]string{
 		"go.mod": "module example\n\ngo 1.27\n",
-		// No test sees Unseen. Strings have no minus, and main without its
-		// statement has an unused import: neither compiles.
+		// No test sees Unseen. Strings have no minus, main without its
+		// statement has an unused import, and the array in the test of
+		// Constant has a fixed length: none of these compiles.
 		"compiler/c.go": "package compiler\n\nfunc Seen() int { return 1 }\n\nfunc Unseen() int { return 1 }\n\n" +
-			"func Built() int { return 1 }\n\nfunc Known() int { return 1 }\n\nfunc Plus(a string) string { return a + a }\n",
-		"compiler/c_test.go": compilerTest,
-		"compiler/cmd/main.go": "package main\n\nimport \"example/compiler\"\n\n" +
-			"func main() { print(compiler.Built()) }\n",
-		"interp/i.go": "package interp\n",
+			"func Built() int { return 1 }\n\nfunc Known() int { return 1 }\n\nfunc Sibling() int { return 1 }\n\n" +
+			"func Plus(a string) string { return a + a }\n",
+		"compiler/c_test.go":       "package compiler\n\nimport \"testing\"\n\nfunc TestSeen(t *testing.T) {\n\tif Seen() != 1 {\n\t\tt.Fatal()\n\t}\n}\n",
+		"compiler/c_other.go":      "//go:build never\n\npackage compiler\n\nfunc Never() int { return 1 }\n",
+		"compiler/cmd/main.go":     "package main\n\nimport \"example/compiler\"\n\nfunc main() { print(compiler.Built()) }\n",
+		"compiler/sib/s.go":        "package sib\n",
+		"compiler/sib/s_test.go":   "package sib\n\nimport (\n\t\"example/compiler\"\n\t\"testing\"\n)\n\nfunc TestSibling(t *testing.T) {\n\tif compiler.Sibling() != 1 {\n\t\tt.Fatal()\n\t}\n}\n",
+		"interp/i.go":              "package interp\n\nfunc Typed() any { return [1]int{} }\n",
+		"interp/i_test.go":         "package interp\n\nimport \"testing\"\n\nfunc TestTyped(t *testing.T) { _ = Typed().([1]int) }\n",
+		"tests/t.go":               "package tests\n",
+		"scripts/trials/equal.txt": "",
 		// Like the real tests, this one builds the program itself.
 		"tests/t_test.go": "package tests\n\nimport (\n\t\"os/exec\"\n\t\"testing\"\n)\n\nfunc TestBuilt(t *testing.T) {\n" +
 			"\tout, err := exec.Command(\"go\", \"run\", \"../compiler/cmd\").CombinedOutput()\n" +
 			"\tif err != nil || string(out) != \"1\" {\n\t\tt.Fatal(string(out), err)\n\t}\n}\n",
-		"scripts/trials/equal.txt": "# A reason.\ncompiler/c.go | Known | 1 plus 1 | func Known() int { return 1 }\n",
-	} {
+	}
+	known, err := faultsOf("compiler/c.go", []byte(files["compiler/c.go"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range known {
+		if strings.HasPrefix(f.Function, "Known@") {
+			files["scripts/trials/equal.txt"] += "# A reason.\n" + f.key() + "\n"
+		}
+	}
+	for name, text := range change {
+		files[name] = text
+	}
+	for name, text := range files {
 		path := filepath.Join(root, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -141,58 +192,143 @@ func module(t *testing.T, compilerTest string) string {
 	return root
 }
 
-const seenTest = "package compiler\n\nimport \"testing\"\n\nfunc TestSeen(t *testing.T) {\n\tif Seen() != 1 {\n\t\tt.Fatal()\n\t}\n}\n"
+func trial(root string, o options) (r *report, saved int) {
+	if o.limit == 0 {
+		o.limit = 5 * time.Minute
+	}
+	o.log, o.save = io.Discard, func(*report) { saved++ }
+	return run(root, o), saved
+}
 
 func TestRun(t *testing.T) {
-	r, err := run(module(t, seenTest), 1, 5*time.Minute, 0, io.Discard)
-	if err != nil {
-		t.Fatal(err)
+	// Inherited flags must not hide a failure.
+	t.Setenv("GOFLAGS", "-run=TestOther")
+	r, saved := trial(module(t, nil), options{seed: 1})
+	if r.Error != "" {
+		t.Fatal(r.Error)
 	}
 	got := make(map[string]string)
 	for _, res := range r.Results {
 		if res.Noticed != (res.By != "") {
 			t.Errorf("%v: noticed %t by %q", res.Fault, res.Noticed, res.By)
 		}
-		got[res.Fault.Function+" "+res.Fault.Change] = res.By
+		name, _, _ := strings.Cut(res.Fault.Function, "@")
+		got[name] = res.By
 	}
 	want := map[string]string{
-		"Seen 1 plus 1":   "./compiler",
-		"Unseen 1 plus 1": "",
-		"Built 1 plus 1":  "./tests/...",
+		"Seen":    "example/compiler TestSeen",
+		"Unseen":  "",
+		"Built":   "example/tests TestBuilt",
+		"Sibling": "example/compiler/sib TestSibling",
+		"Typed":   "example/interp TestTyped",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if r.NoProgram != 2 || r.Places != 5 || len(r.Stale) != 0 || r.CPUSeconds <= 0 {
-		t.Errorf("report %+v", r)
+	if r.NoProgram != 2 || r.Places != 7 || len(r.Stale) != 0 || r.CPUSeconds <= 0 || r.Seconds <= 0 || saved != 5 {
+		t.Errorf("%d saved, report %+v", saved, r)
 	}
 	text := r.markdown()
-	for _, part := range []string{"2 of 3 noticed (66 %)", "compiler/c.go | Unseen | 1 plus 1 | func Unseen() int { return 1 }\n"} {
+	for _, part := range []string{"4 of 5 noticed (80 %)", "compiler/c.go | Unseen@", "# line 5\n"} {
 		if !strings.Contains(text, part) {
 			t.Errorf("no %q in\n%s", part, text)
 		}
 	}
-	if strings.Contains(text, "| Seen |") {
-		t.Errorf("a noticed fault is listed:\n%s", text)
+	if strings.Contains(text, "| Seen@") || strings.Contains(text, "failed") {
+		t.Errorf("wrong report:\n%s", text)
 	}
 }
 
-func TestRunNeedsPassingTests(t *testing.T) {
-	failing := strings.Replace(seenTest, "!= 1", "!= 2", 1)
-	if _, err := run(module(t, failing), 1, 5*time.Minute, 0, io.Discard); err == nil || !strings.Contains(err.Error(), "fail without a fault") {
-		t.Errorf("error %v", err)
+func TestRunCountAndSeed(t *testing.T) {
+	quiet := map[string]string{"tests/t_test.go": "package tests\n", "compiler/sib/s_test.go": "package sib\n"}
+	root := module(t, quiet)
+	first := make(map[string]bool)
+	for seed := range uint64(6) {
+		r, _ := trial(root, options{seed: seed, count: 1})
+		if r.Error != "" || len(r.Results) != 1 || r.Seed != seed {
+			t.Fatalf("seed %d: report %+v", seed, r)
+		}
+		first[r.Results[0].Fault.key()] = true
+	}
+	if len(first) < 2 {
+		t.Error("every seed tries the same fault first")
 	}
 }
 
-func TestRunEndsInTime(t *testing.T) {
-	g := &goCommand{ctx: ended(t), root: "."}
-	if _, _, err := g.run("version"); err != context.DeadlineExceeded {
-		t.Errorf("error %v", err)
+func TestRunErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change map[string]string
+		want   string
+	}{
+		"a failing test": {map[string]string{"interp/i_test.go": "package interp\n\nimport \"testing\"\n\nfunc TestNo(t *testing.T) { t.Fatal(\"why\") }\n"}, "why"},
+		"a broken test":  {map[string]string{"interp/i_test.go": "package interp\n\nvar x int = nil\n"}, "tests without a fault"},
+		"a broken build": {map[string]string{"tests/t.go": "package tests\n\nvar x int = nil\n"}, "build without a fault"},
+		"no module":      {map[string]string{"go.mod": "what\n"}, "go list"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := trial(module(t, tc.change), options{seed: 1})
+			if !strings.Contains(r.Error, tc.want) || len(r.Results) != 0 || r.Seconds <= 0 {
+				t.Errorf("no %q in %+v", tc.want, r)
+			}
+			if text := r.markdown(); !strings.Contains(text, "The run failed") || !strings.Contains(text, tc.want) {
+				t.Errorf("wrong report:\n%s", text)
+			}
+		})
 	}
 }
 
-func ended(t *testing.T) context.Context {
-	ctx, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
-	t.Cleanup(cancel)
-	return ctx
+// What was tried before the time is over stays in the report.
+func TestTimeOver(t *testing.T) {
+	g := &goCommand{root: module(t, nil)}
+	var cancel context.CancelFunc
+	g.ctx, cancel = context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	r := &report{}
+	save := func(r *report) {
+		if len(r.Results) == 2 {
+			// From here on every command finds the time over.
+			g.ctx, cancel = context.WithDeadline(context.Background(), time.Unix(0, 0))
+		}
+	}
+	if err := try(r, g, options{seed: 1, save: save, log: io.Discard}, func() {}); err != nil || len(r.Results) != 2 {
+		t.Errorf("error %v, report %+v", err, r)
+	}
+	path := filepath.Join(t.TempDir(), "r.json")
+	if err := r.write(path); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var read report
+	if err := json.Unmarshal(data, &read); err != nil || len(read.Results) != 2 || read.Results[0].Fault.key() != r.Results[0].Fault.key() {
+		t.Errorf("error %v, read %+v", err, read)
+	}
+}
+
+func TestKillMarked(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("looks in /proc")
+	}
+	mark := marker + "=test" + strconv.Itoa(os.Getpid())
+	start := func(env string) *exec.Cmd {
+		cmd := exec.Command("sleep", "60")
+		cmd.Env = append(os.Environ(), env)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		return cmd
+	}
+	ours, other := start(mark), start(mark+"0")
+	killMarked(mark)
+	if err := ours.Wait(); err == nil {
+		t.Error("the marked process ended by itself")
+	}
+	if err := other.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Errorf("the other process: %v", err)
+	}
+	_ = other.Process.Kill()
+	_ = other.Wait()
 }

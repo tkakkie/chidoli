@@ -1,12 +1,12 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -18,7 +18,7 @@ import (
 type fault struct {
 	File     string `json:"file"`
 	Line     int    `json:"line"`
-	Function string `json:"function"`
+	Function string `json:"function"` // its name and a hash of its text
 	Change   string `json:"change"`
 	Text     string `json:"text"` // the line, without the space around it
 	Start    int    `json:"-"`
@@ -28,8 +28,9 @@ type fault struct {
 
 func (f fault) String() string { return fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Change, f.Text) }
 
-// key names the fault in equal.txt, without its line number, which other
-// changes move.
+// key names the fault in equal.txt, without its line number, which changes
+// elsewhere move. After any change of the function it is another fault: whether
+// it changes the meaning has to be checked again.
 func (f fault) key() string {
 	return strings.Join([]string{f.File, f.Function, f.Change, f.Text}, " | ")
 }
@@ -44,36 +45,19 @@ var operators = map[token.Token]token.Token{
 	token.ADD: token.SUB, token.SUB: token.ADD,
 }
 
-// findFaults lists the possible faults in the files under directories that are
-// not tests, in the order of paths and places.
-func findFaults(root string, directories []string) ([]fault, error) {
+// findFaults lists the possible faults in the files, in the order of places.
+func findFaults(root string, files []string) ([]fault, error) {
 	var faults []fault
-	for _, directory := range directories {
-		err := filepath.WalkDir(filepath.Join(root, directory), func(path string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if d.IsDir() && d.Name() == "testdata" {
-				return filepath.SkipDir
-			}
-			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return nil
-			}
-			source, err := os.ReadFile(path)
-			if err != nil {
-				return err
-			}
-			name, err := filepath.Rel(root, path)
-			if err != nil {
-				return err
-			}
-			found, err := faultsOf(filepath.ToSlash(name), source)
-			faults = append(faults, found...)
-			return err
-		})
+	for _, name := range files {
+		source, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			return nil, err
 		}
+		found, err := faultsOf(name, source)
+		if err != nil {
+			return nil, err
+		}
+		faults = append(faults, found...)
 	}
 	return faults, nil
 }
@@ -92,10 +76,12 @@ func faultsOf(name string, source []byte) ([]fault, error) {
 		if !ok || function.Body == nil {
 			continue
 		}
+		from, to := files.PositionFor(function.Pos(), false).Offset, files.PositionFor(function.End(), false).Offset
+		symbol := fmt.Sprintf("%s@%.4x", function.Name.Name, sha256.Sum256(source[from:to]))
 		add := func(from, to token.Pos, change, text string) {
 			// PositionFor without //line comments gives the place in this file.
 			start, end := files.PositionFor(from, false), files.PositionFor(to, false)
-			f := fault{File: name, Line: start.Line, Function: function.Name.Name, Change: change,
+			f := fault{File: name, Line: start.Line, Function: symbol, Change: change,
 				Text: strings.TrimSpace(lines[start.Line-1]), Start: start.Offset, End: end.Offset, New: text}
 			// Equal lines of a function, or two places in one line, are told
 			// apart by their order.

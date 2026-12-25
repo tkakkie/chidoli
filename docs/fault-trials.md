@@ -21,24 +21,30 @@ time into the compiler or the interpreter, such as `<` for `<=`, a condition
 that never holds or a statement left out, and runs the tests until one fails.
 
 - **The same faults again.** The number of the run is the seed; the same seed
-  on the same commit gives the same order of faults.
+  on the same commit and system gives the same order of faults.
 - **Time.** A run ends after 40 minutes, the job after 60: the limit of ten
   minutes for one job does not hold here. A fault that was not tried to the
   end does not count, nor does one that does not compile.
 - **Result.** The summary of the run and its artifact `trials` (kept for 90
   days) give the share of faults noticed, the time and the computing time. A
   fault that no test notices does not fail the run. The run fails if the
-  tests fail without a fault; that is handled like a failed nightly run.
+  build or the tests fail without a fault or if the program cannot do its
+  work; that is handled like a failed nightly run. What was tried until then
+  is kept.
 
-**After a run.** The orchestrator reads the faults that were not noticed, at
-the start of a session, and checks each by hand:
+**After a run.** At the start of a session the orchestrator looks for finished
+runs of `trials` on `main`, passed or failed, that no comment of the App on
+#905 names, open or closed. It checks each fault that was not noticed by hand:
 
 1. Does it change the meaning? If not, its line goes into
    `scripts/trials/equal.txt` with the reason, in a `human/` pull request that
-   collects such lines.
+   collects such lines. It holds until its function changes.
 2. Does a rule or a promise of the documents cover the difference? If not,
    nothing follows.
 3. Otherwise it becomes an issue labeled `found-in-review` for the missing
-   test, one for each kind.
+   test, one for each kind, with the line `Source: trials, run <id>`.
+
+Then the comment on #905 names the run, its figures and what followed from
+each fault.
 
 Each workflow review judges whether the runs are worth their cost.
