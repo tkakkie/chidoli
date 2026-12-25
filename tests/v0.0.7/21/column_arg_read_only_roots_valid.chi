@@ -1,4 +1,4 @@
-// rule: 3.9, 6.20, 21.10
+// rule: 21.10, 3.9, 6.20
 // expect: run
 // stdout:
 // 1
@@ -30,7 +30,6 @@ fn main() {
         Some(qs) {
             print(total((qs).x))
         }
-        None {
-        }
+        None {}
     }
 }

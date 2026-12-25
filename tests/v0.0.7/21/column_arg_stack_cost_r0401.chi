@@ -1,12 +1,11 @@
-// rule: 11.3, 11.4, 21.10
-// expect: stop R0401 line 13 column 9
+// rule: 21.10, 11.3, 11.4
+// expect: stop R0401 line 12 column 9
 struct Dot {
     x: f32
     vx: f32
 }
 
-fn seen(xs: ref []f32) {
-}
+fn seen(xs: ref []f32) {}
 
 fn down(ps: ref soa []Dot, n: i64) {
     if n > 0 {
