@@ -66,4 +66,4 @@ platforms are out of scope.
 
 The direction of the syntax of later features is fixed in
 [`docs/design/syntax.md`](../../docs/design/syntax.md). None of it is part of
-v0.0.6, and a v0.0.6 implementation must not accept any of it.
+v0.0.7, and a v0.0.7 implementation must not accept any of it.

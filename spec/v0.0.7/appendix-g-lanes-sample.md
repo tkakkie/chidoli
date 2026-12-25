@@ -1,8 +1,8 @@
 # Appendix G. Lanes sample
 
 The v0.0.7 sample. It must compile and run, and `chidoli fmt --check` must accept it. Dots move in columns among round posts and turn around where they hit one. The
-update, a search, a count and a sum are written once for one dot at a time and once for eight, and give the same results here: every number is a sum of
-a few powers of two, so the sum does not depend on its order either. Every function but `show` and `main` takes no memory. It prints `129` twice, `8` twice, `11` twice and `true`.
+update, a search, a count and a sum are written once for one dot at a time and once for eight, and give the same results here, also the sum: every `x` is a
+multiple of 0.25 and every partial sum at most 129, so each addition is exact in any order. Every function but `show` and `main` takes no memory. It prints `129` twice, `8` twice, `11` twice and `true`.
 
 ```text
 struct Dot {
