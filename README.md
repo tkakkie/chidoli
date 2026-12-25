@@ -5,24 +5,26 @@ processing**: systems that run on a fixed tick or once per input, keep their
 state in memory, and gain value from producing the same result for the same
 input. Games and simulations are the first targets.
 
-> **Status:** early and experimental. v0.0.6 is accepted: programs of several
-> files, with numbers, booleans, vectors, structs, fixed-size arrays, slices,
-> structures of arrays, lists, maps, strings, tagged unions, `Option`,
-> `Result`, generic functions and types, and pools whose elements are reached
-> through handles compile and run. They can call C functions with numbers,
-> `bool` and pointers. A resource that C opens, such as a file, has one owner,
-> and the compiler checks that it is closed exactly once, unless the program
-> stops with an error first. Slices (column slices included), lists, maps and
-> strings cannot be stored in a struct; neither they nor pools, nor structs
-> that hold pools, can be returned from a function. Resources cannot be stored
-> in other types than `Option` and `Result`, and a whole element that lies in
-> a structure of arrays cannot be passed by reference. The
-> [roadmap](docs/design/roadmap.md) says what each later version adds, and
-> everything may still change.
+> **Status:** early and experimental. v0.0.7 is accepted: programs of several
+> files, with numbers, booleans, vectors, lanes of 4 or 8 `f32` that are
+> computed together, structs, fixed-size arrays, slices, structures of arrays,
+> lists, maps, strings, tagged unions, `Option`, `Result`, generic functions
+> and types, and pools whose elements are reached through handles compile and
+> run. They can call C functions with numbers, `bool` and pointers. A resource
+> that C opens, such as a file, has one owner, and the compiler checks that it
+> is closed exactly once, unless the program stops with an error first. For a
+> function marked `@noalloc` it checks that the function takes no memory; for
+> a C function the mark is a promise. Slices (column slices included), lists,
+> maps and strings cannot be stored in a struct; neither they nor pools, nor
+> structs that hold pools, can be returned from a function. Resources cannot
+> be stored in other types than `Option` and `Result`. One column of a
+> structure of arrays can be passed as a slice, but a whole element of it
+> cannot be passed by reference. The [roadmap](docs/design/roadmap.md) says
+> what each later version adds, and everything may still change.
 
 ## What it aims for
 
-These are the goals; v0.0.6 has only some of them.
+These are the goals; v0.0.7 has only some of them.
 
 - **Memory safety without lifetime annotations and without a GC.** Borrows are
   argument modes (`ref`, `mut`) that end with the call. Temporary data lives in
@@ -86,10 +88,12 @@ that defines `draw_tile`, the
 [bodies sample](spec/v0.0.4/appendix-d-bodies-sample.md), which spawns and
 removes the elements of a pool, the
 [columns sample](spec/v0.0.5/appendix-e-columns-sample.md), which runs one
-computation over an array of structs and over a structure of arrays, and the
+computation over an array of structs and over a structure of arrays, the
 [level sample](spec/v0.0.6/appendix-f-level-sample.md), three modules that read
 a level through a C file and remove rows from two pools with one generic
-function.
+function, and the [lanes sample](spec/v0.0.7/appendix-g-lanes-sample.md), which
+runs the same update, search, count and sum for one dot at a time and for
+eight at once.
 
 ## An AI-built language
 
