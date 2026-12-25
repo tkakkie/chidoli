@@ -196,7 +196,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (and at the ends of 23 to 28; not all rules are named here):
+**13.4** Compile error codes (and at the ends of 23 to 29; not all rules are named here):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
