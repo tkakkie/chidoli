@@ -337,7 +337,19 @@ fn main() {
 
 func checkLaneStackFrame(t *testing.T, source string, loops int, pragma, margin bool) {
 	t.Helper()
+	code, frames := translateStackSource(t, source)
 	loopCounter := regexp.MustCompile(`for \(u?int(8|16|32|64)_t chdu_i = `)
+	if got := len(loopCounter.FindAllStringIndex(code, -1)); got != loops {
+		t.Errorf("got %d loop copies, want %d", got, loops)
+	}
+	if pragma && !strings.Contains(code, "#pragma clang loop vectorize(assume_safety)") {
+		t.Error("missing vectorization pragma")
+	}
+	checkWorkStackFrame(t, code, frames, margin, compilerName(), cCompilerFlags(false, unknownCompiler, runtime.GOARCH))
+}
+
+func translateStackSource(t *testing.T, source string) (string, cgen.StackFrames) {
+	t.Helper()
 	tokens, d := lexer.Scan([]byte(source))
 	if d != nil {
 		t.Fatal(d.Format("lanes.chi"))
@@ -351,10 +363,15 @@ func checkLaneStackFrame(t *testing.T, source string, loops int, pragma, margin 
 	if ds != nil || err != nil {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}
+	return code.String(), frames
+}
+
+func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, margin bool, cc string, flags []string) {
+	t.Helper()
 	dir := t.TempDir()
-	path := testFile(t, filepath.Join(dir, "lanes.c"), code.String(), 0600)
-	args := append(cCompilerFlags(false, unknownCompiler, runtime.GOARCH), "-O0", "-c", path, "-o", filepath.Join(dir, "lanes.o"))
-	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
+	path := testFile(t, filepath.Join(dir, "lanes.c"), code, 0600)
+	args := append(flags, "-O0", "-c", path, "-o", filepath.Join(dir, "lanes.o"))
+	if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
 		t.Fatalf("compile: %v: %s", err, out)
 	}
 	usage := make(map[string]stackUsage)
@@ -363,14 +380,8 @@ func checkLaneStackFrame(t *testing.T, source string, loops int, pragma, margin 
 	}
 	u := usage["chdu_work"]
 	limit := 4 * frames.Costs["chdu_work"]
-	if got := len(loopCounter.FindAllIndex(code.Bytes(), -1)); got != loops {
-		t.Errorf("got %d loop copies, want %d", got, loops)
-	}
 	if u.exact && u.err == nil && margin && 100*u.total > 95*limit {
 		t.Errorf("frame %d leaves less than 5%% of limit %d", u.total, limit)
-	}
-	if pragma && !strings.Contains(code.String(), "#pragma clang loop vectorize(assume_safety)") {
-		t.Error("missing vectorization pragma")
 	}
 	if !u.exact || u.err != nil {
 		t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)

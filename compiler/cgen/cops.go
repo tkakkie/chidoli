@@ -939,9 +939,17 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 	if external && g.Replay {
 		g.emit(at, "chd_location(%d, %d);", g.stopLine(at), at.Column)
 	}
+	counter := "chd_used"
 	if !external {
-		g.guard("chd_used + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
-		g.emit(at, "chd_used += %s;", cost)
+		if shared {
+			// At -O0 on ARM64, Clang can spill the global's address
+			// once per call. The alias bounds those spills with one
+			// local pointer, which optimization folds away.
+			g.stackCounterAlias = true
+			counter = "*chd_used_ptr"
+		}
+		g.guard(counter+" + "+cost+" > CHD_BUDGET", "R0401", at, "stack budget exceeded")
+		g.emit(at, "%s += %s;", counter, cost)
 	}
 	call := fmt.Sprintf("%s(%s)", names.symbol, arg)
 	var r string
@@ -954,7 +962,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 		slots.live--
 	}
 	if !external {
-		g.emit(at, "chd_used -= %s;", cost)
+		g.emit(at, "%s -= %s;", counter, cost)
 	}
 	return r
 }

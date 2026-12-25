@@ -273,3 +273,26 @@ fn f(x: i64, y: i64) -> i64 {
 		}
 	}
 }
+
+// TestRepeatedCallsReturnBudget checks that calls after the dedicated ones give
+// their cost back (11.3): each budget is the deepest recursion that still fits,
+// so one call that keeps its cost stops the program.
+func TestRepeatedCallsReturnBudget(t *testing.T) {
+	const program = `fn nop() {}
+
+fn down(n: i64) {
+    if n > 0 {
+        down(n - 1)
+    }
+}
+
+fn main() {
+%s    down(%d)
+    down(%[2]d)
+    print(1)
+}
+`
+	calls := strings.Repeat("    nop()\n", dedicatedCallCount+1)
+	runProgram(t, fmt.Sprintf(program, calls, 220027), "1\n", "")
+	runProgram(t, fmt.Sprintf(program, calls, 220028), "", "R0401")
+}
