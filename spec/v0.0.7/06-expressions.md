@@ -179,7 +179,7 @@ Rejected (E4015): `x << n` with `n: i32`. Stops, with `let x: u8 = 200`:
 `print(x << 1)` (R0101), `print(x << 8)` (R0103).
 
 **6.7** Floating-point arithmetic never stops, and every operation has one result
-that is the same everywhere: 22.1. Vectors have operators too: 22.3.
+that is the same everywhere: 22.1. So do vectors (22.3) and lanes (28.2).
 
 **6.8** `and` and `or` evaluate the right operand only if needed.
 
