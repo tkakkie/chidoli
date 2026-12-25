@@ -91,6 +91,8 @@ func (c *checker) externalShape(t *checkedType) cValueShape {
 		return cValueShape{badBits: true}
 	case unionKind, optionKind, resultKind, handleKind:
 		return cValueShape{status: cValueInvalid, badBits: true}
+	case laneKind:
+		return cValueShape{status: cValueInvalid, badBits: t.mask()}
 	case arrayKind, structKind:
 		if t.kind == structKind && (c.cyclic[t.record] || len(c.fields[t.record]) == 0 ||
 			t.layoutError != "" || t.generic != nil && t.size == 0) {

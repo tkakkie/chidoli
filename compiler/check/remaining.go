@@ -271,7 +271,8 @@ func (c *checker) rangeBounds(loop *ast.For) *rangeProof {
 func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	c.recordColumnIndex(n, base, index)
 	t := base.typ
-	if t.array() && t.length > 0 {
+	fixed := (t.array() || t.lanes()) && t.length > 0
+	if fixed {
 		if i, negative, known := c.knownNumber(n.Index); known && !negative && i < uint64(t.length) {
 			c.body.checks[n.Open] = 0
 			return
@@ -279,7 +280,7 @@ func (c *checker) planIndex(n *ast.Index, base, index expression) {
 	}
 	if _, name := ungroup(n.Index).(*ast.Name); name && index.local != nil {
 		if proof := index.local.rangeProof; proof != nil {
-			if proof.view == nil && t.array() && t.length > 0 && proof.arrayEnd <= uint64(t.length) {
+			if proof.view == nil && fixed && proof.arrayEnd <= uint64(t.length) {
 				c.body.checks[n.Open] = 0
 				return
 			}
@@ -450,7 +451,7 @@ func (c *checker) plainColumnType(t *checkedType) bool {
 		}
 		c.plainColumns[t] = true
 		return true
-	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind:
+	case unknownKind, arrayKind, stringKind, sliceKind, listKind, mapKind, poolKind, handleKind, arenaKind, unionKind, resourceKind, optionKind, resultKind, parameterKind, laneKind:
 		return false
 	default:
 		panic("unexpected column element type")

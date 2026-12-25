@@ -52,7 +52,7 @@ func zero(t *checkedType) *value {
 		return &value{integer: new(big.Int)}
 	case distinctKind:
 		return zero(t.base)
-	case handleKind, unknownKind, boolKind, floatKind, arrayKind, structKind, unionKind, optionKind, resultKind:
+	case handleKind, unknownKind, boolKind, floatKind, arrayKind, structKind, unionKind, optionKind, resultKind, laneKind:
 		return &value{}
 	default:
 		panic("unexpected zero value type")
@@ -237,6 +237,9 @@ func (c *checker) operatorResult(t *checkedType, op lexer.Token, args ...express
 
 func operationExpr(t *checkedType, op lexer.Token, args ...expression) expression {
 	e := computed(t, args, func(v []*value) *value {
+		if t.lanes() {
+			return laneConstant(t, op.Kind, args, v)
+		}
 		if t.vector() {
 			return vectorConstant(t, op.Kind, args, v)
 		}

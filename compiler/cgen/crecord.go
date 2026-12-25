@@ -136,7 +136,7 @@ func (g *generator) traceLayout(t check.Type) string {
 	name := fmt.Sprintf("chd_value_%d", len(g.traceLayouts))
 	g.traceLayouts[t] = name
 	var layout string
-	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		layout = ".scalar = CHD_HEX_" + t.PrimitiveName()

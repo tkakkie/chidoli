@@ -91,6 +91,9 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 		otherWant = f32
 	}
 	other := c.exprType(second, otherWant)
+	if first.bad {
+		c.laneSpreadHelp(firstNode, first.typ, other.typ, c.literalKind(second) != nonLiteral, op.Kind)
+	}
 	if other.known() {
 		switch {
 		case other.typ.vector() && first.known() && (first.typ.vector() || op.Kind == "/"):
@@ -106,9 +109,9 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 			}
 			other = c.require(second, other, want)
 		default:
-			other = c.require(second, other, otherWant)
+			other = c.requireOperand(second, other, otherWant, first.typ, op.Kind)
 			if first.known() && !first.typ.vector() {
-				other = c.require(second, other, first.typ)
+				other = c.requireOperand(second, other, first.typ, first.typ, op.Kind)
 			}
 		}
 	}

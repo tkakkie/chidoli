@@ -116,7 +116,7 @@ func (c *checker) statement(stmt ast.Stmt) {
 			c.error(n.Name.Position, "E4022", "resource requires an initializer", "")
 		} else if t.view() || t.managed() {
 			var help string
-			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind
+			// exhaustiveness: omit unknownKind boolKind integerKind floatKind handleKind arrayKind arenaKind unionKind distinctKind optionKind resultKind resourceKind parameterKind laneKind
 			switch t.kind {
 			case mapKind:
 				help = "Write `var m: Map[K, V] = alloc_map(mut a, n)`."
@@ -208,7 +208,11 @@ func (c *checker) statement(stmt ast.Stmt) {
 func (c *checker) condition(node ast.Expr) {
 	e := c.defaultExpr(node, primitives["bool"])
 	if e.known() && e.typ.kind != boolKind {
-		c.error(anchor(node), "E4003", "condition must be bool", "")
+		help := ""
+		if e.typ.mask() {
+			help = maskConditionHelp
+		}
+		c.error(anchor(node), "E4003", "condition must be bool", help)
 	}
 }
 
@@ -274,7 +278,13 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 						}
 					}
 				case *ast.Index:
-					base = c.index(access, base)
+					if target != nil && base.known() && base.typ.lanes() && !c.constantContext() {
+						c.error(*target, "E5008", "lane cannot be used as a target", laneTargetHelp)
+						c.expr(access.Index, unknown)
+						base = invalid()
+					} else {
+						base = c.index(access, base)
+					}
 				default:
 					panic("unexpected access syntax")
 				}
@@ -344,7 +354,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 	if c.constantContext() {
 		return c.forbidden(n.Open)
 	}
-	if base.known() && !base.typ.indexable() || i.known() && !i.typ.integer() {
+	if base.known() && !base.typ.indexable() && !base.typ.lanes() || i.known() && !i.typ.integer() {
 		c.error(n.Open, "E4006", "indexing requires a sequence and an integer index", "")
 		return invalid()
 	}
@@ -354,6 +364,9 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 		return e
 	}
 	c.planIndex(n, base, i)
+	if base.typ.lanes() {
+		return expression{typ: base.typ.elem}
+	}
 	e := base.subplace(base.typ.elem)
 	if base.typ.columns {
 		e.placeForm = ColumnElementPlace
@@ -393,7 +406,9 @@ func (c *checker) assignment(n *ast.Assign) {
 		if left.known() && left.typ.vector() && (op.Kind == "*" || op.Kind == "/") {
 			c.multiplySecond(op, n.Target, n.Value, left, nil, false, false)
 		} else {
-			c.numericOperator(op, left, c.expr(n.Value, want))
+			right := c.exprType(n.Value, want)
+			right = c.recordBodyExpr(ungroup(n.Value), c.requireOperand(n.Value, right, want, left.typ, op.Kind))
+			c.numericOperator(op, left, right)
 		}
 	default:
 		panic("unexpected assignment operator")

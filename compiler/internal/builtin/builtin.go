@@ -50,6 +50,9 @@ const (
 	Dot
 	Cross
 	Sqrt
+	LaneLoad
+	LaneStore
+	MaskReduce
 )
 
 type Param uint8
@@ -65,6 +68,8 @@ const (
 	MutListOrMap
 	MutMap
 	RefUTF8
+	RefFloats
+	MutFloats
 )
 
 type Allocation uint8
@@ -88,6 +93,7 @@ type Function struct {
 	PreservesRows bool
 	Option        bool // Tagged constructor returns an Option.
 	Tag           uint8
+	Lanes         uint8
 }
 
 var functions = map[string]Function{
@@ -133,6 +139,13 @@ var functions = map[string]Function{
 	"dot":            {Allocation: NoAllocation, Op: Dot, Arity: 2},
 	"cross":          {Allocation: NoAllocation, Op: Cross, Arity: 2},
 	"sqrt":           {Allocation: NoAllocation, Op: Sqrt, Arity: 1},
+	"load4":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, Lanes: 4, Params: [2]Param{RefFloats}},
+	"load8":          {Allocation: NoAllocation, Op: LaneLoad, Arity: 2, Lanes: 8, Params: [2]Param{RefFloats}},
+	"store4":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, Lanes: 4, Params: [2]Param{MutFloats}, NoResult: true},
+	"store8":         {Allocation: NoAllocation, Op: LaneStore, Arity: 3, Lanes: 8, Params: [2]Param{MutFloats}, NoResult: true},
+	"any_of":         {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "|"},
+	"all_of":         {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "&"},
+	"count_of":       {Allocation: NoAllocation, Op: MaskReduce, Arity: 1, Operator: "+"},
 }
 
 // Lookup returns a function with operation Unknown for an undeclared name.
@@ -148,6 +161,8 @@ func (f Function) Param(i int) Param {
 type Type struct {
 	Primitive   bool
 	VectorWidth int
+	Lanes       int64
+	Mask        bool
 	Arity       int  // Required type arguments.
 	StoresArgs  bool // Type arguments contribute to the enclosing layout.
 }
@@ -167,6 +182,10 @@ var Types = map[string]Type{
 	"Vec2":         {VectorWidth: 2},
 	"Vec3":         {VectorWidth: 3},
 	"Vec4":         {VectorWidth: 4},
+	"f32x4":        {Lanes: 4},
+	"f32x8":        {Lanes: 8},
+	"boolx4":       {Lanes: 4, Mask: true},
+	"boolx8":       {Lanes: 8, Mask: true},
 	ast.StringName: {},
 	ast.ArenaName:  {},
 	ast.ListName:   {Arity: 1},

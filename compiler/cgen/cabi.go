@@ -57,7 +57,7 @@ func abiName(s string) string {
 }
 
 func primitiveCType(t check.Type) string {
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.BoolKind:
 		return "bool"
@@ -95,7 +95,7 @@ func (a cABI) declaration(t check.Type, name string, pointer, readOnly bool) str
 	}
 	t = t.Underlying()
 	base := ""
-	// exhaustiveness: omit UnknownKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.StructKind, check.ResourceKind:
 		base = "struct " + a.tag(t)
@@ -165,7 +165,7 @@ func (a cABI) collect(t check.Type, emit func(check.Type)) {
 		return
 	}
 	a.seen[t] = true
-	// exhaustiveness: omit UnknownKind ListKind ArenaKind UnionKind ResultKind PoolKind MapKind HandleKind parameterKind
+	// exhaustiveness: omit UnknownKind ListKind ArenaKind UnionKind ResultKind PoolKind MapKind HandleKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.ArrayKind, check.SliceKind, check.OptionKind:
 		a.collect(t.Elem(), emit)
