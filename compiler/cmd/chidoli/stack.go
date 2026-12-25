@@ -74,10 +74,7 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 				return interrupted, nil, nil
 			}
 		}
-		if err == nil && stackErr == nil && len(failures) == 0 {
-			if _, err := output.WriteTo(stderr); err != nil {
-				return 0, err, nil
-			}
+		if err == nil && stackErr == nil && len(failures) == 0 && output.Len() == 0 {
 			return finish(object, image)
 		}
 		// Make room: the space for temporary files may be what was missing.

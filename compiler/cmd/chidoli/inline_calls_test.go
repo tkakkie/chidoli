@@ -104,6 +104,7 @@ case "$fault" in
     warning) echo "inline warning" >&2 ;;
 esac
 "$REAL_CC" "$@"
+if [ "$fault" = warning ]; then echo rejected > "$output"; exit 0; fi
 report="${output%.o}.su"
 if [ ! -e "$report" ]; then report="$output-program.su"; fi
 case "$fault" in
@@ -176,21 +177,21 @@ func buildInline(t *testing.T, inline string, link bool, flags ...string) (code 
 var inlineMark = regexp.MustCompile(`(?m)^static __attribute__\(\(used\)\) __attribute__\(\(always_inline\)\) inline \w+ (\w+)\(.*\) \{$`)
 
 // Rule 11.8. A good marked compilation is the only one and its result is used.
-// After any failure of it the build is that of the C without the marks, and
+// After any failure or diagnostic of it the build is that of the C without the marks, and
 // nothing of the failure is reported.
 func TestInlinedBuilds(t *testing.T) {
-	for _, tc := range []struct{ inline, stderr, calls string }{
-		{"good", "", "inline"},
-		{"warning", "inline warning\n", "inline"},
-		{"error", "", "inline plain"},
-		{"crash", "", "inline plain"},
-		{"large", "", "inline plain"},
-		{"unbounded", "", "inline plain"},
-		{"unknown", "", "inline plain"},
-		{"external", "", "inline plain"},
-		{"missing", "", "inline plain"},
-		{"unreadable", "", "inline plain"},
-		{"third", "", "inline plain retry retry2"},
+	for _, tc := range []struct{ inline, calls string }{
+		{"good", "inline"},
+		{"warning", "inline plain"},
+		{"error", "inline plain"},
+		{"crash", "inline plain"},
+		{"large", "inline plain"},
+		{"unbounded", "inline plain"},
+		{"unknown", "inline plain"},
+		{"external", "inline plain"},
+		{"missing", "inline plain"},
+		{"unreadable", "inline plain"},
+		{"third", "inline plain retry retry2"},
 	} {
 		for _, mode := range []struct {
 			name  string
@@ -202,8 +203,8 @@ func TestInlinedBuilds(t *testing.T) {
 			}
 			t.Run(tc.inline+"/"+mode.name, func(t *testing.T) {
 				code, stderr, calls := buildInline(t, tc.inline, mode.link, mode.flags...)
-				if code != 0 || stderr != tc.stderr || calls != tc.calls {
-					t.Fatalf("exit %d, stderr %q, compilations %q, want 0, %q, %q", code, stderr, calls, tc.stderr, tc.calls)
+				if code != 0 || stderr != "" || calls != tc.calls {
+					t.Fatalf("exit %d, stderr %q, compilations %q, want 0, nothing and %q", code, stderr, calls, tc.calls)
 				}
 				if out, err := exec.Command("./out").CombinedOutput(); err != nil || string(out) != "63\n" {
 					t.Errorf("run: %v, %q, want 63", err, out)
