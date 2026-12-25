@@ -50,7 +50,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, appF, mod10k, late *workload
+	var appA, appB, appC, appD, appE, appF, appG, mod10k, lanes1k, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -65,8 +65,12 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appE = w
 		case "Appendix F":
 			appF = w
+		case "Appendix G":
+			appG = w
 		case "Modules 10,000":
 			mod10k = w
+		case "Lanes 1,000":
+			lanes1k = w
 		case "LateError 10,000":
 			late = w
 		}
@@ -81,7 +85,9 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix D", appD},
 		{"Appendix E", appE},
 		{"Appendix F", appF},
+		{"Appendix G", appG},
 		{"Modules 10,000", mod10k},
+		{"Lanes 1,000", lanes1k},
 	} {
 		if tc.w == nil {
 			t.Fatalf("%s workload missing", tc.name)
@@ -128,7 +134,9 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appD.netC = appD.srcBytes()
 	appE.netC = appE.srcBytes()
 	appF.netC = appF.srcBytes()
+	appG.netC = appG.srcBytes()
 	mod10k.netC = mod10k.srcBytes()
+	lanes1k.netC = lanes1k.srcBytes()
 	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
 		t.Fatalf("maxCLinearity = %.3f (missed=%v undef=%v), want 1.000 (sample leaked into linearity)", got, missed, undef)
 	}
@@ -375,13 +383,15 @@ func TestWorkloadBuildTargets(t *testing.T) {
 		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true, 1},
 		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false, 1},
 		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, 1},
-		"Appendix F":         {"3: Build Appendix F", target3Sample, 0, "", true, 3},
+		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, 3},
+		"Appendix G":         {"3: Build Appendix G", target3Sample, 0, "", false, 1},
 		"Program 1,000":      {"3: Build 1,000 lines", target3_1k, 0, "", false, 1},
 		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, 1},
 		"Program 10,000":     {"3: Build 10,000 lines", target3_10k, 0, "", false, 1},
 		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false, 1},
 		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false, 1},
 		"Modules 10,000":     {"3: Build Modules 10,000", 0, 0, "", true, 3},
+		"Lanes 1,000":        {"3: Build Lanes 1,000", 0, 0, "", false, 1},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
@@ -407,8 +417,8 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F",
-		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "Modules 10,000",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G",
+		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "Modules 10,000", "Lanes 1,000",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads = %q, want %q", got, want)
@@ -420,8 +430,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range ws {
 		byName[w.name] = w
 	}
-	order := []string{"Program 50,000", "Program 10,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	order := []string{"Program 50,000", "Program 10,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -435,8 +445,8 @@ func TestBuiltWorkloads(t *testing.T) {
 	for _, w := range builtWorkloads(reordered) {
 		got = append(got, w.name)
 	}
-	want = []string{"Program 10,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+	want = []string{"Program 10,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
+		"LateError 10,000", "LongFunction 3,000", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
