@@ -499,9 +499,11 @@ fn main() {
 	}
 }
 
-// 23.12, 11.2: R0401 at a qualified call reports the second name and the
-// caller's path; arena and pool stops in another module report that module's
-// path and line; constant eval stop in another module names that module.
+// 11.2, 11.3, 11.5, 12.5, 23.12: R0401 at a qualified call reports the second
+// name and the caller's path within a valid main frame, while a slightly
+// smaller valid main frame succeeds; arena and pool stops in another module
+// report that module's path and line; constant eval stop in another module
+// names that module.
 func TestModulesStopLocations(t *testing.T) {
 	tmp := t.TempDir()
 	writeFiles(t, tmp, map[string]string{
@@ -517,7 +519,16 @@ func TestModulesStopLocations(t *testing.T) {
 
 fn main() {
     let a: [4194304]i32 = zeroed()
-    let b: [4194304]i32 = zeroed()
+    let b: [2097152]i32 = zeroed()
+    let keep = a[0] + b[0]
+    stack.big(0)
+}
+`,
+		"pkg/r0401_ok_main.chi": `import stack
+
+fn main() {
+    let a: [4194304]i32 = zeroed()
+    let b: [2097000]i32 = zeroed()
     let keep = a[0] + b[0]
     stack.big(0)
 }
@@ -549,6 +560,12 @@ pub fn full_pool() {
 	}
 	if stop.File != "pkg/r0401_main.chi" || stop.Pos != (Pos{Line: 7, Col: 11}) {
 		t.Fatalf("got %s:%d:%d, want pkg/r0401_main.chi:7:11", stop.File, stop.Pos.Line, stop.Pos.Col)
+	}
+
+	// Nearby valid main frame whose cost plus stack.big fits within 64 MiB.
+	out, stop := runModuleProg(t, "pkg/r0401_ok_main.chi", RunOptions{})
+	if stop != nil || out != "" {
+		t.Fatalf("got out=%q, stop=%+v; want empty output and nil stop", out, stop)
 	}
 
 	// R0502 in pkg/mem.chi at line 2 col 5 (`arena`).

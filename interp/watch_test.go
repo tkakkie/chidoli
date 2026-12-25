@@ -1475,7 +1475,7 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		runWithin126(t, b.String(), "1\n")
 	})
 
-	// Rule 12.5, 12.6: chain of 199,990 `else if` clauses where a middle clause runs.
+	// Rule 3.10, 12.5, 12.6: chain of 199,990 `else if` clauses where a middle clause runs.
 	t.Run("else_if_199990_middle", func(t *testing.T) {
 		t.Parallel()
 		const clauses = 199_990
@@ -1485,7 +1485,7 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		b.WriteString("fn main() {\n    if false {}")
 		for i := 0; i < clauses; i++ {
 			if i == mid {
-				b.WriteString(" else if true { print(2) }")
+				b.WriteString(" else if true {\n        print(2)\n    }")
 			} else {
 				b.WriteString(" else if false {}")
 			}
@@ -1576,7 +1576,7 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		runWithin126(t, b.String(), "2\n")
 	})
 
-	// Rule 6.9, 6.10, 12.5, 12.6: chain of Option[[n]i64] global constants whose
+	// Rule 5.7, 6.9, 6.10, 9.3, 12.5, 12.6: chain of Option[[n]i64] global constants whose
 	// declared array lengths depend on a long chain of integer constants with
 	// 256 unary `~` operators each, near the 1,000,000-token limit.
 	t.Run("global_const_option_array_len_unary_chain", func(t *testing.T) {
@@ -1595,7 +1595,7 @@ func TestLongChainsNoStackOverflow(t *testing.T) {
 		for i := 0; i < intCount; i++ {
 			fmt.Fprintf(&b, "let n%d = %sn%d\n", i, tildes, i+1)
 		}
-		fmt.Fprintf(&b, "let n%d = 1\n\nfn main() {\n    match a0 {\n        Some(xs) {\n            print(xs[0])\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", intCount)
+		fmt.Fprintf(&b, "let n%d = 1\n\nfn main() {\n    match copy(a0) {\n        Some(xs) {\n            print(xs[0])\n        }\n        None {\n            print(0)\n        }\n    }\n}\n", intCount)
 		runWithin126(t, b.String(), "1\n")
 	})
 
