@@ -2463,7 +2463,7 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.wf("%spool_touch_st(mut %s.rows, %s)\n", ind, pst, stv1)
 	g.wf("%sprint(pool_read_st(%s.rows))\n", ind, pst)
 
-	// The two rows trade values, so both writes show and the rows stay distinct.
+	// Two distinct rows, so that remove shows which one it takes.
 	g.wf("%s%s.rows[0] = %s\n%s%s.rows[1] = %s\n", ind, pst, stv0, ind, pst, stv1)
 	g.cov[covPoolRemove]++
 	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", pst, hst), stT, ind)
@@ -2764,8 +2764,9 @@ func (g *structGen) emitPrintAll(seq string, elemT genType, ind string) {
 }
 
 // distinctExpr returns a random value for place. If t is primitive, it differs
-// from the value that place holds and is a variable, whose declaration is
-// written here: a call that borrows place cannot also read it (E5009).
+// from the value that place holds, unless both are NaN, and is a variable,
+// whose declaration is written here: a call that borrows place cannot also read
+// it (E5009).
 func (g *structGen) distinctExpr(place string, t genType, scope []rVar, ind string) string {
 	e := g.genExpr(scope, t, 1, true).code
 	if t.kind != gkPrim {

@@ -1914,7 +1914,7 @@ func writesPoolSoa(s interp.Stmt, fn string) bool {
 		}
 	case *interp.MatchStmt:
 		c, ok := st.Subject.(*interp.CallExpr)
-		return ok && c.Kind == interp.CallSet
+		return ok && (c.Kind == interp.CallSet || c.Kind == interp.CallRemove)
 	}
 	return false
 }
@@ -1974,8 +1974,8 @@ func walkStmts(p *interp.Program, visit func(n int, s interp.Stmt, fn string) bo
 // not show that the write happens, so a compiler that loses it would pass.
 // Some writes cannot show: an element copied to itself, a loop over no
 // elements, a set with a stale handle, a write of the value that is there
-// already, and helpers that the program does not call. insert and remove are
-// not measured, since later statements need their handles.
+// already, and helpers that the program does not call. insert is not measured,
+// since later statements need its handle.
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
 	const programs, minPercent = 60, 88
@@ -2001,7 +2001,8 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 			return nil
 		}})
 		if stop != nil {
-			if strings.HasPrefix(stop.Code, "E") { // found while running, as E5009 is
+			// The interpreter finds a conflict of borrows (E5009) only here.
+			if stop.IsInternal || stop.IsMemErr {
 				return "rejected"
 			}
 			out.WriteString("stop " + stop.Code)
