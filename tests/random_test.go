@@ -2045,7 +2045,7 @@ func clearMatchArms(p *interp.Program, target int) bool {
 	return cleared
 }
 
-// stripFnPrints removes print call statements from function fnName so deleting
+// stripFnPrints removes the direct prints of function fnName, so that deleting
 // a call to fnName is not counted as observed merely because its prints vanish.
 func stripFnPrints(p *interp.Program, fnName string) {
 	var strip func(b *interp.Block)
@@ -2101,7 +2101,7 @@ func stripFnPrints(p *interp.Program, fnName string) {
 // mutated runs so deleting the call is not counted merely for its own prints.
 func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
-	// Measured: 1415 of 1610 (87.89%).
+	// Measured: 1410 of 1610 (87.58%).
 	const programs, minPercent = 60, 80
 	parse := func(src string) *interp.Program {
 		toks, err := interp.Lex([]byte(src))
@@ -2182,10 +2182,11 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 				}
 			}
 			p := parse(src)
+			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+			// Only now, since taking statements away changes the numbers.
 			if callees[i] != "" {
 				stripFnPrints(p, callees[i])
 			}
-			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
 			total++
 			switch run(p) {
 			case "rejected":

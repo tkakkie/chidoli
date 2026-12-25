@@ -145,6 +145,7 @@ type checksPredictor struct {
 	scopes   []map[string]*varBinding
 	nextID   int
 	out      []predictedCheck
+	err      error // the first node the model does not know
 }
 
 func predictChecksRaw(src, fileName string) ([]predictedCheck, error) {
@@ -174,10 +175,11 @@ func predictChecksRaw(src, fileName string) ([]predictedCheck, error) {
 	for _, g := range prog.Globals {
 		var r *intRange
 		if _, _, _, _, ok := baseIntType(g.ResolvedType); ok {
-			if v, ok := p.evalGlobalInt(g.Name); ok {
-				rr := intRange{lo: v, hi: v}
-				r = &rr
+			v, ok := p.evalGlobalInt(g.Name)
+			if !ok {
+				return nil, fmt.Errorf("predictChecks cannot evaluate the constant %s", g.Name)
 			}
+			r = &intRange{lo: v, hi: v}
 		}
 		p.bind(g.Name, r, nil)
 		// 12.7: copies in global constants are listed; checks in constant contexts are not (12.10).
@@ -195,6 +197,9 @@ func predictChecksRaw(src, fileName string) ([]predictedCheck, error) {
 		p.popScope()
 	}
 	p.popScope()
+	if p.err != nil {
+		return nil, p.err
+	}
 
 	slices.SortFunc(p.out, func(a, b predictedCheck) int {
 		if a.line != b.line {
@@ -251,6 +256,12 @@ func (p *checksPredictor) emit(pos interp.Pos, code int, text string) {
 	p.out = append(p.out, predictedCheck{line: pos.Line, col: pos.Col, code: code, text: text})
 }
 
+func (p *checksPredictor) unknown(node any) {
+	if p.err == nil {
+		p.err = fmt.Errorf("predictChecks does not know %T", node)
+	}
+}
+
 func (p *checksPredictor) scanConstCopies(e interp.Expr) {
 	if e == nil {
 		return
@@ -287,6 +298,9 @@ func (p *checksPredictor) scanConstCopies(e interp.Expr) {
 		for _, a := range x.Args {
 			p.scanConstCopies(a)
 		}
+	case *interp.IntLitExpr, *interp.FloatLitExpr, *interp.BoolLitExpr, *interp.StringLitExpr, *interp.IdentExpr:
+	default:
+		p.unknown(e)
 	}
 }
 
@@ -335,6 +349,12 @@ func (p *checksPredictor) evalConstInt(e interp.Expr) (*big.Int, bool) {
 		if x.Op == interp.TokMinus {
 			return new(big.Int).Neg(v), true
 		}
+		if _, _, signed, r, ok := baseIntType(x.GetType()); ok && x.Op == interp.TokTilde {
+			if signed {
+				return new(big.Int).Not(v), true
+			}
+			return new(big.Int).Sub(r.hi, v), true
+		}
 		return nil, false
 	case *interp.BinaryExpr:
 		l, ok1 := p.evalConstInt(x.Left)
@@ -374,6 +394,9 @@ func (p *checksPredictor) evalConstInt(e interp.Expr) (*big.Int, bool) {
 	case *interp.CallExpr:
 		if x.Kind == interp.CallConv && len(x.Args) == 1 {
 			return p.evalConstInt(x.Args[0])
+		}
+		if x.Kind == interp.CallZeroed {
+			return new(big.Int), true
 		}
 		return nil, false
 	}
@@ -481,6 +504,9 @@ func (p *checksPredictor) walkStmt(s interp.Stmt) {
 		}
 	case *interp.DeferStmt:
 		p.walkExpr(st.Call)
+	case *interp.BreakStmt, *interp.ContinueStmt:
+	default:
+		p.unknown(s)
 	}
 }
 
@@ -902,6 +928,9 @@ func (p *checksPredictor) walkExpr(e interp.Expr) (intRange, bool) {
 		}
 	case *interp.QuestionExpr:
 		p.walkExpr(x.Operand)
+	case *interp.FloatLitExpr, *interp.BoolLitExpr, *interp.StringLitExpr, *interp.MoveExpr:
+	default:
+		p.unknown(e)
 	}
 	return tyRng, isInt
 }
@@ -1253,6 +1282,57 @@ fn main() {
 
 fn main() {
     f(true, 7)
+}
+`,
+		},
+		{
+			name: "op_assign",
+			src: `fn f(n: i8, u: u8) {
+    var x: i8 = 1
+    x += 0
+    x += 1
+    x += -1
+    x -= 0
+    x -= 1
+    x -= -1
+    x *= 1
+    x *= 2
+    x *= -1
+    x /= 2
+    x /= -1
+    x /= n
+    x %= 3
+    x %= -1
+    x %= n
+    x <<= 0
+    x <<= 1
+    x >>= 7
+    x >>= 8
+    var y: u8 = 1
+    y /= 2
+    y /= u
+    y %= u
+}
+
+fn main() {
+    f(1, 1)
+}
+`,
+		},
+		{
+			name: "const_not_zeroed",
+			src: `let g: i64 = ~0
+let z: i64 = zeroed()
+let u: u8 = ~250
+
+fn main() {
+    let a: [6]i32 = zeroed()
+    print(a[g + 1])
+    print(a[g])
+    print(a[z])
+    print(a[z - 1])
+    print(a[u])
+    print(a[u + 1])
 }
 `,
 		},
