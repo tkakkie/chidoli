@@ -54,7 +54,7 @@ func LoadProgram(mainPath string) (*Program, error) {
 					return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
 				}
 			} else {
-				info, err := os.Lstat(cur.Path)
+				_, err := os.Lstat(cur.Path)
 				if err != nil {
 					// The longest names of modules are too long for a file.
 					if errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ENAMETOOLONG) {
@@ -63,8 +63,10 @@ func LoadProgram(mainPath string) (*Program, error) {
 					return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read %s: %v", cur.Path, err)}
 				}
 				if !dirCaseSensitive {
-					altInfo, altErr := os.Lstat(dirPart + cur.Name + ".CHI")
-					if errors.Is(altErr, os.ErrNotExist) || (altErr == nil && !os.SameFile(info, altInfo)) {
+					_, altErr := os.Lstat(dirPart + cur.Name + ".CHI")
+					// Two files with these names say nothing: some mounts
+					// ignore case and still number each spelling apart.
+					if errors.Is(altErr, os.ErrNotExist) {
 						dirCaseSensitive = true
 					} else {
 						readDir := dirPart

@@ -124,7 +124,27 @@ func TestLoadModuleAvoidsFullDirRead(t *testing.T) {
 		t.Fatalf("LoadProgram allocated %d bytes, want <= %d", gotBytes, maxBytes)
 	}
 
-	// So is a name that no file can have (23.2).
+	// A module that exists is found without the directory as well, where the
+	// file system tells its case apart.
+	if err := os.WriteFile(filepath.Join(dir, "found.chi"), []byte("pub let v: i64 = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "found.CHI")); errors.Is(err, os.ErrNotExist) {
+		if err := os.WriteFile(mainPath, []byte("import found\nfn main() {}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		runtime.ReadMemStats(&m1)
+		_, err := LoadProgram(mainPath)
+		runtime.ReadMemStats(&m2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotBytes := m2.TotalAlloc - m1.TotalAlloc; gotBytes > maxBytes {
+			t.Fatalf("existing module: LoadProgram allocated %d bytes, want <= %d", gotBytes, maxBytes)
+		}
+	}
+
+	// A name that no file can have is a missing module (23.2).
 	long := strings.Repeat("a", 253)
 	if err := os.WriteFile(mainPath, []byte("import "+long+"\nfn main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -144,6 +164,15 @@ func TestLoadModuleAvoidsFullDirRead(t *testing.T) {
 	_, err = LoadProgram(mainPath)
 	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") {
 		t.Fatalf("case mismatch: got err=%v, want E3008 LoadError", err)
+	}
+
+	// So must it after a module with the right case.
+	if err := os.WriteFile(mainPath, []byte("import found\nimport score\nfn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err = LoadProgram(mainPath)
+	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "score") {
+		t.Fatalf("second module: got err=%v, want E3008 LoadError", err)
 	}
 }
 
@@ -204,6 +233,90 @@ func TestGenericInferCachesByArgTypes(t *testing.T) {
 	// Mismatched open/concrete argument must still fail with E4001.
 	bad := fmt.Sprintf("fn take[T](data: ref %s, y: T) -> i64 {\n    return 1\n}\n\nfn main() {\n    let x: %s = zeroed()\n    let a = take(x, 1)\n    let b = take(x, true)\n}\n", deepT, deepI32)
 	tokens, err := Lex([]byte(bad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(tokens)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4001") {
+		t.Fatalf("got err=%v, want E4001", err)
+	}
+}
+
+// TestNestedLiteralOffsets checks 6.9 and 12.6: the parts of a nested literal
+// that are written in place land where the layout puts them, in order.
+func TestNestedLiteralOffsets(t *testing.T) {
+	t.Parallel()
+	cp, _ := checkSrcWithStats(t, `struct In {
+    a: u8
+    b: i64
+}
+
+struct Out {
+    c: u8
+    ins: [2]In
+    d: i32
+}
+
+fn next(n: mut i64) -> i64 {
+    n += 1
+    return n
+}
+
+fn main() {
+    var n: i64 = 0
+    let xs = [
+        Out{c: 1, ins: [In{a: 2, b: next(mut n)}, (In{a: 3, b: next(mut n) * 10})], d: 4},
+        Out{c: 5, ins: ([In{a: 6, b: next(mut n) * 100}, In{a: 7, b: next(mut n) * 1000}]), d: 8},
+    ]
+    for i in 0..2 {
+        print(xs[i].c)
+        print(xs[i].d)
+        for j in 0..2 {
+            print(xs[i].ins[j].a)
+            print(xs[i].ins[j].b)
+        }
+    }
+}
+`)
+	if out, want := runCheckedOutput(t, cp), "1\n4\n2\n1\n3\n20\n5\n8\n6\n300\n7\n4000\n"; out != want {
+		t.Fatalf("output = %q, want %q", out, want)
+	}
+}
+
+// TestCachedInferenceBindings checks 24.4: what a seen argument type settles
+// is given to the right type parameters and still compared with the ones that
+// an earlier argument settled.
+func TestCachedInferenceBindings(t *testing.T) {
+	t.Parallel()
+	const head = `struct Pair[A, B] {
+    a: A
+    b: B
+}
+
+fn second[A, B](p: Pair[A, B]) -> B {
+    return p.b
+}
+
+fn f[A, B](a: A, p: Pair[A, B]) -> B {
+    return p.b
+}
+
+fn main() {
+    let p: Pair[i32, f64] = Pair{a: 1, b: 2.5}
+    let i: i32 = 7
+    let x = second(p)
+    let y = second(p)
+    let v = f(i, p)
+    let w = f(i, p)
+`
+	cp, _ := checkSrcWithStats(t, head+"    print(x + y + v + w)\n}\n")
+	if out := runCheckedOutput(t, cp); out != "10\n" && out != "10.0\n" {
+		t.Fatalf("output = %q, want 10", out)
+	}
+	tokens, err := Lex([]byte(head + "    let z = f(true, p)\n}\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
