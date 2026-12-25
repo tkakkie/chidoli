@@ -128,7 +128,8 @@ depend on the machine and are outside the agreement of 12.5.
 2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
    are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails.
-3. Every compilation of the C has the same flags. If the C has functions that 14.7 inlines at their one call, it is first compiled with these marked `inline __attribute__((always_inline))` as well. If the C compiler
+3. Every compilation of the C has the same flags. If there are Chidoli functions other than `main` that the C calls in exactly one place and whose own C calls no Chidoli function, it is first compiled with these marked
+   `inline __attribute__((always_inline))` as well. A loop that is in the C twice (21.9) has two places for each call in it. If the C compiler
    succeeds and every report is as 1 and 2 say, this is the result. If not, nothing of it is kept or reported, and the C without these marks is compiled as if it were the first.
    The C without these marks is compiled at most three times. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC), and has in the C only the second copy of each loop that 21.9 allows twice. If one still does not pass, the build fails. The other functions keep their marks throughout, and
