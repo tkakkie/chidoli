@@ -43,7 +43,7 @@ func (ev *evaluator) popArg() localSlot {
 }
 
 func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
-	var scalars *memObj
+	var scalars, bytesMem *memObj
 	var locals []localSlot
 	if fn != nil {
 		if fn.NumScalars > 0 {
@@ -60,6 +60,9 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
 				clear(ev.operands[argStart:])
 				ev.operands = ev.operands[:argStart]
 			}
+		}
+		if len(fn.ByteSlotOffs) > 0 {
+			bytesMem = newBytesMem(fn.FrameBytes, fn.ByteSlotOffs)
 		}
 		if fn.NumSlots > 0 {
 			// One block for each call: a shared, growing one would be copied and
@@ -78,6 +81,7 @@ func (ev *evaluator) pushFrame(fn *FnDecl, code []instr) {
 		code:       code,
 		pc:         0,
 		scalars:    scalars,
+		bytes:      bytesMem,
 		locals:     locals,
 		opBase:     len(ev.operands),
 		placeBase:  len(ev.places),
@@ -223,6 +227,9 @@ func (ev *evaluator) identPlace(fr *frame, ins instr) placeRef {
 	if ins.isScalar {
 		return placeRef{mem: fr.scalars, off: int64(ins.arg) * 8, typ: ins.typ, whole: true}
 	}
+	if ins.isBytes {
+		return placeRef{mem: fr.bytes, off: fr.bytes.slotOffs[ins.arg], typ: ins.typ, whole: true}
+	}
 	s := fr.locals[ins.arg]
 	return placeRef{mem: s.mem, off: s.off, typ: ins.typ, ref: s.ref, whole: true, readOnly: s.readOnly}
 }
@@ -268,6 +275,8 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			if ins.typ.storage() == storeScalar {
 				fr.scalars.setScalar(ins.arg, ins.typ, v)
+			} else if isFrameByteType(ins.typ) {
+				fr.bytes.setBytes(ins.arg, ins.typ, v)
 			} else {
 				fr.locals[ins.arg] = ev.newValueSlot(ins.typ, v)
 			}
@@ -275,6 +284,8 @@ func (ev *evaluator) exec() {
 		case opInitUninitLocal:
 			if ins.typ.storage() == storeScalar {
 				fr.scalars.setScalarUninit(ins.arg)
+			} else if isFrameByteType(ins.typ) {
+				fr.bytes.setBytesUninit(ins.arg)
 			} else {
 				fr.locals[ins.arg] = ev.newUninitSlot(ins.typ)
 			}
@@ -721,9 +732,20 @@ func (ev *evaluator) exec() {
 
 		case opPushArgBorrow:
 			p := ev.popPlace()
-			slot, rec := ev.makeBorrow(p, ins.typ, ins.flag)
-			ev.pushPendingBorrow(rec, ins.name)
-			ev.pushArg(slot)
+			if !p.readOnly && p.typ.Kind == TyStruct && p.typ.IsPoolStruct && ins.typ.Kind == TyStruct && p.typ.Equal(ins.typ) {
+				ps, _ := p.ref.(*poolStructObj)
+				if ps == nil {
+					internalf("access through uninitialized pool struct")
+				}
+				checkRefType(ins.typ, p.ref)
+				rec := poolStructBorrowRec(ps, ins.flag)
+				ev.pushPoolStructBorrow(rec, ins.name, true)
+				ev.pushArg(localSlot{ref: ps})
+			} else {
+				slot, rec := ev.makeBorrow(p, ins.typ, ins.flag)
+				ev.pushPendingBorrow(rec, ins.name)
+				ev.pushArg(slot)
+			}
 
 		case opPushArgRefSlice:
 			v := ev.popOp()
@@ -825,6 +847,8 @@ func (ev *evaluator) exec() {
 				pv := payloadOf(ins.typ, tag, b)
 				if pt.storage() == storeScalar {
 					fr.scalars.setScalar(t.slot, pt, pv)
+				} else if isFrameByteType(pt) {
+					fr.bytes.setBytes(t.slot, pt, pv)
 				} else {
 					fr.locals[t.slot] = ev.newValueSlot(pt, pv)
 				}

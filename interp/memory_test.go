@@ -360,3 +360,316 @@ fn main() {
 		}
 	}
 }
+
+// TestSmallArenaPoolsAndMapsReleasedOnClose checks 7.9, 10.10 and 25.2 (D2-3):
+// maps and pools of fewer than 256 places release their tables when their arena
+// closes, even while the enclosing function stays on the stack, while handles
+// and slices of closed arenas keep their exact error/stale behavior.
+func TestSmallArenaPoolsAndMapsReleasedOnClose(t *testing.T) {
+	src := `fn rec(n: i64) {
+    if n == 0 {
+        print(0)
+        return
+    }
+    arena a(16384) {
+        var m: Map[i64, i64] = alloc_map(mut a, 200)
+        var p: Pool[i64] = alloc_pool(mut a, 200)
+        for i in 0..160 {
+            let old = put(mut m, i, i * 2)
+            let h = insert(mut p, i)
+        }
+    }
+    rec(n - 1)
+}
+
+fn main() {
+    rec(10000)
+}
+`
+	cp := mustCheck(t, src)
+	runtime.GC()
+	runtime.GC()
+	var before, atLeaf runtime.MemStats
+	runtime.ReadMemStats(&before)
+	stop := Run(cp, RunOptions{
+		VirtualClock: true,
+		WriteLine: func([]byte) error {
+			runtime.GC()
+			runtime.GC()
+			runtime.ReadMemStats(&atLeaf)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	var delta uint64
+	if atLeaf.HeapAlloc > before.HeapAlloc {
+		delta = atLeaf.HeapAlloc - before.HeapAlloc
+	}
+	const maxRetained = 25 << 20 // new ~9 MiB, old ~110 MiB
+	if delta > maxRetained {
+		t.Fatalf("closed arenas retained %d bytes, want <= %d", delta, maxRetained)
+	}
+
+	// Loop opening and closing an arena with a small map and a small pool,
+	// plus a handle from a closed arena used on a new pool in another arena.
+	loopSrc := `fn main() {
+    var stale: Handle[i64] = zeroed()
+    var sum: i64 = 0
+    for iter in 0..50 {
+        arena a(8192) {
+            var m: Map[i64, i64] = alloc_map(mut a, 32)
+            var p: Pool[i64] = alloc_pool(mut a, 32)
+            let h = insert(mut p, iter + 100)
+            let old = put(mut m, iter, iter * 10)
+            if iter == 0 {
+                stale = h
+            } else {
+                match get(p, stale) {
+                    Some(v) {
+                        sum = sum + 1000000
+                    }
+                    None {}
+                }
+            }
+            match get(m, iter) {
+                Some(v) {
+                    sum = sum + v
+                }
+                None {}
+            }
+            match get(p, h) {
+                Some(v) {
+                    sum = sum + v
+                }
+                None {}
+            }
+        }
+    }
+    print(sum)
+}
+`
+	// sum = sum_{i=0..49} (10*i + i + 100) = 11*1225 + 5000 = 18475
+	if out := runCheckedOutput(t, mustCheck(t, loopSrc)); out != "18475\n" {
+		t.Fatalf("loop output = %q, want %q", out, "18475\n")
+	}
+
+	// Accessing a small pool, small map, or slice after its arena closed still
+	// stops with "access through closed arena".
+	ev := &evaluator{allocArenaMem: osAllocArena, freeArenaMem: osFreeArena}
+	ar := &arenaObj{capacity: 4096}
+	ar.mem = &memObj{arena: ar, buf: make([]byte, 4096)}
+	ev.openArenas = append(ev.openArenas, ar)
+	p := ev.allocPool(ar, 16, TypeI64, Pos{})
+	m := ev.allocMap(ar, 16, TypeI64, TypeI64, Pos{})
+	_ = p.insert(Value{u: 7}, Pos{})
+	_ = m.put(Value{u: 1}, Value{u: 2}, NewOptionType(TypeI64), Pos{})
+	sv := p.rowsSlice()
+	ev.closeLastArena()
+	expectInternal(t, "small_pool_closed", "access through closed arena", func() {
+		checkPool(p)
+	})
+	expectInternal(t, "small_map_closed", "access through closed arena", func() {
+		checkMap(m)
+	})
+	expectInternal(t, "small_slice_closed", "access through closed arena", func() {
+		checkRef(TySlice, sv)
+	})
+}
+
+// TestSmallLocalCompositesFrameStorage checks 5.4, 5.9 and 12.6 (D3-3): small
+// local arrays and structs share one frame block instead of allocating a
+// separate buffer and header each, while keeping borrows, slices and recursion
+// isolated and valid.
+func TestSmallLocalCompositesFrameStorage(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("struct Pair {\n    a: i32\n    b: i32\n}\n\nfn rec(n: i64) -> i64 {\n    if n == 0 {\n        print(0)\n        return 0\n    }\n")
+	for i := range 256 {
+		fmt.Fprintf(&b, "    let p%d: Pair = Pair{a: i32(n), b: %d}\n", i, i)
+		fmt.Fprintf(&b, "    let a%d: [2]i32 = [i32(n), %d]\n", i, i)
+	}
+	b.WriteString("    return rec(n - 1) + i64(p0.a) + i64(a255[1])\n}\n\nfn main() {\n    let r = rec(1000)\n    print(r)\n}\n")
+
+	cp := mustCheck(t, b.String())
+	runtime.GC()
+	runtime.GC()
+	var before, atLeaf runtime.MemStats
+	runtime.ReadMemStats(&before)
+	first := true
+	stop := Run(cp, RunOptions{
+		VirtualClock: true,
+		WriteLine: func([]byte) error {
+			if first {
+				first = false
+				runtime.GC()
+				runtime.GC()
+				runtime.ReadMemStats(&atLeaf)
+			}
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	var delta uint64
+	if atLeaf.HeapAlloc > before.HeapAlloc {
+		delta = atLeaf.HeapAlloc - before.HeapAlloc
+	}
+	const maxRetained = 15 << 20 // new ~5 MiB, old ~60 MiB
+	if delta > maxRetained {
+		t.Fatalf("small local composites retained %d bytes, want <= %d", delta, maxRetained)
+	}
+
+	// Slice of a local array held while other locals are made, plus recursion
+	// with local arrays lent down (verifying frames never share locals).
+	borrowSrc := `struct Box {
+    lo: i64
+    hi: i64
+}
+
+fn fill_and_check(dst: mut []i64, tag: i64) -> i64 {
+    let b0 = Box{lo: tag, hi: tag + 1}
+    let b1 = Box{lo: tag + 2, hi: tag + 3}
+    var tmp: [4]i64 = [b0.lo, b0.hi, b1.lo, b1.hi]
+    var sum: i64 = 0
+    for i in 0..dst.len {
+        dst[i] = dst[i] + tmp[i]
+        sum = sum + dst[i]
+    }
+    return sum
+}
+
+fn recurse_lend(depth: i64, parent: ref []i64) -> i64 {
+    var local: [4]i64 = [depth, depth * 2, depth * 3, depth * 4]
+    var check: i64 = 0
+    for i in 0..parent.len {
+        check = check + parent[i]
+    }
+    if depth == 0 {
+        return check
+    }
+    let below = recurse_lend(depth - 1, local)
+    // Verify our own local was untouched by the recursive call.
+    assert(local[0] == depth)
+    assert(local[3] == depth * 4)
+    return check + below
+}
+
+fn main() {
+    var a: [4]i64 = [10, 20, 30, 40]
+    let guard = Box{lo: 777, hi: 888}
+    let s = fill_and_check(mut a, 1)
+    assert(guard.lo == 777)
+    assert(guard.hi == 888)
+    assert(a[0] == 11)
+    assert(a[3] == 44)
+    let r = recurse_lend(10, a)
+    print(s)
+    print(r)
+}
+`
+	// s = (10+1)+(20+2)+(30+3)+(40+4) = 110
+	// r = 110 + sum_{d=1..10} (d + 2d + 3d + 4d) = 110 + 10*55 = 660
+	if out := runCheckedOutput(t, mustCheck(t, borrowSrc)); out != "110\n660\n" {
+		t.Fatalf("borrow/recursion output = %q, want %q", out, "110\n660\n")
+	}
+}
+
+// TestPoolStructBorrowVisitsFieldsOnce checks 12.6, 20.2 and 20.4 (D2-4):
+// borrowing a struct with pools visits its pool fields once (not once per
+// check/conflict/add pass), while preserving every borrow conflict check.
+func TestPoolStructBorrowVisitsFieldsOnce(t *testing.T) {
+	t.Parallel()
+	const numPools = 32
+	const numScalars = 32
+	var b strings.Builder
+	b.WriteString("struct World {\n")
+	for i := range numPools {
+		fmt.Fprintf(&b, "    p%d: Pool[i64]\n", i)
+	}
+	for i := range numScalars {
+		fmt.Fprintf(&b, "    x%d: i64\n", i)
+	}
+	b.WriteString("}\n\nfn read_world(w: ref World) -> i64 {\n    return w.x0\n}\n\n")
+	b.WriteString("fn edit_world(w: mut World) {\n    w.x0 = w.x0 + 1\n}\n\n")
+	b.WriteString("fn read_twice(a: ref World, b: ref World) -> i64 {\n    return a.x0 + b.x0\n}\n\n")
+	b.WriteString("fn main() {\n    arena a(65536) {\n        var w = World{\n")
+	for i := range numPools {
+		fmt.Fprintf(&b, "            p%d: alloc_pool(mut a, 4),\n", i)
+	}
+	for i := range numScalars {
+		fmt.Fprintf(&b, "            x%d: %d,\n", i, i)
+	}
+	b.WriteString("        }\n        let r1 = read_world(w)\n        edit_world(mut w)\n        let r2 = read_twice(w, w)\n        print(r1 + r2)\n    }\n}\n")
+
+	cp := mustCheck(t, b.String())
+	var out strings.Builder
+	stop, st := runWithAllStats(cp, RunOptions{
+		VirtualClock: true,
+		WriteLine: func(line []byte) error {
+			out.Write(line)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if out.String() != "2\n" {
+		t.Fatalf("output = %q, want %q", out.String(), "2\n")
+	}
+	// 3 calls: read_world (32), edit_world (32), read_twice (32 on first ref, 0 on second) = 96.
+	// Old code visited all 64 fields 3+4+5 = 12 times = 768 visits.
+	const maxVisits = 200
+	if st.poolFieldVisits == 0 || st.poolFieldVisits > maxVisits {
+		t.Fatalf("poolFieldVisits = %d, want in (0, %d]", st.poolFieldVisits, maxVisits)
+	}
+
+	// Verify borrow conflicts involving a pool struct are still caught.
+	conflictHead := `struct W {
+    p0: Pool[i64]
+    p1: Pool[i64]
+    x: i64
+}
+
+fn f_mut_ref(a: mut W, b: ref W) {}
+fn f_mut_pool(a: mut W, b: ref Pool[i64]) {}
+fn f_ref_mutpool(a: ref W, b: mut Pool[i64]) {}
+fn f_pool_mut(a: ref Pool[i64], b: mut W) {}
+fn f_mut_row(a: mut W, b: ref i64) {}
+fn f_mut_field(a: mut W, b: ref i64) {}
+fn f_two_pools(a: mut Pool[i64], b: mut Pool[i64]) {}
+`
+	for _, tc := range []struct {
+		name string
+		call string
+		want bool // true = must stop with conflicting borrows
+	}{
+		{"mut_and_ref_whole", "f_mut_ref(mut w, w)", true},
+		{"mut_whole_and_pool", "f_mut_pool(mut w, w.p0)", true},
+		{"ref_whole_and_mut_pool", "f_ref_mutpool(w, mut w.p0)", true},
+		{"pool_then_mut_whole", "f_pool_mut(w.p0, mut w)", true},
+		{"mut_whole_and_row", "f_mut_row(mut w, w.p0.rows[0])", true},
+		{"mut_whole_and_scalar_field", "f_mut_field(mut w, w.x)", true},
+		{"disjoint_pools_ok", "f_two_pools(mut w.p0, mut w.p1)", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prog := conflictHead + `fn main() {
+    arena a(4096) {
+        var w = W{p0: alloc_pool(mut a, 4), p1: alloc_pool(mut a, 4), x: 1}
+        let h = insert(mut w.p0, 99)
+        ` + tc.call + `
+    }
+}
+`
+			stop := Run(mustCheck(t, prog), RunOptions{VirtualClock: true})
+			if tc.want {
+				if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "conflicting borrows") {
+					t.Fatalf("got stop=%+v, want conflicting borrows", stop)
+				}
+			} else if stop != nil {
+				t.Fatalf("unexpected stop: %+v", stop)
+			}
+		})
+	}
+}

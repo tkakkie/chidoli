@@ -53,6 +53,8 @@ type FnDecl struct {
 	NumScalars      int
 	NumScalarParams int
 	NumSlotParams   int
+	ByteSlotOffs    []int64
+	FrameBytes      int64
 	FrameCost       int64
 	code            []instr
 }
@@ -325,11 +327,13 @@ type IdentExpr struct {
 	Name   string
 	Pos    Pos
 	Typ    *Type
-	// Slot indexes frame.scalars when IsScalar is true, frame.locals
-	// otherwise (or evaluator.globals when IsGlobal is true).
+	// Slot indexes frame.scalars when IsScalar is true, frame.bytes when
+	// IsBytes is true, and frame.locals otherwise (or evaluator.globals
+	// when IsGlobal is true).
 	Slot     int
 	IsGlobal bool
 	IsScalar bool
+	IsBytes  bool
 }
 type ParenExpr struct {
 	Inner      Expr
@@ -490,6 +494,7 @@ type MoveExpr struct {
 	Typ      *Type
 	Slot     int
 	IsScalar bool
+	IsBytes  bool
 }
 
 func (*IntLitExpr) exprNode()    {}

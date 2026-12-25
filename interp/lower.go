@@ -71,6 +71,7 @@ type instr struct {
 	callKind CallKind
 	flag     bool
 	isScalar bool
+	isBytes  bool
 	arg      int
 	arg2     int
 	pos      Pos
@@ -318,7 +319,7 @@ func (l *lowerer) lowerPlace(e Expr) {
 			chain = append(chain, x)
 			cur = x.Base
 		case *IdentExpr:
-			l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+			l.emit(instr{op: opPlaceIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 			goto emitChain
 		default:
 			panic(fmt.Sprintf("unexpected place Expr: %T", cur))
@@ -436,9 +437,9 @@ func (l *lowerer) lowerExpr(e Expr) {
 	case *StringLitExpr:
 		l.emit(instr{op: opPushString, bytes: x.Val})
 	case *IdentExpr:
-		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, typ: x.Typ})
+		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 	case *MoveExpr:
-		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, typ: x.Typ})
+		l.emit(instr{op: opMoveIdent, arg: x.Slot, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 	case *ParenExpr, *FieldExpr, *IndexExpr:
 		l.lowerPostfix(e)
 	case *UnaryExpr:
