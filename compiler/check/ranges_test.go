@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
@@ -11,6 +12,7 @@ import (
 func TestExpressionRanges(t *testing.T) {
 	const declarations = `type Count = distinct i8
 let global: Count = -7
+let len: i64 = 3
 
 struct Record {
     len: i64
@@ -32,9 +34,11 @@ fn main() {}
 		{"literal", "", "18446744073709551615", "18446744073709551615", "18446744073709551615"},
 		{"folded sign", "", "-9223372036854775808", "-9223372036854775808", "-9223372036854775808"},
 		{"global distinct", "", "global", "-7", "-7"},
+		{"global named len", "", "len", "3", "3"},
 		{"let chain", signed + "let alias = ((a))\n", "alias", "-9", "7"},
 		{"counter", signed + "for i in (a + 1)..12 {\n", "i", "-8", "11"},
 		{"empty counter", "let end: u8 = 0\nfor i in 1..end {\n", "i", "0", "255"},
+		{"wide counter", "let end: u64 = 9223372036854775810\nfor i in 1..end {\n", "i", "1", "9223372036854775809"},
 		{"array len", "let x: [5]u8 = zeroed()\n", "x.len", "5", "5"},
 		{"column array len", "let x: soa [4]Record = zeroed()\n", "x.len", "4", "4"},
 		{"slice len", "", "xs.len", "0", "9223372036854775807"},
@@ -60,6 +64,7 @@ fn main() {}
 		{"multiply unsigned empty cut", "let x: u64 = 18446744073709551615\n", "x * x", "0", "18446744073709551615"},
 		{"divide positive", signed + positiveDivisor, "a / b", "-4", "3"},
 		{"divide negative", signed + negativeDivisor, "a / b", "-3", "4"},
+		{"divide empty cut", "let x = -9223372036854775808\n", "x / -1", "-9223372036854775808", "9223372036854775807"},
 		{"divide crosses zero", signed + "let b = select(c, -1, 1)\n", "a / b", "-9223372036854775808", "9223372036854775807"},
 		{"remainder larger low", signed + negativeDivisor, "a % b", "-3", "3"},
 		{"remainder larger high", signed + positiveDivisor, "a % b", "-3", "3"},
@@ -73,14 +78,17 @@ fn main() {}
 		{"and neither", negativeDivisor, "n & b", "-9223372036854775808", "9223372036854775807"},
 		{"right shift corners", signed + "let k: u64 = select(c, 1, 2)\n", "a >> k", "-5", "3"},
 		{"right shift huge", signed + "let k: u64 = 18446744073709551615\n", "a >> k", "-1", "0"},
-		{"right shift unsigned", "let q: u64 = 18446744073709551615\n", "q >> 63", "1", "1"},
+		{"right shift unsigned", "let x: u64 = 18446744073709551615\n", "x >> 63", "1", "1"},
 		{"convert cut", signed, "u8(a)", "0", "7"},
+		{"convert unsigned to signed", "", "i64(q)", "0", "9223372036854775807"},
+		{"convert negative empty cut", "let x = -1\n", "u64(x)", "0", "18446744073709551615"},
 		{"convert to distinct", "", "Count(3)", "3", "3"},
 		{"convert from distinct", "", "i8(global)", "-7", "-7"},
 		{"float convert", "", "i8(1.0)", "-128", "127"},
 		{"select across operands", signed, "select(true, a, -10)", "-10", "7"},
 		{"select literal condition", "", "select(false, -10, 7)", "-10", "7"},
 		{"parameter", "", "n", "-9223372036854775808", "9223372036854775807"},
+		{"match payload", "match Some(1) {\nNone {}\nSome(x) {\n", "x", "-9223372036854775808", "9223372036854775807"},
 		{"var", "var x: i8 = 0\n", "x", "-128", "127"},
 		{"late let", "let x: i8\nx = 0\n", "x", "-128", "127"},
 		{"element", "let x: [1]i8 = [0]\n", "x[0]", "-128", "127"},
@@ -97,11 +105,8 @@ fn main() {}
 				binding = "let got: u64 = "
 			}
 			body := tc.setup + binding + tc.expr + "\n"
-			inLoop := tc.name == "counter" || tc.name == "empty counter"
-			if inLoop {
-				body += "}\n"
-			}
-			p := parse(t, declarations+`fn ranges(c: bool, n: i64, xs: ref []u8, cols: ref soa []Record, items: ref List[u8], pool: ref Pool[i64], table: ref Map[u8, i64], record: Record) {
+			body += strings.Repeat("}\n", strings.Count(tc.setup, "{\n"))
+			p := parse(t, declarations+`fn ranges(c: bool, n: i64, q: u64, xs: ref []u8, cols: ref soa []Record, items: ref List[u8], pool: ref Pool[i64], table: ref Map[u8, i64], record: Record) {
 `+body+"}\n")
 			c, diagnostic := analyzeAll(p)
 			if diagnostic != nil {
@@ -110,8 +115,14 @@ fn main() {}
 			fn := p.Decls[len(p.Decls)-1].(*ast.Function)
 			c.body = c.bodies[fn]
 			stmts := fn.Body.Stmts
-			if inLoop {
-				stmts = stmts[len(stmts)-1].(*ast.For).Body.Stmts
+			switch last := stmts[len(stmts)-1].(type) {
+			case *ast.For:
+				stmts = last.Body.Stmts
+			case *ast.Match:
+				stmts = last.Arms[len(last.Arms)-1].Body.Stmts
+			case *ast.Binding:
+			default:
+				t.Fatalf("unexpected final statement %T", last)
 			}
 			got := c.expressionRange(stmts[len(stmts)-1].(*ast.Binding).Value)
 			format := func(n uint64) string {
