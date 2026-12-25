@@ -1560,6 +1560,186 @@ fn main() {
 		})
 	}
 
+	// 23. Whole columns of column arrays and arena column slices (including length 0
+	// and fields that are arrays) as ref and mut arguments of C functions (21.10, 27.2).
+	{
+		const src = `struct Pair {
+    a: i32
+    b: i32
+}
+
+struct Row {
+    guard: u8
+    ri: i32
+    mi: i32
+    rf: f32
+    mf: f32
+    rp: Pair
+    mp: Pair
+    ra: [2]i16
+    ma: [2]i16
+    tail: u8
+}
+
+extern "cv_slice_nums" fn slice_nums(
+    ri: ref []i32,
+    mi: mut []i32,
+    rf: ref []f32,
+    mf: mut []f32,
+)
+
+extern "cv_slice_structs_arrays" fn slice_sa(
+    rp: ref []Pair,
+    mp: mut []Pair,
+    ra: ref [][2]i16,
+    ma: mut [][2]i16,
+)
+
+extern "cv_empty" fn empty(
+    ri: ref []i32,
+    mi: mut []i32,
+    rp: ref []Pair,
+    ra: ref [][2]i16,
+    s: ref str,
+)
+
+fn make_row0() -> Row {
+    return Row{
+        guard: 77,
+        ri: 10,
+        mi: 1,
+        rf: 1.0,
+        mf: 0.5,
+        rp: Pair{a: 1, b: 2},
+        mp: Pair{a: 5, b: 6},
+        ra: [-1, 2],
+        ma: [10, 20],
+        tail: 88,
+    }
+}
+
+fn make_row1() -> Row {
+    return Row{
+        guard: 99,
+        ri: -20,
+        mi: 2,
+        rf: -2.0,
+        mf: -0.0,
+        rp: Pair{a: 3, b: 4},
+        mp: Pair{a: 7, b: 8},
+        ra: [-3, 4],
+        ma: [30, 40],
+        tail: 66,
+    }
+}
+
+fn main() {
+    var arr: soa [2]Row = zeroed()
+    arr[0] = make_row0()
+    arr[1] = make_row1()
+    slice_nums(arr.ri, mut arr.mi, arr.rf, mut arr.mf)
+    slice_sa(arr.rp, mut arr.mp, arr.ra, mut arr.ma)
+    print(arr[0].guard)
+    print(arr[1].guard)
+    print(arr[0].ri)
+    print(arr[0].mi)
+    print(arr[1].mi)
+    print(arr[0].mf)
+    print(arr[1].mf)
+    print(arr[0].mp.a)
+    print(arr[1].mp.b)
+    print(arr[0].ra[0])
+    print(arr[0].ma[0])
+    print(arr[1].ma[1])
+    print(arr[0].tail)
+    print(arr[1].tail)
+    print(arr[1].ri)
+    print(arr[0].rf)
+    print(arr[1].rp.b)
+    print(arr[1].ra[1])
+    print(arr[0].mp.b)
+    print(arr[1].mp.a)
+    print(arr[0].ma[1])
+    print(arr[1].ma[0])
+    var empty_arr: soa [0]Row = zeroed()
+    empty(empty_arr.ri, mut empty_arr.mi, empty_arr.rp, empty_arr.ra, "")
+    arena mem(1024) {
+        var sl: soa []Row = alloc_zeroed(mut mem, 2)
+        sl[0] = make_row0()
+        sl[1] = make_row1()
+        slice_nums(sl.ri, mut sl.mi, sl.rf, mut sl.mf)
+        slice_sa(sl.rp, mut sl.mp, sl.ra, mut sl.ma)
+        print(sl[0].guard)
+        print(sl[1].guard)
+        print(sl[0].ri)
+        print(sl[0].mi)
+        print(sl[1].mi)
+        print(sl[0].mf)
+        print(sl[1].mf)
+        print(sl[0].mp.a)
+        print(sl[1].mp.b)
+        print(sl[0].ra[0])
+        print(sl[0].ma[0])
+        print(sl[1].ma[1])
+        print(sl[0].tail)
+        print(sl[1].tail)
+        print(sl[1].ri)
+        print(sl[0].rf)
+        print(sl[1].rp.b)
+        print(sl[1].ra[1])
+        print(sl[0].mp.b)
+        print(sl[1].mp.a)
+        print(sl[0].ma[1])
+        print(sl[1].ma[0])
+        var empty_sl: soa []Row = alloc_zeroed(mut mem, 0)
+        empty(empty_sl.ri, mut empty_sl.mi, empty_sl.rp, empty_sl.ra, "")
+    }
+}
+`
+		ri := cvHex(cvCat(cvI32(10), cvI32(-20))...)
+		miIn := cvHex(cvCat(cvI32(1), cvI32(2))...)
+		miOut := cvHex(cvCat(cvI32(-100), cvI32(200))...)
+		rf := cvHex(cvCat(cvF32Bits(0x3f800000), cvF32Bits(0xc0000000))...)
+		mfIn := cvHex(cvCat(cvF32Bits(0x3f000000), cvF32Bits(0x80000000))...)
+		mfOut := cvHex(cvCat(cvF32Bits(0xbfc00000), cvF32Bits(0x40400000))...)
+
+		rp := cvHex(cvCat(cvI32(1), cvI32(2), cvI32(3), cvI32(4))...)
+		mpIn := cvHex(cvCat(cvI32(5), cvI32(6), cvI32(7), cvI32(8))...)
+		mpOut := cvHex(cvCat(cvI32(9), cvI32(10), cvI32(11), cvI32(12))...)
+		ra := cvHex(cvCat(cvI16(-1), cvI16(2), cvI16(-3), cvI16(4))...)
+		maIn := cvHex(cvCat(cvI16(10), cvI16(20), cvI16(30), cvI16(40))...)
+		maOut := cvHex(cvCat(cvI16(-10), cvI16(-20), cvI16(-30), cvI16(-40))...)
+
+		numsLine := fmt.Sprintf("call cv_slice_nums %s %s %s %s = %s %s", ri, miIn, rf, mfIn, miOut, mfOut)
+		saLine := fmt.Sprintf("call cv_slice_structs_arrays %s %s %s %s = %s %s", rp, mpIn, ra, maIn, mpOut, maOut)
+		emptyLine := "call cv_empty x x x x x = x"
+
+		blockOut := "77\n99\n10\n-100\n200\n-1.5\n3\n9\n12\n-1\n-10\n-40\n88\n66\n-20\n1\n4\n4\n10\n11\n-20\n-30\n"
+		calls := []cvalueCall{
+			{numsLine, "75:5", ""},
+			{saLine, "76:5", ""},
+			{emptyLine, "100:5", blockOut},
+			{numsLine, "105:9", blockOut},
+			{saLine, "106:9", blockOut},
+			{emptyLine, "130:9", blockOut + blockOut},
+		}
+		misfits := []cvalueMisfit{
+			{
+				name:   "wrong_mut_array_col_len",
+				body:   cvReplaceCall(calls, 1, fmt.Sprintf("call cv_slice_structs_arrays %s %s %s %s = %s %s", rp, mpIn, ra, maIn, mpOut, cvHex(cvI16(-10)...))),
+				stdout: "",
+				stop:   "R0601 76:5",
+			},
+			{
+				name:   "nonempty_empty_col",
+				body:   cvReplaceCall(calls, 2, "call cv_empty x x x x x = x00"),
+				stdout: blockOut,
+				stop:   "R0601 100:5",
+			},
+		}
+		progs = append(progs, singleCValue("soa_columns", "21.10, 27.2, 27.4, 27.5", src, blockOut+blockOut, calls, misfits...))
+	}
+
 	return progs
 }
 

@@ -1,0 +1,30 @@
+// rule: 26.5
+// expect: compile-error E5014 line 16 column 25
+resource File
+
+extern "op" fn open_file(path: ref str) -> Option[File]
+
+extern "cl" fn close_file(file: move File)
+
+fn go(a: move File) -> Option[i64] {
+    for {
+        match open_file("a") {
+            Some(x) {
+                match open_file("b") {
+                    Some(y) {
+                        close_file(move x)
+                        break
+                    }
+                    None {
+                        close_file(move x)
+                    }
+                }
+            }
+            None {}
+        }
+    }
+    close_file(move a)
+    return None
+}
+
+fn main() {}

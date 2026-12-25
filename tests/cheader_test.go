@@ -745,17 +745,18 @@ func extractFirstCodeBlock(t *testing.T, path string) string {
 func TestSpecificationCFiles(t *testing.T) {
 	r, listed, recVer := setupCHeaderTest(t)
 
-	appCBlocks := extractFencedBlocks(t, "../spec/v0.0.6/appendix-c-room-sample.md")
+	ver := currentVersion()
+	appCBlocks := extractFencedBlocks(t, filepath.Join("..", "spec", ver, "appendix-c-room-sample.md"))
 	if len(appCBlocks) < 2 {
 		t.Fatalf("appendix-c-room-sample.md: expected at least 2 fenced code blocks, got %d", len(appCBlocks))
 	}
-	blocks := extractMarkdownBlocks(t, "../spec/v0.0.6/appendix-f-level-sample.md")
+	blocks := extractMarkdownBlocks(t, filepath.Join("..", "spec", ver, "appendix-f-level-sample.md"))
 	for _, name := range []string{"level.chi", "pools.chi", "main.chi", "level.c"} {
 		if blocks[name] == "" {
 			t.Fatalf("appendix-f-level-sample.md: missing block for %s", name)
 		}
 	}
-	qrMain := extractFirstCodeBlock(t, "../spec/v0.0.6-quick-reference.md")
+	qrMain := extractFirstCodeBlock(t, filepath.Join("..", "spec", ver+"-quick-reference.md"))
 
 	t.Run("appendix_c", func(t *testing.T) {
 		t.Parallel()
@@ -961,7 +962,7 @@ func TestSpecificationCFiles(t *testing.T) {
 		}
 		t.Run("strict_c11_opt_levels", func(t *testing.T) {
 			t.Parallel()
-			checkStrictC11OptLevels(t, r, listed, stageQR42, testHeader{kind: expectRun, stdout: "2\ndone\n"})
+			checkStrictC11OptLevels(t, r, listed, stageQR42, testHeader{kind: expectRun, stdout: "2\n"})
 		})
 		t.Run("c23_compatibility", func(t *testing.T) {
 			t.Parallel()
@@ -974,9 +975,9 @@ func TestSpecificationCFiles(t *testing.T) {
 			content string
 			want    testHeader
 		}{
-			{"with_42", true, "42", testHeader{kind: expectRun, stdout: "2\ndone\n"}},
-			{"no_file", false, "", testHeader{kind: expectRun, stdout: "no level\ndone\n"}},
-			{"too_long_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "no level\ndone\n"}},
+			{"with_42", true, "42", testHeader{kind: expectRun, stdout: "2\n"}},
+			{"no_file", false, "", testHeader{kind: expectRun, stdout: "no level\n"}},
+			{"too_long_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "no level\n"}},
 		} {
 			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
