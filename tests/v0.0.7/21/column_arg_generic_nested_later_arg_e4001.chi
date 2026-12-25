@@ -1,0 +1,14 @@
+// rule: 21.10, 24.4, 13.3
+// expect: compile-error E4001 line 13 column 20
+struct Tile {
+    height: f32
+    links: [2]u16
+}
+
+fn same[T](xs: ref [][2]T, v: T) {}
+
+fn main() {
+    var ps: soa [3]Tile = zeroed()
+    let n: i64 = 1
+    same(ps.links, n)
+}
