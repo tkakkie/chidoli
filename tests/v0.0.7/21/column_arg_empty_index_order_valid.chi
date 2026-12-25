@@ -1,0 +1,32 @@
+// rule: 21.10, 6.17, 6.21
+// expect: run
+// stdout:
+// 1
+// 2
+// 0
+// 3
+// 0
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn pick(mark: i32, idx: i64) -> i64 {
+    print(mark)
+    return idx
+}
+
+fn show(xs: ref []f32, mark: i32) {
+    print(xs.len)
+}
+
+fn count_all(xs: mut []f32) {
+    print(xs.len)
+}
+
+fn main() {
+    var grid: [2]soa [0]Dot = zeroed()
+    show(grid[pick(1, 1)].x, i32(pick(2, 7)))
+    count_all(mut grid[pick(3, 0)].vx)
+}
