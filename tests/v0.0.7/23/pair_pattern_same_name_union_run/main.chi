@@ -1,0 +1,19 @@
+// rule: 23.4, 7.10
+// expect: run
+// stdout:
+// 1
+// end
+import s
+
+union Shape {
+    Dot
+}
+
+fn main() {
+    match s.Shape.Ring(1) {
+        s.Shape.Dot {}
+        s.Shape.Ring(n) {
+            print(n)
+        }
+    }
+}
