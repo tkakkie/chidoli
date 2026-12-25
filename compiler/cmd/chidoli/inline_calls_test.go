@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
 )
 
 // Rule 11.8. Which functions the first compilation always inlines.
@@ -38,6 +41,7 @@ fn leaf(x: i64) -> i64 {
 		{"name-in-text", "fn leaf() {}\n\nfn main() {\n    print(\"chdu_leaf(\")\n    leaf()\n}\n", "chdu_leaf"},
 		{"external", "extern \"external\" fn ext()\n\nfn leaf() {\n    ext()\n}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
 		{"defer-at-one-exit", "fn leaf() {}\n\nfn main() {\n    defer leaf()\n    print(1)\n}\n", "chdu_leaf"},
+		{"defer-at-shared-exits", "fn leaf() {}\n\nfn f(x: Option[i64]) -> i64 {\n    defer leaf()\n    match x {\n        Some(v) {\n            return v\n        }\n        None {\n            return 0\n        }\n    }\n}\n\nfn main() {}\n", "chdu_leaf"},
 		{"loop-once", columns + "fn main() {\n    var s = 0\n    for i in 0..3 {\n        s = leaf(s)\n    }\n    print(s)\n}\n", "chdu_leaf"},
 		{"loop-twice", columns + "fn f(ps: mut soa []P, n: i64) {\n    for i in 0..n {\n        ps[i].x = leaf(i)\n    }\n}\n\nfn main() {}\n", ""},
 		{"generic-uses", "fn one[T](x: T) {}\n\nfn two[T](x: T) {}\n\nfn main() {\n    one(true)\n    one(1)\n    two(1)\n    two(2)\n}\n", "chdg_1_chdu_one chdg_2_chdu_one"},
@@ -86,7 +90,11 @@ case "$INLINE" in
     unknown) printf 'p.chi:1:chd_fake\t16\tstatic\n' >> "$report" ;;
     external) printf 'p.chi:1:chdu_twice\t99999999\tstatic\n' >> "$report" ;;
     missing) grep -v 'chdu_leaf' "$report" > "$KEEP/report"; cp "$KEEP/report" "$report" ;;
+    unreadable) rm "$report"; mkdir "$report" ;;
+    *) exit 0 ;;
 esac
+# A rejected result must not be used.
+echo rejected > "$2"
 `
 
 const inlineSource = `extern "twice" fn twice(x: i32) -> i32
@@ -159,6 +167,7 @@ func TestInlinedBuilds(t *testing.T) {
 		{"unknown", "", "inline plain"},
 		{"external", "", "inline plain"},
 		{"missing", "", "inline plain"},
+		{"unreadable", "", "inline plain"},
 	} {
 		for _, mode := range []struct {
 			name  string
@@ -197,6 +206,25 @@ func TestInlinedBuilds(t *testing.T) {
 	}
 }
 
+// Rule 11.8. A marked compilation that cannot even be prepared is one that failed.
+func TestInlinedBuildUnprepared(t *testing.T) {
+	setupResults(t)
+	source := filepath.Join(t.TempDir(), "program.c")
+	testFile(t, source, "", 0600)
+	testFile(t, filepath.Join(filepath.Dir(source), "inline"), "in the way", 0600)
+	frames := cgen.StackFrames{Inline: map[string]bool{"chdu_leaf": true}}
+	written := &compilerDiagnostics{Writer: io.Discard}
+	exe := filepath.Join(filepath.Dir(source), "program")
+	t.Setenv("CC", testFile(t, "./cc", "#!/bin/sh\nwhile [ \"$1\" != -o ]; do shift; done\n: > \"$2.su\"\necho plain > \"$2\"\n", 0700))
+	if code, err, stackErr := interrupts(nil).compileCheckedC("./cc", source, exe, nil, nil, written, frames, nil); code != 0 || err != nil || stackErr != nil {
+		t.Fatalf("build: %d, %v, %v", code, err, stackErr)
+	}
+	requireFileContents(t, exe, "plain\n")
+	if !written.written {
+		t.Error("the result can be stored")
+	}
+}
+
 // Rule 11.8. A signal during the marked compilation ends the build.
 func TestInlinedBuildSignal(t *testing.T) {
 	if code, stderr, calls := buildInline(t, "signal", false); code != 143 || calls != "inline" {
@@ -211,7 +239,7 @@ func TestInlinedBuildStoredResult(t *testing.T) {
 	for _, tc := range []struct {
 		inline  string
 		entries int
-	}{{"good", 1}, {"large", 1}, {"missing", 1}, {"warning", 0}, {"error", 0}, {"crash", 0}} {
+	}{{"good", 1}, {"large", 1}, {"missing", 1}, {"warning", 0}, {"error", 0}, {"crash", 0}, {"unreadable", 0}} {
 		t.Run(tc.inline, func(t *testing.T) {
 			cc := compilerName()
 			cache := setupResults(t)

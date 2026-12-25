@@ -59,17 +59,20 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 	if len(frames.Inline) != 0 {
 		// Whatever fails here, the builds below decide, and only they report.
 		inlineDir := filepath.Join(dir, "inline")
-		if err := os.Mkdir(inlineDir, 0700); err != nil {
-			return 0, err, nil
-		}
 		inlined, image := filepath.Join(inlineDir, filepath.Base(source)), filepath.Join(inlineDir, filepath.Base(exe))
-		if err := writeInline(source, inlined, frames.Inline); err != nil {
-			return 0, err, nil
-		}
 		var output bytes.Buffer
-		object, failures, interrupted, err, stackErr := compile(inlined, image, &output)
-		if interrupted != 0 {
-			return interrupted, nil, nil
+		var object string
+		var failures []stackFrameFailure
+		var stackErr error
+		err := os.Mkdir(inlineDir, 0700)
+		if err == nil {
+			err = writeInline(source, inlined, frames.Inline)
+		}
+		if err == nil {
+			object, failures, interrupted, err, stackErr = compile(inlined, image, &output)
+			if interrupted != 0 {
+				return interrupted, nil, nil
+			}
 		}
 		if err == nil && stackErr == nil && len(failures) == 0 {
 			if _, err := output.WriteTo(stderr); err != nil {
@@ -77,9 +80,11 @@ func (signals interrupts) compileCheckedC(cc, source, exe string, generatedFlags
 			}
 			return finish(object, image)
 		}
-		if err != nil || output.Len() != 0 {
-			// What made the C compiler fail or write may pass, so this
-			// build stores no result (12.9). An empty write says so.
+		// Make room: the space for temporary files may be what was missing.
+		_ = os.RemoveAll(inlineDir)
+		if err != nil || stackErr != nil || output.Len() != 0 {
+			// The next build may not have this failure, so this one stores
+			// no result (12.9). An empty write says so.
 			if _, err := stderr.Write(nil); err != nil {
 				return 0, err, nil
 			}
