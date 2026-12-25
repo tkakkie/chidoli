@@ -78,7 +78,8 @@ func multiplyWant(want *checkedType) *checkedType {
 
 // Only the comparison of the second operand itself is delayed. Its
 // children still get the expectation (22.4).
-func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, first expression, want *checkedType, mixed, reversed bool) expression {
+func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, operand firstOperand, want *checkedType, mixed, reversed bool) expression {
+	first := operand.value
 	f32 := primitives["f32"]
 	if reversed && op.Kind == "/" && first.known() && first.typ.vector() {
 		c.expr(second, unknown) // Here the second operand is a literal expression.
@@ -91,6 +92,9 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 		otherWant = f32
 	}
 	other := c.exprType(second, otherWant)
+	if operand.rejected != nil {
+		c.laneSpreadHelp(firstNode, operand.rejected, other.typ, c.literalKind(second) != nonLiteral, op.Kind)
+	}
 	if other.known() {
 		switch {
 		case other.typ.vector() && first.known() && (first.typ.vector() || op.Kind == "/"):
@@ -106,9 +110,9 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 			}
 			other = c.require(second, other, want)
 		default:
-			other = c.require(second, other, otherWant)
+			other = c.requireOperand(second, other, otherWant, first.typ, op.Kind)
 			if first.known() && !first.typ.vector() {
-				other = c.require(second, other, first.typ)
+				other = c.requireOperand(second, other, first.typ, first.typ, op.Kind)
 			}
 		}
 	}

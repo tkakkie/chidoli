@@ -284,7 +284,7 @@ func (t *checkedType) spellingPrefix() string {
 			length = strconv.FormatInt(t.length, 10)
 		}
 		return prefix + "[" + length + "]"
-	case boolKind, integerKind, floatKind:
+	case boolKind, integerKind, floatKind, laneKind:
 		return t.declaredName
 	case optionKind:
 		return ast.OptionName
