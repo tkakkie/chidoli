@@ -5,6 +5,7 @@ v0.0.6/02/control_char.chi
 v0.0.6/02/crlf_line_endings.chi
 v0.0.6/02/disallowed_amp_after_nl.chi
 v0.0.6/02/disallowed_and_and.chi
+v0.0.6/02/disallowed_at.chi
 v0.0.6/02/disallowed_backslash.chi
 v0.0.6/02/disallowed_backtick.chi
 v0.0.6/02/disallowed_bang.chi
@@ -2316,6 +2317,7 @@ v0.0.6/21/soa_borrow_ref_elem_e5012.chi
 v0.0.6/21/soa_borrow_ref_paren_elem_e5012.chi
 v0.0.6/21/soa_borrow_self_index_diff_col_valid.chi
 v0.0.6/21/soa_borrow_slice_elem_e5012.chi
+v0.0.6/21/soa_column_whole_access_e4005.chi
 v0.0.6/21/soa_compound_assign_eval_once_valid.chi
 v0.0.6/21/soa_depth_limit_e4012.chi
 v0.0.6/21/soa_element_array_e4020.chi
