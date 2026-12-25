@@ -659,8 +659,8 @@ func TestReplayCopy(t *testing.T) {
 	}
 }
 
-// 18.4. Force a refill at every byte of a maximum-length value. Read a
-// directory to exercise ferror after opening the stream successfully.
+// 18.4, 19.5. Force a refill at every byte of a number of the greatest length.
+// Read a directory to exercise ferror after opening the stream successfully.
 func TestReplayReads(t *testing.T) {
 	dir := linkDir(t)
 	var c, stderr bytes.Buffer

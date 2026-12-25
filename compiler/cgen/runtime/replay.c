@@ -6,6 +6,7 @@ static inline void chd_location(int line, int column) {
     chd_line = line;
     chd_column = column;
 }
+// Only one thread at a time reads: main before it starts the program, then the program.
 static int chd_next(void) {
     int c = getc_unlocked(chd_record);
     if (c == EOF && ferror(chd_record)) _Exit(103);
