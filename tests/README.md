@@ -171,6 +171,20 @@ determinism, generic value flow out of bodies, type-argument variety and depth,
 name collisions, map transitions, `chidoli check`, `chidoli fmt --check`, and
 exact stop codes and files.
 
+`TestRandomResources` (`random_resources_test.go`) generates deterministic
+programs with resources, moves, `defer`, loops, early exits (`?` and `return`),
+stops while resources are open, and external C functions taking pointers,
+slices, structs, vectors and resources, together with mutated rejected programs
+checking resource error codes and help lines. Each accepted program runs with
+`--record` and `--link`, its `call` lines are compared with the model, and both
+the compiler and the interpreter replay the record; every second program also
+runs with plain `chidoli run --link`, and under `CHIDOLI_SANITIZE=address`
+every program runs only as an AddressSanitizer binary built with `--emit-c` and
+the C helper. `TestRandomResourcesGenerator` checks that every form appears in
+20 programs across 200 seeds. `TestRandomResources` follows the same three
+variables below, is skipped with `-short`, and caps its count with
+`max(min(count, 20), count/20)` (so 200 gives 20 and 1000 gives 50).
+
 - `CHIDOLI_RANDOM_SEED`: non-negative integer seed (default `1`).
 - `CHIDOLI_RANDOM_COUNT`: number of programs to run, at least `1` (default `20`).
 - `CHIDOLI_RANDOM_ONLY`: non-negative index to repeat a single program.
