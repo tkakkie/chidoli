@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -61,6 +62,10 @@ func TestMain(m *testing.M) {
 
 // processTimeout only stops programs that hang and must be long enough for a slow, busy machine.
 const processTimeout = 60 * time.Second
+
+// processWaitDelay is how long execCmdEnv waits for stdout/stderr pipes to
+// close after the first process exits before returning exec.ErrWaitDelay.
+const processWaitDelay = 10 * time.Second
 
 type sanitizeMode int
 
@@ -1011,13 +1016,14 @@ func reportMissingConformance(listFile string, kind implKind, missing []string, 
 }
 
 type testRunner struct {
-	kind     implKind
-	bin      string
-	interp   string // the interpreter that replays the records of the compiler; may be empty
-	cc       string
-	timeout  time.Duration
-	sanitize sanitizeMode
-	env      []string
+	kind      implKind
+	bin       string
+	interp    string // the interpreter that replays the records of the compiler; may be empty
+	cc        string
+	timeout   time.Duration
+	waitDelay time.Duration // 0 means processWaitDelay
+	sanitize  sanitizeMode
+	env       []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
 }
@@ -1277,11 +1283,36 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	if timeout <= 0 {
 		timeout = processTimeout
 	}
+	waitDelay := r.waitDelay
+	if waitDelay <= 0 {
+		waitDelay = processWaitDelay
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	// Start the command in its own process group so a timeout or post-Run
+	// cleanup ends the whole group, including children that hold stdout or
+	// stderr open. Because commands run in groups of their own, an interrupt
+	// from the terminal does not reach them.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil || cmd.Process.Pid <= 0 {
+			return nil
+		}
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		return err
+	}
+	// Go calls cmd.Cancel only while the first process runs. If the first
+	// process exits and a child still holds stdout or stderr open (in this
+	// group or another), Run stops waiting after waitDelay with
+	// exec.ErrWaitDelay, or with the exit status of the first process if that
+	// is not 0; the output may then be cut off.
+	cmd.WaitDelay = waitDelay
 	env := append([]string{}, os.Environ()...)
 	env = append(env, r.env...)
 	env = append(env, extraEnv...)
@@ -1291,6 +1322,10 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 
 	res := execResult{cmd: strings.TrimSpace(filepath.Base(name) + " " + strings.Join(args, " "))}
 	err := cmd.Run()
+	if cmd.Process != nil && cmd.Process.Pid > 0 {
+		// Whatever is left of the group; ESRCH if nothing is.
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	res.stdout, res.stderr = stdout.String(), stderr.String()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		res.timedOut, res.exitCode = true, -1
@@ -1309,6 +1344,8 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 	switch {
 	case res.timedOut:
 		return errors.New(formatFailure(fmt.Sprintf("%s timed out after %s", phase, r.timeout), res, wantOut))
+	case errors.Is(res.startErr, exec.ErrWaitDelay):
+		return errors.New(formatFailure(phase+": a child held the output open after the command ended", res, wantOut))
 	case res.startErr != nil:
 		return errors.New(formatFailure(fmt.Sprintf("%s failed to start: %v", phase, res.startErr), res, wantOut))
 	case res.exitCode != wantCode:

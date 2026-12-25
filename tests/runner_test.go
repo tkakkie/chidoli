@@ -2,6 +2,7 @@ package tests
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -468,6 +469,133 @@ func TestRunnerTimeout(t *testing.T) {
 		env: []string{"CHIDOLI_FAKE_HELPER=1", "CHIDOLI_FAKE_SLEEP_MS=2000"},
 	}
 	checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.1/07/slow.chi", src, hdr), "timed out")
+}
+
+// waitFIFONoReaders waits up to limit for all readers of fifo to close it,
+// which makes opening with O_WRONLY|O_NONBLOCK fail with ENXIO.
+func waitFIFONoReaders(t *testing.T, fifo string, limit time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(limit)
+	for {
+		f, err := os.OpenFile(fifo, os.O_WRONLY|syscall.O_NONBLOCK, 0)
+		if err != nil {
+			if errors.Is(err, syscall.ENXIO) {
+				return
+			}
+			t.Fatalf("opening %s: %v", fifo, err)
+		}
+		_ = f.Close()
+		if time.Now().After(deadline) {
+			t.Fatalf("a reader still holds %s open after %s", fifo, limit)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TestRunnerTimeoutKillsProcessGroup checks that timing out a command in
+// execCmdEnv ends the whole process group and returns promptly even when a
+// child ignores parent termination and holds stdout/stderr open.
+func TestRunnerTimeoutKillsProcessGroup(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("process-group timeout test runs on macOS and Linux only")
+	}
+
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	blockFIFO := filepath.Join(dir, "block.fifo")
+	if err := syscall.Mkfifo(blockFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+
+	// Ensure a leaked child (if the runner fails to kill the group) exits
+	// cleanly when the test ends, without signaling any other process.
+	defer func() {
+		if f, err := os.OpenFile(blockFIFO, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_, _ = f.Write([]byte("\n"))
+			_ = f.Close()
+		}
+	}()
+
+	const script = `
+sh -c 'trap "" HUP TERM INT; exec 3<>"$2"; echo $$ > "$1.tmp" && mv "$1.tmp" "$1"; read line <&3' _ "$1" "$2" &
+wait
+`
+	r := testRunner{timeout: 3 * time.Second}
+	start := time.Now()
+	res := r.execCmd(dir, "sh", "-c", script, "_", pidFile, blockFIFO)
+	elapsed := time.Since(start)
+
+	if !res.timedOut {
+		t.Fatalf("expected timeout, got exitCode=%d startErr=%v stderr=%q", res.exitCode, res.startErr, res.stderr)
+	}
+	if elapsed > 8*time.Second {
+		t.Fatalf("execCmd took %v with a limit of 3s; it waited for the child", elapsed)
+	}
+
+	rawPID, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("reading child pid file: %v", err)
+	}
+	if strings.TrimSpace(string(rawPID)) == "" {
+		t.Fatal("child pid file is empty")
+	}
+
+	waitFIFONoReaders(t, blockFIFO, 5*time.Second)
+}
+
+// TestRunnerChildHoldsOutput checks that when the first process exits with
+// status 0 and leaves a child holding stdout/stderr open, execCmdEnv kills the
+// remaining process group after WaitDelay and checkExecOK reports that a child
+// held the output open rather than "failed to start".
+func TestRunnerChildHoldsOutput(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("process-group test runs on macOS and Linux only")
+	}
+
+	dir := t.TempDir()
+	pidFile := filepath.Join(dir, "child.pid")
+	blockFIFO := filepath.Join(dir, "block.fifo")
+	if err := syscall.Mkfifo(blockFIFO, 0o600); err != nil {
+		t.Fatalf("mkfifo: %v", err)
+	}
+
+	defer func() {
+		if f, err := os.OpenFile(blockFIFO, os.O_WRONLY|syscall.O_NONBLOCK, 0); err == nil {
+			_, _ = f.Write([]byte("\n"))
+			_ = f.Close()
+		}
+	}()
+
+	const script = `
+sh -c 'trap "" HUP TERM INT; exec 3<>"$2"; echo $$ > "$1.tmp" && mv "$1.tmp" "$1"; read line <&3' _ "$1" "$2" &
+while [ ! -f "$1" ]; do :; done
+exit 0
+`
+	r := testRunner{timeout: 10 * time.Second, waitDelay: 300 * time.Millisecond}
+	res := r.execCmd(dir, "sh", "-c", script, "_", pidFile, blockFIFO)
+
+	if res.timedOut {
+		t.Fatalf("expected WaitDelay failure, not timeout")
+	}
+	err := r.checkExecOK(res, 0, "run", nil)
+	if err == nil {
+		t.Fatal("expected error when child holds output open after command exits")
+	}
+	if !strings.Contains(err.Error(), "child held the output open after the command ended") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(err.Error(), "failed to start") {
+		t.Fatalf("error must not say failed to start: %v", err)
+	}
+
+	rawPID, readErr := os.ReadFile(pidFile)
+	if readErr != nil || strings.TrimSpace(string(rawPID)) == "" {
+		t.Fatalf("child pid file missing or empty: err=%v content=%q", readErr, string(rawPID))
+	}
+
+	waitFIFONoReaders(t, blockFIFO, 5*time.Second)
 }
 
 func makeFakeCC(t *testing.T) string {

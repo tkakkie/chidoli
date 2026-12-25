@@ -68,7 +68,7 @@ func compareStopRuns(program string, runs []stopRun) error {
 			return fmt.Errorf("%s: %s timed out", program, r.config)
 		}
 		if r.res.startErr != nil {
-			return fmt.Errorf("%s: %s failed to start: %v", program, r.config, r.res.startErr)
+			return fmt.Errorf("%s: %s did not run to its end: %v", program, r.config, r.res.startErr)
 		}
 		if r.res.exitCode == 102 {
 			return fmt.Errorf("%s: %s exited with 102 (sanitizer error)\n  stderr[1]: %q",
