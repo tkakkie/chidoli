@@ -80,18 +80,22 @@ fn main() {}
 	}
 }
 
-// 21.9 item 4. Reading a lanes parameter prevents the independence claim.
+// 21.9 items 1 and 4. A lanes field in the elements and reading a lanes
+// parameter prevent the independence claim.
 func TestLaneColumnLoop(t *testing.T) {
 	for _, tc := range []struct {
-		typ, rhs string
-		pragma   bool
+		typ, rhs, field string
+		pragma          bool
 	}{
-		{"f32x4", "(v + w)[0]", false},
-		{"f32", "v + w", true},
+		{"f32x4", "(v + w)[0]", "f32", false},
+		{"f32", "v + w", "f32", true},
+		{"f32", "v + w", "f32x4", false},
+		{"f32", "v + w", "boolx8", false},
 	} {
-		t.Run(tc.typ, func(t *testing.T) {
+		t.Run(tc.typ+" "+tc.field, func(t *testing.T) {
 			code := translateConstantData(t, fmt.Sprintf(`struct P {
     x: f32
+    y: %[3]s
 }
 
 fn step(ps: mut soa []P, n: i64, v: %[1]s, w: %[1]s) {
@@ -101,7 +105,7 @@ fn step(ps: mut soa []P, n: i64, v: %[1]s, w: %[1]s) {
 }
 
 fn main() {}
-`, tc.typ, tc.rhs))
+`, tc.typ, tc.rhs, tc.field))
 			body := generatedFunction(t, code, "step")
 			if strings.Count(body, "for (int64_t chdu_i = ") != 2 || strings.Contains(body, columnPragma) != tc.pragma {
 				t.Fatalf("want two loops with pragma = %t:\n%s", tc.pragma, body)

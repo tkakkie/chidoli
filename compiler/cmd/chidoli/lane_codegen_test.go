@@ -257,6 +257,21 @@ func TestLaneValues(t *testing.T) {
 	for _, tc := range []struct{ name, source, output string }{
 		{"global", data + negative + "\nfn main() {\n" + checks, want},
 		{"local", "fn main() {\n    " + data + "    " + negative + checks, want},
+		{"constant operations", `let zero: f32x4 = zeroed()
+let minus: f32x4 = -zero
+let big: f32x4 = filled(16777216.0)
+let one: f32x4 = filled(1.0)
+let rounded: f32x4 = big + one - big
+let all: boolx4 = filled(true)
+let same: boolx4 = one == one
+
+fn main() {
+    print(1.0 / minus[3])
+    print(rounded[3])
+    print(count_of(~all))
+    print(count_of(~same))
+}
+`, "-inf\n0\n0\n0\n"},
 		{"groups and mask", `fn main() {
     let xs: [5]f32 = [0.0, 1.0, 2.0, 3.0, 4.0]
     let i: u64 = 1
