@@ -1276,8 +1276,9 @@ func TestReplayExternSkipsSingleLevels(t *testing.T) {
 // byte of a mut []u8 word after `=` must be two lower-case hexadecimal digits.
 // Changing one byte in any of four ways (first digit wrong, second digit wrong,
 // one wrong character for both digits, or one right digit for both digits)
-// must stop with R0601 and write nothing to the argument, both for a short
-// buffered word and for a word longer than recordBufSize.
+// must stop with R0601 and write nothing to the argument, both at every byte of
+// a short buffered word and at three bytes of a word longer than recordBufSize.
+// The check before the run, which refuses most of these lines, is not used here.
 func TestReplayExternWrongDigits(t *testing.T) {
 	t.Parallel()
 	ext := &ExternDecl{
@@ -1356,8 +1357,10 @@ func TestReplayExternWrongDigits(t *testing.T) {
 }
 
 // TestReplayExternSplitWord checks 18.4 and 27.4: a line whose mut word is
-// split by a space into `x` and `10` passes the check before the run (both are
-// values), but stops with R0601 at the call because the call expects one word.
+// split by a space passes the check before the run, since both parts are
+// values, but stops with R0601 at the call, which has one word there. A space
+// stands in place of a whole byte or of its first digit; in place of a second
+// digit it leaves an odd number of digits, which the check refuses.
 func TestReplayExternSplitWord(t *testing.T) {
 	t.Parallel()
 	const src = `extern "f" fn f(a: mut [2]u8)
@@ -1374,8 +1377,10 @@ fn main() {
 		t.Fatalf("valid line: output %q, stop %q, want \"3\\n4\\n\", nil", out, place(stop))
 	}
 
-	out, stop = replaySrc(t, src, recordOf(src, "call f x0102 = x 10\n"))
-	if out != "" || place(stop) != "R0601 5:5" {
-		t.Fatalf("split word: output %q, stop %q, want \"\", \"R0601 5:5\"", out, place(stop))
+	for _, words := range []string{"x 10", "x 304", "x03 4"} {
+		out, stop := replaySrc(t, src, recordOf(src, "call f x0102 = "+words+"\n"))
+		if out != "" || place(stop) != "R0601 5:5" {
+			t.Errorf("%q: output %q, stop %q, want \"\", \"R0601 5:5\"", words, out, place(stop))
+		}
 	}
 }
