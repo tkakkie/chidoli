@@ -1,0 +1,71 @@
+// rule: 28.4, 6.20, 20.1, 25.1
+// expect: run
+// stdout:
+// 2
+// 5
+// 20
+// 50
+// 1
+// 4
+// 11
+// 14
+// 12
+// 15
+// 10
+// 16
+// 11
+// 17
+// end
+let global_arr: [6]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+
+fn read4(xs: ref []f32, i: i64) -> f32x4 {
+    return load4(xs, i)
+}
+
+fn write4(xs: mut []f32, i: i64, v: f32x4) {
+    store4(mut xs, i, v)
+}
+
+fn main() {
+    let g = load4(global_arr, 1)
+    print(g[0])
+    print(g[3])
+
+    var arr: [6]f32 = [10.0, 20.0, 30.0, 40.0, 50.0, 60.0]
+    let a0 = read4(arr, 1)
+    print(a0[0])
+    print(a0[3])
+    write4(mut arr, 2, load4([1.0, 2.0, 3.0, 4.0], 0))
+    print(arr[2])
+    print(arr[5])
+
+    arena a(512) {
+        var p: Pool[f32] = alloc_pool(mut a, 8)
+        let h0 = insert(mut p, 1.0)
+        let h1 = insert(mut p, 2.0)
+        let h2 = insert(mut p, 3.0)
+        let h3 = insert(mut p, 4.0)
+        let pv: f32x4 = load4(p.rows, 0) + filled(10.0)
+        store4(mut p.rows, 0, pv)
+        print(p.rows[0])
+        print(p.rows[3])
+        let pv2: f32x4 = read4(p.rows, 0) + filled(1.0)
+        write4(mut p.rows, 0, pv2)
+        print(p.rows[0])
+        print(p.rows[3])
+
+        var m: Map[i32, f32] = alloc_map(mut a, 8)
+        let o0 = put(mut m, 1, 5.0)
+        let o1 = put(mut m, 2, 6.0)
+        let o2 = put(mut m, 3, 7.0)
+        let o3 = put(mut m, 4, 8.0)
+        let mv: f32x4 = load4(m.values, 0) * filled(2.0)
+        store4(mut m.values, 0, mv)
+        print(m.values[0])
+        print(m.values[3])
+        let mv2: f32x4 = read4(m.values, 0) + filled(1.0)
+        write4(mut m.values, 0, mv2)
+        print(m.values[0])
+        print(m.values[3])
+    }
+}

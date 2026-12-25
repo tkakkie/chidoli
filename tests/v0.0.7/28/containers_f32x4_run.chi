@@ -1,24 +1,64 @@
-// rule: 28.1, 5.9, 5.10, 20.1, 21.1, 25.1
+// rule: 28.1, 5.9, 5.10, 7.11, 10.10, 20.1, 21.1, 25.1
 // expect: run
 // stdout:
-// 2
-// true
-// 3
-// false
+// 1
 // 4
 // true
-// 5
-// true
-// 6
-// false
-// 7
-// true
-// 8
-// true
-// 9
 // false
 // 10
+// 40
+// false
 // true
+// 20
+// 40
+// true
+// false
+// 1
+// 4
+// 20
+// 30
+// true
+// false
+// true
+// 1
+// 4
+// false
+// true
+// 10
+// 40
+// true
+// false
+// 100
+// 400
+// true
+// false
+// 2
+// 5
+// none
+// 1
+// 4
+// 100
+// 400
+// 10
+// 40
+// true
+// false
+// false
+// true
+// true
+// false
+// 1
+// 4
+// 10
+// 40
+// true
+// false
+// false
+// true
+// 3
+// 40
+// true
+// false
 // end
 struct Cell {
     v: f32x4
@@ -30,38 +70,60 @@ union Item {
     Mask(boolx4)
 }
 
+fn unwrap_add(o: Option[f32x4]) -> Option[f32x4] {
+    let v = o?
+    return Some(v + filled(1.0))
+}
+
 fn main() {
     let z: f32x4 = zeroed()
     let v1 = load4([1.0, 2.0, 3.0, 4.0], 0)
+    let v2 = load4([10.0, 20.0, 30.0, 40.0], 0)
+    let v3 = load4([100.0, 200.0, 300.0, 400.0], 0)
     let m1 = load4([1.0, -1.0, 1.0, -1.0], 0) > z
+    let m2 = load4([-1.0, 1.0, 1.0, -1.0], 0) > z
 
     let c = Cell{v: v1, m: m1}
-    print(c.v[1])
+    print(c.v[0])
+    print(c.v[3])
     print(c.m[0])
+    print(c.m[1])
 
-    let arr_v: [2]f32x4 = [v1, filled(3.0)]
-    let arr_m: [2]boolx4 = [m1, zeroed()]
-    print(arr_v[1][2])
+    let arr_v: [2]f32x4 = [v1, v2]
+    let arr_m: [2]boolx4 = [m1, m2]
+    print(arr_v[1][0])
+    print(arr_v[1][3])
     print(arr_m[1][0])
+    print(arr_m[1][1])
 
-    arena a(1024) {
-        let sv: []f32x4 = alloc_filled(mut a, 2, filled(4.0))
-        let sm: []boolx4 = alloc_filled(mut a, 2, filled(true))
+    arena a(2048) {
+        let sv: []f32x4 = alloc_filled(mut a, 2, v2)
+        let sm: []boolx4 = alloc_filled(mut a, 2, m2)
+        print(sv[1][1])
         print(sv[1][3])
-        print(sm[1][2])
+        print(sm[1][1])
+        print(sm[1][3])
 
         var lv: List[f32x4] = alloc_list(mut a, 2)
         var lm: List[boolx4] = alloc_list(mut a, 2)
-        append(mut lv, filled(5.0))
+        append(mut lv, v1)
+        append(mut lv, v2)
         append(mut lm, m1)
+        append(mut lm, m2)
         print(lv[0][0])
-        print(lm[0][2])
+        print(lv[0][3])
+        print(lv[1][1])
+        print(lv[1][2])
+        print(lm[0][0])
+        print(lm[1][0])
+        print(lm[1][2])
 
-        let u1 = Item.Lanes(filled(6.0))
-        let u2 = Item.Mask(m1)
+        let u1 = Item.Lanes(v1)
+        let u2 = Item.Mask(m2)
         match u1 {
             Item.Lanes(x) {
-                print(x[1])
+                print(x[0])
+                print(x[3])
             }
             Item.Mask(x) {
                 print(x[0])
@@ -72,63 +134,159 @@ fn main() {
                 print(x[0])
             }
             Item.Mask(x) {
-                print(x[1])
+                print(x[0])
+                print(x[2])
             }
         }
 
-        let ov: Option[f32x4] = Some(filled(7.0))
-        let om: Option[boolx4] = Some(m1)
+        let ov: Option[f32x4] = Some(v2)
+        let om: Option[boolx4] = Some(m2)
         match ov {
             Some(x) {
-                print(x[2])
+                print(x[0])
+                print(x[3])
             }
             None {}
         }
         match om {
             Some(x) {
-                print(x[0])
-            }
-            None {}
-        }
-
-        var pv: Pool[f32x4] = alloc_pool(mut a, 2)
-        var pm: Pool[boolx4] = alloc_pool(mut a, 2)
-        let hv = insert(mut pv, filled(8.0))
-        let hm = insert(mut pm, m1)
-        match get(pv, hv) {
-            Some(x) {
+                print(x[1])
                 print(x[3])
             }
             None {}
         }
-        match get(pm, hm) {
+
+        let rv: Result[f32x4, i32] = Ok(v3)
+        let rm: Result[boolx4, i32] = Ok(m1)
+        match rv {
+            Ok(x) {
+                print(x[0])
+                print(x[3])
+            }
+            Err(e) {
+                print(e)
+            }
+        }
+        match rm {
+            Ok(x) {
+                print(x[0])
+                print(x[1])
+            }
+            Err(e) {
+                print(e)
+            }
+        }
+
+        match unwrap_add(Some(v1)) {
+            Some(x) {
+                print(x[0])
+                print(x[3])
+            }
+            None {
+                print("none")
+            }
+        }
+        match unwrap_add(None) {
+            Some(x) {
+                print(x[0])
+            }
+            None {
+                print("none")
+            }
+        }
+
+        var pv: Pool[f32x4] = alloc_pool(mut a, 2)
+        var pm: Pool[boolx4] = alloc_pool(mut a, 2)
+        let hv1 = insert(mut pv, v1)
+        let hv2 = insert(mut pv, v2)
+        let hm1 = insert(mut pm, m1)
+        let hm2 = insert(mut pm, m2)
+        match set(mut pv, hv1, v3) {
+            Some(x) {
+                print(x[0])
+                print(x[3])
+            }
+            None {}
+        }
+        match get(pv, hv1) {
+            Some(x) {
+                print(x[0])
+                print(x[3])
+            }
+            None {}
+        }
+        match get(pv, hv2) {
+            Some(x) {
+                print(x[0])
+                print(x[3])
+            }
+            None {}
+        }
+        match set(mut pm, hm1, m2) {
+            Some(x) {
+                print(x[0])
+                print(x[1])
+            }
+            None {}
+        }
+        match get(pm, hm1) {
+            Some(x) {
+                print(x[0])
+                print(x[1])
+            }
+            None {}
+        }
+        match get(pm, hm2) {
             Some(x) {
                 print(x[2])
+                print(x[3])
             }
             None {}
         }
 
         var mv: Map[i32, f32x4] = alloc_map(mut a, 2)
         var mm: Map[i32, boolx4] = alloc_map(mut a, 2)
-        let o1 = put(mut mv, 1, filled(9.0))
-        let o2 = put(mut mm, 1, m1)
+        let o1 = put(mut mv, 1, v1)
+        let o2 = put(mut mv, 2, v2)
+        let o3 = put(mut mm, 1, m1)
+        let o4 = put(mut mm, 2, m2)
         match get(mv, 1) {
             Some(x) {
                 print(x[0])
+                print(x[3])
+            }
+            None {}
+        }
+        match get(mv, 2) {
+            Some(x) {
+                print(x[0])
+                print(x[3])
             }
             None {}
         }
         match get(mm, 1) {
             Some(x) {
-                print(x[3])
+                print(x[0])
+                print(x[1])
+            }
+            None {}
+        }
+        match get(mm, 2) {
+            Some(x) {
+                print(x[0])
+                print(x[1])
             }
             None {}
         }
 
         var cols: soa [2]Cell = zeroed()
-        cols[1].v = filled(10.0)
-        cols[1].m = m1
+        cols[0].v = v1
+        cols[1].v = v2
+        cols[0].m = m1
+        cols[1].m = m2
+        print(cols[0].v[2])
         print(cols[1].v[3])
+        print(cols[0].m[0])
         print(cols[1].m[0])
     }
 }
