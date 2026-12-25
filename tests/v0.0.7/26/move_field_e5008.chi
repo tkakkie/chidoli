@@ -1,0 +1,11 @@
+// rule: 26.2, 3.14
+// expect: compile-error E5008 line 9 column 18
+struct Box {
+    item: i64
+}
+
+fn main() {
+    let b = Box{item: 1}
+    let x = move b.item
+    print(x)
+}

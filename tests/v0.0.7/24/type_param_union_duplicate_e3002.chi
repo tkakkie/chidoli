@@ -1,0 +1,8 @@
+// rule: 24.1
+// expect: compile-error E3002 line 3 column 17
+union Choice[T, T] {
+    First(T)
+    Second
+}
+
+fn main() {}

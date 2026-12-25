@@ -1,0 +1,6 @@
+let size = 4
+pub let count = size
+
+pub struct Grid {
+    cells: [size]i32
+}

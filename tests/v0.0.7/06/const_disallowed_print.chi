@@ -1,0 +1,5 @@
+// rule: 6.9
+// expect: compile-error E7002 line 3 column 9
+let x = print(1)
+
+fn main() {}

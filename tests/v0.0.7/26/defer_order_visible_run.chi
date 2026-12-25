@@ -1,0 +1,47 @@
+// rule: 26.6, 7.12
+// expect: run
+// stdout:
+// inner work
+// close c
+// mid
+// outer work
+// close b
+// close a
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn close_opt(opt: move Option[Block], label: ref str) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+    print(label)
+}
+
+fn mark(label: ref str) {
+    print(label)
+}
+
+fn main() {
+    let a: Option[Block] = None
+    defer close_opt(move a, "close a")
+
+    let b: Option[Block] = None
+    defer close_opt(move b, "close b")
+
+    if true {
+        defer mark("mid")
+        let c: Option[Block] = None
+        defer close_opt(move c, "close c")
+        print("inner work")
+    }
+
+    print("outer work")
+}

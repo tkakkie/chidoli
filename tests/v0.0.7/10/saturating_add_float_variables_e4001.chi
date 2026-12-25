@@ -1,0 +1,6 @@
+// rule: 10.8, 10.2
+// expect: compile-error E4001 line 5 column 28
+fn main() {
+    let f: f64 = 1.5
+    let n = saturating_add(f, f)
+}

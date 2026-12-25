@@ -1,0 +1,16 @@
+// rule: 26.5
+// expect: compile-error E5015 line 8 column 5
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn work(ok: Option[i64], file: move File) {
+    match ok {
+        Some(n) {
+            close_file(move file)
+        }
+        None {}
+    }
+}
+
+fn main() {}

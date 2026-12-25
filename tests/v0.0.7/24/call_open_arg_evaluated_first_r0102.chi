@@ -1,0 +1,14 @@
+// rule: 24.4, 6.17
+// expect: stop R0102 line 13 column 24
+fn take_first[T](a: T, b: T) -> T {
+    return copy(a)
+}
+
+fn noisy() -> i64 {
+    print(1)
+    return 2
+}
+
+fn main() {
+    print(take_first(1 / 0, noisy()))
+}

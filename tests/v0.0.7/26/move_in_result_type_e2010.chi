@@ -1,0 +1,9 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 5 column 29
+resource File
+
+fn pass(file: move File) -> move File {
+    return move file
+}
+
+fn main() {}

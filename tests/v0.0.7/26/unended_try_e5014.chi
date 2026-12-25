@@ -1,0 +1,20 @@
+// rule: 26.5
+// expect: compile-error E5014 line 15 column 20
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_close" fn close_file(file: move File)
+
+fn parse() -> Option[i64] {
+    return Some(1)
+}
+
+fn work() -> Option[i64] {
+    let file = open_file("a")?
+    let n = parse()?
+    close_file(move file)
+    return Some(n)
+}
+
+fn main() {}

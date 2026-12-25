@@ -1,0 +1,10 @@
+// rule: 21.6, 10.5, 11.2
+// expect: stop R0503 line 7 column 30
+fn main() {
+    // 2305843009213693952 * 8 wraps to 0 in 64 bits.
+    let n: i64 = 2305843009213693952 + clock_ns()
+    arena a(64) {
+        var vs: soa []Vec2 = alloc_zeroed(mut a, n)
+        print(vs.len)
+    }
+}

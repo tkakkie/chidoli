@@ -1,0 +1,11 @@
+// rule: 24.3, 9.3
+// expect: compile-error E6001 line 8 column 24
+struct Box[T] {
+    value: T
+}
+
+fn f[T](a: T) {
+    let b = Box{value: a}
+}
+
+fn main() {}

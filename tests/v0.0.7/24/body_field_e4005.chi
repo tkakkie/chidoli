@@ -1,0 +1,7 @@
+// rule: 24.3, 24.10, 6.11
+// expect: compile-error E4005 line 4 column 15
+fn f[T](a: T) {
+    let v = a.x
+}
+
+fn main() {}

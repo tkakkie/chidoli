@@ -1,0 +1,44 @@
+// rule: 17.1, 13.3
+// expect: compile-error E4007 line 17 column 5
+// expect: compile-error E4008 line 21 column 13
+// expect: compile-error E4001 line 25 column 18
+// expect: compile-error E4018 line 29 column 21
+// expect: compile-error E4001 line 33 column 18
+// expect: compile-error E4009 line 37 column 13
+// expect: compile-error E4001 line 41 column 18
+struct Point {
+    x: f64
+    y: f64
+}
+
+fn take(n: i64) {}
+
+fn arguments() {
+    take(true, 1)
+}
+
+fn fields() {
+    let p = Point{y: true, x: 1}
+}
+
+fn array_for_number() {
+    let a: i64 = [true]
+}
+
+fn array_length() {
+    let a: [1]i64 = [true, false]
+}
+
+fn filled_for_number() {
+    let a: i64 = filled(zeroed())
+}
+
+fn filled_without_type() {
+    let a = filled(zeroed())
+}
+
+fn option_for_number() {
+    let a: i64 = Some(None)
+}
+
+fn main() {}

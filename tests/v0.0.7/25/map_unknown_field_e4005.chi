@@ -1,0 +1,8 @@
+// rule: 25.2, 6.11
+// expect: compile-error E4005 line 6 column 17
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        print(m.cap)
+    }
+}

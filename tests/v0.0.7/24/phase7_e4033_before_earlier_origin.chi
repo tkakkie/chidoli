@@ -1,0 +1,19 @@
+// rule: 24.6, 24.7
+// expect: compile-error E4033 line 13 column 4
+fn wrap[T](v: ref T) {
+    let o: Option[T] = None
+}
+
+fn first() {
+    var x: [16777216]u8 = zeroed()
+    wrap(x)
+}
+
+// A growing chain with a function (phase 7 E4033) beats a use error whose origin is earlier.
+fn deep[T](v: T, n: i64) {
+    if n > 0 {
+        deep(Some(copy(v)), n - 1)
+    }
+}
+
+fn main() {}

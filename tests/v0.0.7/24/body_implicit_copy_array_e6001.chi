@@ -1,0 +1,7 @@
+// rule: 24.3, 24.2, 9.3
+// expect: compile-error E6001 line 4 column 13
+fn f[T](arr: ref [4]T) {
+    let b = arr
+}
+
+fn main() {}

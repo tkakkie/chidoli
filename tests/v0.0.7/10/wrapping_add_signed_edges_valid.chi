@@ -1,0 +1,49 @@
+// rule: 10.1
+// expect: run
+// stdout:
+// -128
+// -2
+// 127
+// 0
+// -32768
+// -2
+// 32767
+// 0
+// -2147483648
+// -2
+// 2147483647
+// 0
+// -9223372036854775808
+// -2
+// 9223372036854775807
+// 0
+// end
+fn main() {
+    let i8_max: i8 = 127
+    let i8_min: i8 = -128
+    print(wrapping_add(i8_max, 1))
+    print(wrapping_add(i8_max, i8_max))
+    print(wrapping_add(i8_min, -1))
+    print(wrapping_add(i8_min, i8_min))
+
+    let i16_max: i16 = 32767
+    let i16_min: i16 = -32768
+    print(wrapping_add(i16_max, 1))
+    print(wrapping_add(i16_max, i16_max))
+    print(wrapping_add(i16_min, -1))
+    print(wrapping_add(i16_min, i16_min))
+
+    let i32_max: i32 = 2147483647
+    let i32_min: i32 = -2147483648
+    print(wrapping_add(i32_max, 1))
+    print(wrapping_add(i32_max, i32_max))
+    print(wrapping_add(i32_min, -1))
+    print(wrapping_add(i32_min, i32_min))
+
+    let i64_max: i64 = 9223372036854775807
+    let i64_min: i64 = -9223372036854775808
+    print(wrapping_add(i64_max, 1))
+    print(wrapping_add(i64_max, i64_max))
+    print(wrapping_add(i64_min, -1))
+    print(wrapping_add(i64_min, i64_min))
+}

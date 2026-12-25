@@ -1,0 +1,5 @@
+// rule: 3.15, 3.1, 15.5
+// expect: compile-error E2001 line 3 column 27
+fn make() -> Option[Option] {}
+
+fn main() {}

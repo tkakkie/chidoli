@@ -1,0 +1,9 @@
+// rule: 23.9, 5.8
+// expect: compile-error E4001 line 8 column 12
+import a
+import b
+
+fn main() {
+    let p = a.Point{x: 1}
+    b.show(p)
+}

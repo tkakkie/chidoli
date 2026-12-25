@@ -1,0 +1,39 @@
+// rule: 6.20, 20.1
+// expect: run
+// stdout:
+// 0
+// 6
+// 12
+// 12
+// end
+fn total(xs: ref []i32) -> i32 {
+    var sum: i32 = 0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    return sum
+}
+
+fn double_all(xs: mut []i32) {
+    for i in 0..xs.len {
+        xs[i] *= 2
+    }
+}
+
+fn main() {
+    arena world(128) {
+        var scores: Pool[i32] = alloc_pool(mut world, 4)
+        print(total(scores.rows))
+        let h1 = insert(mut scores, 1)
+        let h2 = insert(mut scores, 2)
+        let h3 = insert(mut scores, 3)
+        print(total(scores.rows))
+        double_all(mut scores.rows)
+        print(total((scores.rows)))
+        var check: i32 = 0
+        for i in 0..scores.rows.len {
+            check += scores.rows[i]
+        }
+        print(check)
+    }
+}

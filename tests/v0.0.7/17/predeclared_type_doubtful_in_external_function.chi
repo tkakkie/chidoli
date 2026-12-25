@@ -1,0 +1,19 @@
+// rule: 17.2, 2.6, 5.10
+// expect: compile-error E3002 line 5 column 5
+// expect: compile-error E4007 line 14 column 13
+// expect: compile-error E4001 line 18 column 19
+let i32 = 1
+
+extern "labs" fn size_of(n: i32) -> i64
+
+fn argument() {
+    let a = size_of(true)
+}
+
+fn count() {
+    let a = size_of()
+}
+
+fn main() {
+    let a: bool = size_of(1)
+}

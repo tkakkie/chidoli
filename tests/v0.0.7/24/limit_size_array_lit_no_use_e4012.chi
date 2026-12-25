@@ -1,0 +1,7 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 4 column 13
+fn unused[T](v: ref T, big: ref [9000000]u8) {
+    let a = [copy(big), copy(big)]
+}
+
+fn main() {}

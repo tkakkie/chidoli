@@ -1,0 +1,11 @@
+// rule: 24.7
+// expect: compile-error E4033 line 3 column 8
+struct First[T] {
+    next: Handle[Second[Option[T]]]
+}
+
+struct Second[U] {
+    back: Handle[First[U]]
+}
+
+fn main() {}

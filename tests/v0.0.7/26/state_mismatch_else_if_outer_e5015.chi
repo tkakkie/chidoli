@@ -1,0 +1,20 @@
+// rule: 26.5
+// expect: compile-error E5015 line 11 column 5
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn show(file: ref File) {}
+
+fn work(a: bool, b: bool, file: move File) {
+    // Inner else if agrees (has on both arms); outer if disagrees.
+    if a {
+        close_file(move file)
+    } else if b {
+        show(file)
+    } else {
+        show(file)
+    }
+}
+
+fn main() {}

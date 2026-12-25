@@ -1,0 +1,7 @@
+// rule: 7.12, 8.1
+// expect: compile-error E5001 line 5 column 17
+fn main() {
+    var x: i64
+    defer print(x)
+    x = 1
+}

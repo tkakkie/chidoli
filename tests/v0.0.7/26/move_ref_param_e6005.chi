@@ -1,0 +1,11 @@
+// rule: 26.2
+// expect: compile-error E6005 line 8 column 21
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn bad(file: ref File) {
+    close_file(move file)
+}
+
+fn main() {}

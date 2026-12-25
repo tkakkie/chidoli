@@ -1,0 +1,54 @@
+// rule: 25.3, 25.4
+// expect: run
+// stdout:
+// 0
+// 0
+// -1
+// -1
+// 0
+// 20
+// 22
+// 3
+// 3
+// 2
+// 4
+// 40
+// end
+fn show_opt(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena a(8) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        var empty: Map[u8, i64] = alloc_map(mut a, 0)
+        print(empty.keys.len)
+        print(empty.values.len)
+        show_opt(get(empty, 1))
+        show_opt(remove(mut empty, 1))
+        clear(mut empty)
+        print(empty.keys.len)
+    }
+    arena b(64) {
+        var full: Map[u8, i64] = alloc_map(mut b, 3)
+        let r1 = put(mut full, 1, 10)
+        let r2 = put(mut full, 2, 20)
+        let r3 = put(mut full, 3, 30)
+        show_opt(put(mut full, 2, 22))
+        show_opt(get(full, 2))
+        print(full.keys.len)
+        let gone = remove(mut full, 1)
+        let r4 = put(mut full, 4, 40)
+        print(full.keys[0])
+        print(full.keys[1])
+        print(full.keys[2])
+        print(full.values[2])
+    }
+}

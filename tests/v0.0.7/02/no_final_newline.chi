@@ -1,0 +1,8 @@
+// rule: 2.12
+// expect: run
+// stdout:
+// 9
+// end
+fn main() {
+    print(9)
+}

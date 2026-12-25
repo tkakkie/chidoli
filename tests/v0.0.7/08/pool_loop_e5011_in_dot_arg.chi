@@ -1,0 +1,16 @@
+// rule: 8.8, 22.5
+// expect: compile-error E5011 line 12 column 29
+fn bad(p: mut Pool[i32]) -> Vec2 {
+    return Vec2{x: 1.0, y: 2.0}
+}
+
+fn main() {
+    arena a(128) {
+        var p: Pool[i32] = alloc_pool(mut a, 2)
+        let h = insert(mut p, 1)
+        for i in 0..p.rows.len {
+            let d = dot(bad(mut p), Vec2{x: 1.0, y: 0.0})
+            print(d)
+        }
+    }
+}

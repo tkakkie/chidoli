@@ -1,0 +1,13 @@
+// rule: 26.8, 6.19
+// expect: compile-error E4001 line 10 column 23
+resource File
+
+resource Socket
+
+extern "socket_close" fn close_socket(s: move Socket)
+
+fn work(file: move File) {
+    close_socket(move file)
+}
+
+fn main() {}

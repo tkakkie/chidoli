@@ -1,0 +1,10 @@
+// rule: 6.14, 11.1, 11.2
+// expect: stop R0104 line 9 column 11
+// stdout:
+// 1
+// end
+fn main() {
+    let x: i64 = 128
+    print(1)
+    print(i8(x))
+}

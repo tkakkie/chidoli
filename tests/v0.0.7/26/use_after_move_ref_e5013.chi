@@ -1,0 +1,14 @@
+// rule: 26.5
+// expect: compile-error E5013 line 11 column 10
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn show(file: ref File) {}
+
+fn work(file: move File) {
+    close_file(move file)
+    show(file)
+}
+
+fn main() {}

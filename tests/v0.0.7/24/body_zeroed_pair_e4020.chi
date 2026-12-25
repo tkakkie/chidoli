@@ -1,0 +1,12 @@
+// rule: 24.3, 24.2, 24.10
+// expect: compile-error E4020 line 9 column 27
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f[T](v: ref T) {
+    var p: Pair[i32, T] = zeroed()
+}
+
+fn main() {}

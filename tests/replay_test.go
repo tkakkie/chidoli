@@ -637,13 +637,19 @@ func TestInterpReplay(t *testing.T) {
 		name: "interpreter", kind: implInterp,
 		cmdDir: "../interp/cmd/interp", binName: "interp",
 	})
-	// The interpreter accepts only records of its own version (18.2).
-	runReplaySuite(t, replaySuite{
-		runner:        runner,
-		impl:          testRunner{interp: runner.bin}.replayers()[1],
-		listed:        true,
-		recordVersion: currentVersion(),
-	})
+	for _, v := range suiteVersions {
+		v := v
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+			impl := testRunner{interp: runner.bin}.replayersFor(v)[1]
+			runReplaySuite(t, replaySuite{
+				runner:        runner,
+				impl:          impl,
+				listed:        true,
+				recordVersion: v,
+			})
+		})
+	}
 }
 
 func TestCompilerReplay(t *testing.T) {
@@ -911,7 +917,7 @@ func TestCompilerRecord(t *testing.T) {
 			}
 			// 15.8: both implementations replay the record that the compiler wrote
 			// and agree with the run.
-			for _, rp := range r.replayers() {
+			for _, rp := range r.replayersFor(s.recordVersion) {
 				if err := r.checkRuntime(r.replay(rp, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 					s.check(t, fmt.Errorf("%s with --replay of the record that the compiler wrote: %w", rp.name, err))
 				}
@@ -947,7 +953,7 @@ fn main() {
 		raw, err := os.ReadFile(filepath.Join(dir, recordName))
 		s.check(t, err)
 		s.check(t, checkRecordFormFor(s.recordVersion, string(raw), []byte(source)))
-		for _, p := range r.replayers() {
+		for _, p := range r.replayersFor(s.recordVersion) {
 			if err := r.checkRuntime(r.replay(p, dir, "a.chi", recordName), "a.chi", hdr); err != nil {
 				s.check(t, fmt.Errorf("%s with --replay: %w", p.name, err))
 			}

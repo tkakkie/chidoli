@@ -1,0 +1,38 @@
+// rule: 26.4
+// expect: compile-error E5016 line 34 column 47
+resource Block
+
+fn drop_block(b: move Block) {
+    for {}
+}
+
+fn open_block() -> Option[Block] {
+    return None
+}
+
+fn consume(o: move Option[Block]) -> i64 {
+    match move o {
+        Some(b) {
+            drop_block(move b)
+            return 1
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn opt() -> Option[i64] {
+    return Some(1)
+}
+
+fn take2(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+fn f() -> Option[i64] {
+    let x = take2(consume(open_block()), opt()?)
+    return Some(x)
+}
+
+fn main() {}

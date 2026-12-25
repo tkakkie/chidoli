@@ -1,0 +1,12 @@
+// rule: 24.2
+// expect: compile-error E4032 line 9 column 11
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+struct Holder {
+    pair: Pair[i32]
+}
+
+fn main() {}

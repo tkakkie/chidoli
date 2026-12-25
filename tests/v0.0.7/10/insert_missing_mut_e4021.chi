@@ -1,0 +1,12 @@
+// rule: 10.10, 6.20
+// expect: compile-error E4021 line 10 column 24
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(256) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 4)
+        let a = insert(bodies, Body{life: 1})
+    }
+}

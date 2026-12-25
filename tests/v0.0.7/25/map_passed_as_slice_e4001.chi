@@ -1,0 +1,12 @@
+// rule: 25.1, 6.20
+// expect: compile-error E4001 line 10 column 21
+fn total(xs: ref []i64) -> i64 {
+    return xs.len
+}
+
+fn main() {
+    arena a(128) {
+        var seen: Map[u8, i64] = alloc_map(mut a, 4)
+        print(total(seen))
+    }
+}

@@ -1,0 +1,16 @@
+// rule: 7.12, 11.1
+// expect: stop R0301 line 7 column 5
+// stdout:
+// body
+// end
+fn check(n: i64) {
+    assert(n == 1)
+}
+
+fn main() {
+    var n: i64 = 1
+    defer print("never")
+    defer check(n)
+    n = 2
+    print("body")
+}

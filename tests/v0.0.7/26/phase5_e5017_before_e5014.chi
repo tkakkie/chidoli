@@ -1,0 +1,21 @@
+// rule: 26.8, 13.3, 26.4
+// expect: compile-error E5017 line 17 column 30
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn closed(file: move File) -> bool {
+    close_file(move file)
+    return true
+}
+
+fn work(a: move File, cond: bool) {
+    // The earlier E5014 is of phase 6; the later E5017 is of phase 5, so it wins.
+    if cond {
+        return
+    }
+    let ok = cond and closed(move a)
+    print(ok)
+}
+
+fn main() {}

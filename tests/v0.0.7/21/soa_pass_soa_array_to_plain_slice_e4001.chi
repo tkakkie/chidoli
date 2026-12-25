@@ -1,0 +1,13 @@
+// rule: 21.5
+// expect: compile-error E4001 line 12 column 11
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+fn total(cells: ref []Cell) {}
+
+fn main() {
+    var cells: soa [4]Cell = zeroed()
+    total(cells)
+}

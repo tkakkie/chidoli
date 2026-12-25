@@ -1,0 +1,48 @@
+// rule: 26.1, 24.2
+// expect: run
+// stdout:
+// 99
+// 8
+// 0
+// end
+resource Block
+
+fn drop_block(b: move Block) {
+    for {}
+}
+
+fn open_block() -> Option[Block] {
+    return None
+}
+
+fn open_or[T](err: T) -> Result[Block, T] {
+    return ok_or(open_block(), copy(err))
+}
+
+fn main() {
+    match open_or(99) {
+        Ok(b) {
+            drop_block(move b)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+    match open_or([7, 8]) {
+        Ok(b) {
+            drop_block(move b)
+        }
+        Err(e) {
+            print(e[1])
+        }
+    }
+    let z: [0]i32 = []
+    match open_or(copy(z)) {
+        Ok(b) {
+            drop_block(move b)
+        }
+        Err(e) {
+            print(e.len)
+        }
+    }
+}

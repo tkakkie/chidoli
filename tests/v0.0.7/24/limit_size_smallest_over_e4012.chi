@@ -1,0 +1,16 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 15 column 5
+// PlusOne[[16777216]u8] has size 16777217, one byte over 16 MiB.
+struct PlusOne[T] {
+    data: T
+    extra: u8
+}
+
+fn make_plus_one[T](v: ref T) {
+    let p = PlusOne{data: copy(v), extra: 0}
+}
+
+fn main() {
+    var big: [16777216]u8 = zeroed()
+    make_plus_one(big)
+}

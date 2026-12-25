@@ -1,0 +1,12 @@
+// rule: 25.5, 8.8
+// expect: compile-error E5011 line 9 column 27
+fn main() {
+    arena a(128) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let x = put(mut m, 1, 10)
+        for i in 0..m.keys.len {
+            let k = m.keys[i]
+            let old = put(mut m, k, 1)
+        }
+    }
+}

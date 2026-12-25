@@ -1,0 +1,19 @@
+// rule: 26.4
+// expect: compile-error E5016 line 15 column 41
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_close" fn close_file(file: move File)
+
+fn join(a: move File, b: move File) {
+    close_file(move a)
+    close_file(move b)
+}
+
+fn work() -> Option[i64] {
+    join(open_file("a")?, open_file("b")?)
+    return Some(1)
+}
+
+fn main() {}

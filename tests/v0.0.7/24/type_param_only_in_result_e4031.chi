@@ -1,0 +1,7 @@
+// rule: 24.1
+// expect: compile-error E4031 line 3 column 9
+fn make[T]() -> Option[T] {
+    return None
+}
+
+fn main() {}

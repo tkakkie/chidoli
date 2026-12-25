@@ -1,0 +1,5 @@
+pub union Shape {
+    Empty
+}
+
+pub let limit: i64 = 1

@@ -1,0 +1,10 @@
+// rule: 7.10
+// expect: compile-error E4023 line 4 column 11
+fn main() {
+    match 1 {
+        Some(v) {}
+        Shape.Circle(r) {}
+        Circle {}
+        Some(w) {}
+    }
+}

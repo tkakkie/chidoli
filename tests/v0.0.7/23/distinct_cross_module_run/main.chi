@@ -1,0 +1,13 @@
+// rule: 23.4, 23.9, 5.15
+// expect: run
+// stdout:
+// 15
+// end
+import units
+
+let step = units.Meters(5)
+
+fn main() {
+    let total = units.add_ten(step)
+    print(i64(total))
+}

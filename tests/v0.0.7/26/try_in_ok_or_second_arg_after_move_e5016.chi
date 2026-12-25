@@ -1,0 +1,15 @@
+// rule: 26.4
+// expect: compile-error E5016 line 11 column 40
+resource File
+
+fn code() -> Result[i64, i64] {
+    return Ok(1)
+}
+
+fn work(found: move Option[File]) -> Result[File, i64] {
+    // The first ? is in the second argument of ok_or after move found.
+    let file = ok_or(move found, code()?)?
+    return Ok(move file)
+}
+
+fn main() {}

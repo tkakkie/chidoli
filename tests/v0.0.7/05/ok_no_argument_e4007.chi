@@ -1,0 +1,5 @@
+// rule: 5.14, 15.5
+// expect: compile-error E4007 line 4 column 32
+fn main() {
+    let a: Result[i64, bool] = Ok()
+}

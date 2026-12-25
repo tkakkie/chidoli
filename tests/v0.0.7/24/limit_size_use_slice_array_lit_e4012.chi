@@ -1,0 +1,12 @@
+// rule: 24.6, 5.6, 6.20
+// expect: compile-error E4012 line 11 column 5
+fn take[T](xs: ref []T) {}
+
+fn pass[T](v: ref T) {
+    take([copy(v), copy(v)])
+}
+
+fn main() {
+    var big: [9000000]u8 = zeroed()
+    pass(big)
+}

@@ -1,0 +1,9 @@
+// rule: 5.15, 10.2, 15.5
+// expect: compile-error E4001 line 8 column 26
+type Real = distinct f32
+
+fn main() {
+    let a: Real = 1.5
+    let b: Real = 2.5
+    let x = wrapping_neg(a)
+}

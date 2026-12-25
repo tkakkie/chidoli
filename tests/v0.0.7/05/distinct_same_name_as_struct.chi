@@ -1,0 +1,9 @@
+// rule: 5.15, 4.2, 15.5
+// expect: compile-error E3002 line 7 column 6
+struct Meters {
+    x: f32
+}
+
+type Meters = distinct f32
+
+fn main() {}

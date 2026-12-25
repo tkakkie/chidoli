@@ -1,0 +1,7 @@
+// rule: 5.10, 5.14, 15.5
+// expect: compile-error E4020 line 4 column 19
+struct Holder {
+    value: Option[Arena]
+}
+
+fn main() {}

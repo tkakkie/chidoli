@@ -1,0 +1,9 @@
+// rule: 24.4
+// expect: compile-error E4001 line 8 column 13
+fn same[T](a: T, b: T) {}
+
+fn main() {
+    let x: i32 = 1
+    let y: i64 = 2
+    same(x, y)
+}

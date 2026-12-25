@@ -1,0 +1,8 @@
+// rule: 23.11, 17.2, 23.3
+// expect: compile-error E4007 line 7 column 5
+// expect: compile-error E3002 a.chi line 1 column 4
+import a
+
+fn main() {
+    print()
+}

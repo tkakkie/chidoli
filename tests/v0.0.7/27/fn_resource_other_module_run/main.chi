@@ -1,0 +1,26 @@
+// rule: 27.1, 26.1, 26.5
+// expect: run
+// stdout:
+// 0
+// end
+import level
+
+fn no_file() -> Option[level.File] {
+    return None
+}
+
+fn wrap_file(file: move level.File) -> Option[level.File] {
+    return Some(move file)
+}
+
+fn main() {
+    match no_file() {
+        Some(file) {
+            let kept = wrap_file(move file)
+            for {}
+        }
+        None {
+            print(0)
+        }
+    }
+}

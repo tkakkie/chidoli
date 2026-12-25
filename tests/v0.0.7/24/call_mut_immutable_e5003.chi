@@ -1,0 +1,8 @@
+// rule: 24.4, 6.20
+// expect: compile-error E5003 line 7 column 15
+fn touch[T](x: mut T) {}
+
+fn main() {
+    let n: i32 = 1
+    touch(mut n)
+}

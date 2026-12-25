@@ -298,7 +298,7 @@ row).
 | `extern` without a string | E2001 | Write the name in C first: `extern "InitWindow" fn init_window()`. |
 | `else` where an arm is expected | E2001 | `match` has no arm for all other cases. Write an arm for each case. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
-| A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take a slice, list or array of `u8`. |
+| A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take what fits `ref []u8`. |
 | `'` | E1003 | Write a string as `"..."`. There are no character literals. |
 | A `\` that starts no escape | E1008 | The escapes are `\n`, `\t`, `\\`, `\"` and `\u{...}`. Write `\\` for a backslash. |
 | `;` | E1005 | Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`. |

@@ -1,0 +1,16 @@
+// rule: 26.4
+// expect: compile-error E5017 line 13 column 21
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn closed(file: move File) -> bool {
+    close_file(move file)
+    return true
+}
+
+fn check(ok: bool, file: move File) {
+    if ok or closed(move file) {}
+}
+
+fn main() {}

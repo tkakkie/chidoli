@@ -1,0 +1,25 @@
+// rule: 26.3, 7.3
+// expect: compile-error E5003 line 16 column 13
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_close" fn close_file(file: move File)
+
+fn pass(file: move File) -> File {
+    return move file
+}
+
+fn replace(second: move File) {
+    match open_file("a") {
+        Some(file) {
+            file = pass(move second)
+            close_file(move file)
+        }
+        None {
+            close_file(move second)
+        }
+    }
+}
+
+fn main() {}

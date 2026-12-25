@@ -1,0 +1,454 @@
+// rule: 6.4
+// expect: run
+// stdout:
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// end
+fn main() {
+    let i8_mn: i8 = -128
+    let i8_mn1: i8 = -127
+    let i8_mx1: i8 = 126
+    let i8_mx: i8 = 127
+    print(i8_mn < i8_mn1)
+    print(i8_mn1 < i8_mn)
+    print(i8_mx1 < i8_mx)
+    print(i8_mx < i8_mx)
+    print(i8_mn <= i8_mn)
+    print(i8_mn1 <= i8_mn)
+    print(i8_mx1 <= i8_mx)
+    print(i8_mx <= i8_mx1)
+    print(i8_mx > i8_mx1)
+    print(i8_mx > i8_mx)
+    print(i8_mn1 > i8_mn)
+    print(i8_mn > i8_mn1)
+    print(i8_mx >= i8_mx)
+    print(i8_mx1 >= i8_mx)
+    print(i8_mn1 >= i8_mn)
+    print(i8_mn >= i8_mn1)
+    print(i8_mn == i8_mn)
+    print(i8_mn == i8_mn1)
+    print(i8_mx == i8_mx)
+    print(i8_mx == i8_mx1)
+    print(i8_mn == i8_mx)
+    print(i8_mn != i8_mn1)
+    print(i8_mn != i8_mn)
+    print(i8_mx != i8_mx1)
+    print(i8_mx != i8_mx)
+    print(i8_mn != i8_mx)
+    let i16_mn: i16 = -32768
+    let i16_mn1: i16 = -32767
+    let i16_mx1: i16 = 32766
+    let i16_mx: i16 = 32767
+    print(i16_mn < i16_mn1)
+    print(i16_mn1 < i16_mn)
+    print(i16_mx1 < i16_mx)
+    print(i16_mx < i16_mx)
+    print(i16_mn <= i16_mn)
+    print(i16_mn1 <= i16_mn)
+    print(i16_mx1 <= i16_mx)
+    print(i16_mx <= i16_mx1)
+    print(i16_mx > i16_mx1)
+    print(i16_mx > i16_mx)
+    print(i16_mn1 > i16_mn)
+    print(i16_mn > i16_mn1)
+    print(i16_mx >= i16_mx)
+    print(i16_mx1 >= i16_mx)
+    print(i16_mn1 >= i16_mn)
+    print(i16_mn >= i16_mn1)
+    print(i16_mn == i16_mn)
+    print(i16_mn == i16_mn1)
+    print(i16_mx == i16_mx)
+    print(i16_mx == i16_mx1)
+    print(i16_mn == i16_mx)
+    print(i16_mn != i16_mn1)
+    print(i16_mn != i16_mn)
+    print(i16_mx != i16_mx1)
+    print(i16_mx != i16_mx)
+    print(i16_mn != i16_mx)
+    let i32_mn: i32 = -2147483648
+    let i32_mn1: i32 = -2147483647
+    let i32_mx1: i32 = 2147483646
+    let i32_mx: i32 = 2147483647
+    print(i32_mn < i32_mn1)
+    print(i32_mn1 < i32_mn)
+    print(i32_mx1 < i32_mx)
+    print(i32_mx < i32_mx)
+    print(i32_mn <= i32_mn)
+    print(i32_mn1 <= i32_mn)
+    print(i32_mx1 <= i32_mx)
+    print(i32_mx <= i32_mx1)
+    print(i32_mx > i32_mx1)
+    print(i32_mx > i32_mx)
+    print(i32_mn1 > i32_mn)
+    print(i32_mn > i32_mn1)
+    print(i32_mx >= i32_mx)
+    print(i32_mx1 >= i32_mx)
+    print(i32_mn1 >= i32_mn)
+    print(i32_mn >= i32_mn1)
+    print(i32_mn == i32_mn)
+    print(i32_mn == i32_mn1)
+    print(i32_mx == i32_mx)
+    print(i32_mx == i32_mx1)
+    print(i32_mn == i32_mx)
+    print(i32_mn != i32_mn1)
+    print(i32_mn != i32_mn)
+    print(i32_mx != i32_mx1)
+    print(i32_mx != i32_mx)
+    print(i32_mn != i32_mx)
+    let i64_mn: i64 = -9223372036854775808
+    let i64_mn1: i64 = -9223372036854775807
+    let i64_mx1: i64 = 9223372036854775806
+    let i64_mx: i64 = 9223372036854775807
+    print(i64_mn < i64_mn1)
+    print(i64_mn1 < i64_mn)
+    print(i64_mx1 < i64_mx)
+    print(i64_mx < i64_mx)
+    print(i64_mn <= i64_mn)
+    print(i64_mn1 <= i64_mn)
+    print(i64_mx1 <= i64_mx)
+    print(i64_mx <= i64_mx1)
+    print(i64_mx > i64_mx1)
+    print(i64_mx > i64_mx)
+    print(i64_mn1 > i64_mn)
+    print(i64_mn > i64_mn1)
+    print(i64_mx >= i64_mx)
+    print(i64_mx1 >= i64_mx)
+    print(i64_mn1 >= i64_mn)
+    print(i64_mn >= i64_mn1)
+    print(i64_mn == i64_mn)
+    print(i64_mn == i64_mn1)
+    print(i64_mx == i64_mx)
+    print(i64_mx == i64_mx1)
+    print(i64_mn == i64_mx)
+    print(i64_mn != i64_mn1)
+    print(i64_mn != i64_mn)
+    print(i64_mx != i64_mx1)
+    print(i64_mx != i64_mx)
+    print(i64_mn != i64_mx)
+    let u8_mn: u8 = 0
+    let u8_mn1: u8 = 1
+    let u8_mx1: u8 = 254
+    let u8_mx: u8 = 255
+    print(u8_mn < u8_mn1)
+    print(u8_mn1 < u8_mn)
+    print(u8_mx1 < u8_mx)
+    print(u8_mx < u8_mx)
+    print(u8_mn <= u8_mn)
+    print(u8_mn1 <= u8_mn)
+    print(u8_mx1 <= u8_mx)
+    print(u8_mx <= u8_mx1)
+    print(u8_mx > u8_mx1)
+    print(u8_mx > u8_mx)
+    print(u8_mn1 > u8_mn)
+    print(u8_mn > u8_mn1)
+    print(u8_mx >= u8_mx)
+    print(u8_mx1 >= u8_mx)
+    print(u8_mn1 >= u8_mn)
+    print(u8_mn >= u8_mn1)
+    print(u8_mn == u8_mn)
+    print(u8_mn == u8_mn1)
+    print(u8_mx == u8_mx)
+    print(u8_mx == u8_mx1)
+    print(u8_mn == u8_mx)
+    print(u8_mn != u8_mn1)
+    print(u8_mn != u8_mn)
+    print(u8_mx != u8_mx1)
+    print(u8_mx != u8_mx)
+    print(u8_mn != u8_mx)
+    let u16_mn: u16 = 0
+    let u16_mn1: u16 = 1
+    let u16_mx1: u16 = 65534
+    let u16_mx: u16 = 65535
+    print(u16_mn < u16_mn1)
+    print(u16_mn1 < u16_mn)
+    print(u16_mx1 < u16_mx)
+    print(u16_mx < u16_mx)
+    print(u16_mn <= u16_mn)
+    print(u16_mn1 <= u16_mn)
+    print(u16_mx1 <= u16_mx)
+    print(u16_mx <= u16_mx1)
+    print(u16_mx > u16_mx1)
+    print(u16_mx > u16_mx)
+    print(u16_mn1 > u16_mn)
+    print(u16_mn > u16_mn1)
+    print(u16_mx >= u16_mx)
+    print(u16_mx1 >= u16_mx)
+    print(u16_mn1 >= u16_mn)
+    print(u16_mn >= u16_mn1)
+    print(u16_mn == u16_mn)
+    print(u16_mn == u16_mn1)
+    print(u16_mx == u16_mx)
+    print(u16_mx == u16_mx1)
+    print(u16_mn == u16_mx)
+    print(u16_mn != u16_mn1)
+    print(u16_mn != u16_mn)
+    print(u16_mx != u16_mx1)
+    print(u16_mx != u16_mx)
+    print(u16_mn != u16_mx)
+    let u32_mn: u32 = 0
+    let u32_mn1: u32 = 1
+    let u32_mx1: u32 = 4294967294
+    let u32_mx: u32 = 4294967295
+    print(u32_mn < u32_mn1)
+    print(u32_mn1 < u32_mn)
+    print(u32_mx1 < u32_mx)
+    print(u32_mx < u32_mx)
+    print(u32_mn <= u32_mn)
+    print(u32_mn1 <= u32_mn)
+    print(u32_mx1 <= u32_mx)
+    print(u32_mx <= u32_mx1)
+    print(u32_mx > u32_mx1)
+    print(u32_mx > u32_mx)
+    print(u32_mn1 > u32_mn)
+    print(u32_mn > u32_mn1)
+    print(u32_mx >= u32_mx)
+    print(u32_mx1 >= u32_mx)
+    print(u32_mn1 >= u32_mn)
+    print(u32_mn >= u32_mn1)
+    print(u32_mn == u32_mn)
+    print(u32_mn == u32_mn1)
+    print(u32_mx == u32_mx)
+    print(u32_mx == u32_mx1)
+    print(u32_mn == u32_mx)
+    print(u32_mn != u32_mn1)
+    print(u32_mn != u32_mn)
+    print(u32_mx != u32_mx1)
+    print(u32_mx != u32_mx)
+    print(u32_mn != u32_mx)
+    let u64_mn: u64 = 0
+    let u64_mn1: u64 = 1
+    let u64_mx1: u64 = 18446744073709551614
+    let u64_mx: u64 = 18446744073709551615
+    print(u64_mn < u64_mn1)
+    print(u64_mn1 < u64_mn)
+    print(u64_mx1 < u64_mx)
+    print(u64_mx < u64_mx)
+    print(u64_mn <= u64_mn)
+    print(u64_mn1 <= u64_mn)
+    print(u64_mx1 <= u64_mx)
+    print(u64_mx <= u64_mx1)
+    print(u64_mx > u64_mx1)
+    print(u64_mx > u64_mx)
+    print(u64_mn1 > u64_mn)
+    print(u64_mn > u64_mn1)
+    print(u64_mx >= u64_mx)
+    print(u64_mx1 >= u64_mx)
+    print(u64_mn1 >= u64_mn)
+    print(u64_mn >= u64_mn1)
+    print(u64_mn == u64_mn)
+    print(u64_mn == u64_mn1)
+    print(u64_mx == u64_mx)
+    print(u64_mx == u64_mx1)
+    print(u64_mn == u64_mx)
+    print(u64_mn != u64_mn1)
+    print(u64_mn != u64_mn)
+    print(u64_mx != u64_mx1)
+    print(u64_mx != u64_mx)
+    print(u64_mn != u64_mx)
+}

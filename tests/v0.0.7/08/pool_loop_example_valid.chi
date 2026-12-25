@@ -1,0 +1,21 @@
+// rule: 8.8, 10.10
+// expect: run
+// stdout:
+// 5
+// end
+struct Body {
+    life: i64
+}
+
+fn main() {
+    arena world(1024) {
+        var bodies: Pool[Body] = alloc_pool(mut world, 8)
+        let a = insert(mut bodies, Body{life: 1})
+        for i in 0..bodies.rows.len {
+            bodies.rows[i].life -= 1
+            let h = handle_at(bodies, i)
+            let old = set(mut bodies, h, Body{life: 5})
+        }
+        print(bodies.rows[0].life)
+    }
+}

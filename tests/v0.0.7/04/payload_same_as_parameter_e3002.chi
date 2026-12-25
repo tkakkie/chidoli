@@ -1,0 +1,10 @@
+// rule: 4.4, 7.10
+// expect: compile-error E3002 line 5 column 14
+fn show(v: i64, o: Option[i64]) {
+    match o {
+        Some(v) {}
+        None {}
+    }
+}
+
+fn main() {}

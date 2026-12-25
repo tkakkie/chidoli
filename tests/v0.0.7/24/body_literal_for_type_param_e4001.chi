@@ -1,0 +1,7 @@
+// rule: 24.3, 6.1
+// expect: compile-error E4001 line 4 column 16
+fn make[T](v: ref T) {
+    let x: T = 1
+}
+
+fn main() {}

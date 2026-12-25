@@ -42,7 +42,7 @@ errors.
 | An alignment that the program chooses | reconsidered when a C library needs one or a measurement shows a gain |
 | Lanes of integers and of `f64`, loads with a mask, swapping lanes | reconsidered when a sample needs them |
 | Modules in other directories, packages, the import of single names, a second name for a module | not scheduled |
-| Constraints on type parameters | reconsidered after the samples of v0.0.6 |
+| Constraints on type parameters | reconsidered when a sample needs them |
 | Values as type parameters, type arguments at a call | not scheduled |
 | Resources in structs, unions, arrays, slices, lists, pools and maps | not scheduled |
 | Structs by value, unions, callbacks and pointers inside structs in C functions | not scheduled |

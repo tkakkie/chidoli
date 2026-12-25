@@ -1,0 +1,24 @@
+// rule: 26.3, 6.20, 8.3
+// expect: compile-error E5003 line 16 column 34
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+extern "level_read" fn read_file(file: mut File, out: mut []u8) -> i64
+
+extern "level_close" fn close_file(file: move File)
+
+fn load(out: mut []u8) -> i64 {
+    match open_file("a") {
+        Some(file) {
+            defer close_file(move file)
+            // A payload is immutable; move it into a var to pass as mut.
+            return read_file(mut file, mut out)
+        }
+        None {
+            return 0
+        }
+    }
+}
+
+fn main() {}

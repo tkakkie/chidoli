@@ -1,0 +1,13 @@
+// rule: 2.12, 3.11, 15.5
+// expect: compile-error E2007 line 9 column 9
+fn read(n: i64) -> Option[i64] {
+    return Some(n)
+}
+
+fn count(n: i64) -> Option[i64] {
+    let c = read(n)
+        ?
+    return Some(c)
+}
+
+fn main() {}

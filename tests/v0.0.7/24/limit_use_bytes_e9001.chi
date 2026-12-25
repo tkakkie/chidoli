@@ -1,0 +1,58 @@
+// rule: 24.6, 24.8
+// expect: compile-error E9001 line 57 column 5
+// Ten functions double the Two[T, T] type name until a use exceeds 4096 bytes.
+struct Two[A, B] {
+    n: u8
+}
+
+fn f10[T](v: ref T) {}
+
+fn f9[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f10(next)
+}
+
+fn f8[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f9(next)
+}
+
+fn f7[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f8(next)
+}
+
+fn f6[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f7(next)
+}
+
+fn f5[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f6(next)
+}
+
+fn f4[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f5(next)
+}
+
+fn f3[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f4(next)
+}
+
+fn f2[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f3(next)
+}
+
+fn f1[T](v: ref T) {
+    let next: Two[T, T] = Two{n: 0}
+    f2(next)
+}
+
+fn main() {
+    let b: u8 = 0
+    f1(b)
+}

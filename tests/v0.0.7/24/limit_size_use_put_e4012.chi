@@ -1,0 +1,13 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 11 column 9
+fn store[T](m: mut Map[i32, T], v: ref T) {
+    let r = put(mut m, 1, copy(v))
+}
+
+fn main() {
+    var v: [16777216]u8 = zeroed()
+    arena frame(16) {
+        var m: Map[i32, [16777216]u8] = alloc_map(mut frame, 0)
+        store(mut m, v)
+    }
+}

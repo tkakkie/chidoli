@@ -1,0 +1,22 @@
+// rule: 6.12
+// expect: run
+// stdout:
+// 10
+// 40
+// 20
+// 30
+// 0
+// end
+fn main() {
+    let a: [4]i32 = [10, 20, 30, 40]
+    let i_first: i8 = 0
+    let i_last: u64 = 3
+    let i_mid_u8: u8 = 1
+    let i_mid_i64: i64 = 2
+    let empty: [0]i32 = []
+    print(a[i_first])
+    print(a[i_last])
+    print(a[i_mid_u8])
+    print(a[i_mid_i64])
+    print(empty.len)
+}

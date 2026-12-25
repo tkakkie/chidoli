@@ -1,0 +1,24 @@
+// rule: 7.12, 7.9
+// expect: run
+// stdout:
+// 6
+// after
+// end
+fn f() {
+    arena frame(64) {
+        var xs: List[i64] = alloc_list(mut frame, 4)
+        append(mut xs, 5)
+        append(mut xs, 6)
+        defer print(xs[1])
+        if xs.len > 1 {
+            return
+        }
+        print("not here")
+    }
+    print("not here either")
+}
+
+fn main() {
+    f()
+    print("after")
+}

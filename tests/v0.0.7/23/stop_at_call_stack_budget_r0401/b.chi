@@ -1,0 +1,4 @@
+pub fn inner() {
+    let buf: [2097152]i64 = zeroed()
+    print(buf[0])
+}

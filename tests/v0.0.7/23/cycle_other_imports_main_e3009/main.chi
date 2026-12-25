@@ -1,0 +1,5 @@
+// rule: 23.7, 23.12
+// expect: compile-error E3009 line 3 column 8
+import a
+
+fn main() {}

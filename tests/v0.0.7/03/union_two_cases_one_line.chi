@@ -1,0 +1,7 @@
+// rule: 3.10, 15.5
+// expect: compile-error E2006 line 4 column 17
+union Shape {
+    Circle(f32) Nothing
+}
+
+fn main() {}

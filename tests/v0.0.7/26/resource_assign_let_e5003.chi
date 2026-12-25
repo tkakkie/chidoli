@@ -1,0 +1,17 @@
+// rule: 26.3, 7.3
+// expect: compile-error E5003 line 13 column 5
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn pass(file: move File) -> File {
+    return move file
+}
+
+fn replace(first: move File, second: move File) {
+    let file = move first
+    file = pass(move second)
+    close_file(move file)
+}
+
+fn main() {}

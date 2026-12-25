@@ -1,0 +1,12 @@
+// rule: 23.6, 23.12, 23.13
+// expect: compile-error E3011 line 8 column 8
+struct Cursor {
+    at: i64
+}
+
+pub struct Box[T] {
+    c: Cursor
+    val: T
+}
+
+fn main() {}

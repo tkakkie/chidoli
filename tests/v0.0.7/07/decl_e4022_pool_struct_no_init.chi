@@ -1,0 +1,9 @@
+// rule: 7.1, 5.9, 5.10
+// expect: compile-error E4022 line 8 column 9
+struct World {
+    enemies: Pool[i64]
+}
+
+fn main() {
+    var world: World
+}

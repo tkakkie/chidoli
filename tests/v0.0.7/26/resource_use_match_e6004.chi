@@ -1,0 +1,16 @@
+// rule: 26.2, 9.3
+// expect: compile-error E6004 line 8 column 11
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn finish(found: move Option[File]) {
+    match found {
+        Some(file) {
+            close_file(move file)
+        }
+        None {}
+    }
+}
+
+fn main() {}

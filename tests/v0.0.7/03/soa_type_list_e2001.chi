@@ -1,0 +1,9 @@
+// rule: 3.22
+// expect: compile-error E2001 line 8 column 16
+struct Tile {
+    x: f32
+}
+
+fn main() {
+    var t: soa List[Tile]
+}

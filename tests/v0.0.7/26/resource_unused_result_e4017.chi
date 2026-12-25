@@ -1,0 +1,9 @@
+// rule: 26.3, 7.4
+// expect: compile-error E4017 line 8 column 5
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn main() {
+    open_file("a")
+}

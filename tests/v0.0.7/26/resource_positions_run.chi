@@ -1,0 +1,69 @@
+// rule: 26.1, 26.2, 26.3
+// expect: run
+// stdout:
+// opt none
+// res err 7
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn inspect(block: ref Block) -> i64 {
+    return 1
+}
+
+fn touch(block: mut Block) -> i64 {
+    return 2
+}
+
+fn make_opt() -> Option[Block] {
+    let none: Option[Block] = None
+    return move none
+}
+
+fn make_res() -> Result[Block, i64] {
+    var err: Result[Block, i64] = Err(7)
+    return move err
+}
+
+fn use_block(block: move Block) -> Block {
+    var own = move block
+    let a = inspect(own)
+    let b = touch(mut own)
+    print(a + b)
+    return move own
+}
+
+fn take_opt(found: move Option[Block]) {
+    match move found {
+        Some(block) {
+            let kept = use_block(move block)
+            drop_block(move kept)
+        }
+        None {
+            print("opt none")
+        }
+    }
+}
+
+fn take_res(found: move Result[Block, i64]) {
+    match move found {
+        Ok(block) {
+            drop_block(move block)
+        }
+        Err(code) {
+            print("res err 7")
+            assert(code == 7)
+        }
+    }
+}
+
+fn main() {
+    let opt = make_opt()
+    take_opt(move opt)
+    var res = make_res()
+    take_res(move res)
+}

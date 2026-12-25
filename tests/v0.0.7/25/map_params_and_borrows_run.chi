@@ -1,0 +1,67 @@
+// rule: 25.1, 25.2, 25.5
+// expect: run
+// stdout:
+// 10
+// 7
+// 30
+// 13
+// 26
+// 2
+// 2
+// end
+fn sum_keys(xs: ref []u8) -> i64 {
+    var total: i64 = 0
+    for i in 0..xs.len {
+        total += i64(xs[i])
+    }
+    return total
+}
+
+fn sum_values(xs: ref []i64) -> i64 {
+    var total: i64 = 0
+    for i in 0..xs.len {
+        total += xs[i]
+    }
+    return total
+}
+
+fn add_keys(vals: mut []i64, keys: ref []u8) {
+    for i in 0..vals.len {
+        vals[i] += i64(keys[i])
+    }
+}
+
+fn read_map(m: ref Map[u8, i64], k: u8) -> i64 {
+    match get(m, k) {
+        Some(v) {
+            return v
+        }
+        None {
+            return -1
+        }
+    }
+}
+
+fn upsert(m: mut Map[u8, i64], k: u8, v: i64) {
+    let old = put(mut m, k, v)
+}
+
+fn main() {
+    arena a(256) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        upsert(mut m, 2, 10)
+        upsert(mut m, 5, 20)
+        print(read_map(m, 2))
+        print(sum_keys((m.keys)))
+        print(sum_values((m.values)))
+        add_keys(mut m.values, m.keys)
+        for i in 0..m.keys.len {
+            m.values[i] += 1
+        }
+        for i in 0..m.values.len {
+            print(read_map(m, m.keys[i]))
+        }
+        print((m.keys)[0])
+        print((m.values).len)
+    }
+}

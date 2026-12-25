@@ -1,0 +1,33 @@
+// rule: 8.1, 21.1
+// expect: run
+// stdout:
+// 3
+// end
+struct P {
+    x: i32
+}
+
+fn get_res(c: bool) -> Result[i32, i32] {
+    if c {
+        return Ok(3)
+    }
+    return Err(1)
+}
+
+fn run(c: bool) -> Result[i32, i32] {
+    let ps: soa [2]P
+    let v = get_res(c)?
+    ps = filled(P{x: v})
+    return Ok(ps[0].x)
+}
+
+fn main() {
+    match run(true) {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}

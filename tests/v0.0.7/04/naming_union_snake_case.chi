@@ -1,0 +1,7 @@
+// rule: 4.1, 15.5
+// expect: compile-error E3004 line 3 column 7
+union shape {
+    Nothing
+}
+
+fn main() {}

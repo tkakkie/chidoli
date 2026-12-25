@@ -1,0 +1,5 @@
+// rule: 23.6, 23.12, 23.13, 27.1
+// expect: compile-error E3011 a.chi line 9 column 60
+import a
+
+fn main() {}

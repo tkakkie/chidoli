@@ -1,0 +1,9 @@
+// rule: 25.3, 9.3
+// expect: compile-error E6001 line 7 column 33
+fn main() {
+    arena a(128) {
+        var m: Map[u8, [2]i64] = alloc_map(mut a, 4)
+        let arr: [2]i64 = [1, 2]
+        let old = put(mut m, 1, arr)
+    }
+}

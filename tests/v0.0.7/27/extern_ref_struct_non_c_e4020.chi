@@ -1,0 +1,13 @@
+// rule: 27.1
+// expect: compile-error E4020 line 11 column 24
+union Shape {
+    Nothing
+}
+
+struct Holder {
+    shape: Shape
+}
+
+extern "f" fn f(h: ref Holder)
+
+fn main() {}

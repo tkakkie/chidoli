@@ -1,0 +1,15 @@
+// rule: 23.6, 23.12, 24.2
+// expect: compile-error E3011 line 12 column 11
+struct Hidden {
+    n: i64
+}
+
+pub struct Tag[T] {
+    n: i64
+}
+
+pub struct Box {
+    item: Tag[Hidden]
+}
+
+fn main() {}

@@ -1,0 +1,12 @@
+// rule: 24.3, 24.2, 9.3
+// expect: compile-error E6001 line 9 column 13
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f[T](p: ref Pair[i32, T]) {
+    let q = p
+}
+
+fn main() {}

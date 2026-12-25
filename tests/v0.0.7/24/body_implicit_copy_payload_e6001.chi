@@ -1,0 +1,12 @@
+// rule: 24.3, 9.3
+// expect: compile-error E6001 line 9 column 23
+union Tree[T] {
+    Leaf
+    Node(T)
+}
+
+fn f[T](a: T) {
+    let t = Tree.Node(a)
+}
+
+fn main() {}

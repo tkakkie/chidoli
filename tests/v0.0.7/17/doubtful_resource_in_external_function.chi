@@ -1,0 +1,19 @@
+// rule: 17.2, 27.1, 4.1
+// expect: compile-error E3004 line 5 column 10
+// expect: compile-error E4020 line 15 column 28
+// expect: compile-error E4020 line 17 column 30
+resource file
+
+extern "f_ref" fn f_ref(f: ref file)
+
+extern "f_mut" fn f_mut(f: mut file)
+
+extern "f_move" fn f_move(f: move file)
+
+extern "f_opt" fn f_opt() -> Option[file]
+
+extern "f_val" fn f_val(f: file)
+
+extern "f_res" fn f_res() -> file
+
+fn main() {}

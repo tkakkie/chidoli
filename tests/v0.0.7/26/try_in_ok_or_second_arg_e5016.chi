@@ -1,0 +1,17 @@
+// rule: 26.4
+// expect: compile-error E5016 line 13 column 44
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn code() -> Result[i64, i64] {
+    return Ok(1)
+}
+
+fn work() -> Result[File, i64] {
+    // The first ? is in the second argument of ok_or after open_file.
+    let file = ok_or(open_file("a"), code()?)?
+    return Ok(move file)
+}
+
+fn main() {}

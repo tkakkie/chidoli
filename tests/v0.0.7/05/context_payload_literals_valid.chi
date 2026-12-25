@@ -1,0 +1,26 @@
+// rule: 5.16, 15.5
+// expect: run
+// stdout:
+// 200
+// 3
+// end
+union Small {
+    Byte(u8)
+    Wide(f32)
+}
+
+fn show(small: Small) {
+    match small {
+        Small.Byte(b) {
+            print(b)
+        }
+        Small.Wide(w) {
+            print(w)
+        }
+    }
+}
+
+fn main() {
+    show(Small.Byte(200))
+    show(Small.Wide(1.5 * 2.0))
+}

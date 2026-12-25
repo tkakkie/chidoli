@@ -1,0 +1,22 @@
+// rule: 5.16, 6.9, 15.5
+// expect: run
+// stdout:
+// 0
+// end
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+let shape: Shape = zeroed()
+
+fn main() {
+    match shape {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {
+            print(-1)
+        }
+    }
+}

@@ -1,0 +1,29 @@
+// rule: 27.2, 27.4
+// expect: run
+// stdout:
+// 0.75
+// 3
+// -0.25
+// -2
+// 0.5
+// 1
+// end
+extern "modf" fn split_f64(x: f64, whole: mut f64) -> f64
+
+extern "modff" fn split_f32(x: f32, whole: mut f32) -> f32
+
+fn main() {
+    var whole64: f64 = 0.0
+    let frac1 = split_f64(3.75, mut whole64)
+    print(frac1)
+    print(whole64)
+
+    let frac2 = split_f64(-2.25, mut whole64)
+    print(frac2)
+    print(whole64)
+
+    var whole32: f32 = 0.0
+    let frac3 = split_f32(1.5, mut whole32)
+    print(frac3)
+    print(whole32)
+}

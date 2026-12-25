@@ -1,0 +1,24 @@
+// rule: 26.1, 23.5
+// expect: run
+// stdout:
+// pub none
+// end
+pub resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn main() {
+    let none: Option[Block] = None
+    match move none {
+        Some(block) {
+            drop_block(move block)
+            print("some")
+        }
+        None {
+            print("pub none")
+        }
+    }
+}

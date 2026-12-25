@@ -1,0 +1,10 @@
+// rule: 24.2
+// expect: compile-error E4032 line 8 column 9
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f(p: Pair) {}
+
+fn main() {}

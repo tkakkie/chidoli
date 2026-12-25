@@ -1,0 +1,10 @@
+// rule: 24.2, 5.10
+// expect: compile-error E4020 line 8 column 18
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn f(p: ref Pair[List[i32], i32]) {}
+
+fn main() {}

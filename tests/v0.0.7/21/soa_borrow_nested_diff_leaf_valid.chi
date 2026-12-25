@@ -1,0 +1,24 @@
+// rule: 21.4, 8.7
+// expect: run
+// stdout:
+// 8
+// end
+struct Inner {
+    x: i32
+    y: i32
+}
+
+struct Outer {
+    inners: soa [2]Inner
+}
+
+fn pair(a: mut i32, b: mut i32) {
+    a = b + 3
+}
+
+fn main() {
+    var o: soa [2]Outer = zeroed()
+    o[1].inners[1].y = 5
+    pair(mut o[0].inners[0].x, mut o[1].inners[1].y)
+    print(o[0].inners[0].x)
+}

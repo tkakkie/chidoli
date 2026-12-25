@@ -1,0 +1,16 @@
+// rule: 24.9, 11.2, 10.1
+// expect: stop R0301 line 7 column 5
+// stdout:
+// 7
+// end
+fn check_nonempty[T](xs: ref []T) -> T {
+    assert(xs.len > 0)
+    return copy(xs[0])
+}
+
+fn main() {
+    let a: [1]i64 = [7]
+    let empty: [0]i64 = []
+    print(check_nonempty(a))
+    print(check_nonempty(empty))
+}

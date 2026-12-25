@@ -1,0 +1,52 @@
+// rule: 21.5, 21.6, 10.1
+// expect: run
+// stdout:
+// v
+// 7
+// 2.5
+// 11
+// 7
+// 2.5
+// 11
+// 7
+// 2.5
+// 11
+// v
+// 7
+// 2.5
+// 11
+// 7
+// 2.5
+// 11
+// 7
+// 2.5
+// 11
+// end
+struct Cell {
+    kind: u8
+    heat: f32
+    tag: i64
+}
+
+fn v() -> Cell {
+    print("v")
+    return Cell{kind: 7, heat: 2.5, tag: 11}
+}
+
+fn main() {
+    let cs: soa [3]Cell = filled(v())
+    for i in 0..cs.len {
+        print(cs[i].kind)
+        print(cs[i].heat)
+        print(cs[i].tag)
+    }
+
+    arena a(64) {
+        let scs: soa []Cell = alloc_filled(mut a, 3, v())
+        for i in 0..scs.len {
+            print(scs[i].kind)
+            print(scs[i].heat)
+            print(scs[i].tag)
+        }
+    }
+}

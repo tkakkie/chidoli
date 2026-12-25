@@ -1,0 +1,17 @@
+// rule: 7.10, 8.3
+// expect: compile-error E5003 line 11 column 13
+struct Point {
+    x: f32
+    y: f32
+}
+
+fn show(o: Option[Point]) {
+    match o {
+        Some(p) {
+            p.x = 1.0
+        }
+        None {}
+    }
+}
+
+fn main() {}
