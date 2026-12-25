@@ -228,6 +228,7 @@ type checker struct {
 	current       ast.Decl
 	doubtful      map[declarationKey]bool
 	problems      map[ast.Decl]lexer.Diagnostic
+	memory        memoryGraph
 	cyclic        map[ast.Decl]bool
 	importCycles  map[declarationKey]bool
 	declared      map[ast.Decl]declarationKey
