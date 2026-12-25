@@ -275,7 +275,7 @@ func (ev *evaluator) exec() {
 			v := ev.popOp()
 			if ins.typ.storage() == storeScalar {
 				fr.scalars.setScalar(ins.arg, ins.typ, v)
-			} else if isFrameByteType(ins.typ) {
+			} else if ins.isBytes {
 				fr.bytes.setBytes(ins.arg, ins.typ, v)
 			} else {
 				fr.locals[ins.arg] = ev.newValueSlot(ins.typ, v)
@@ -284,7 +284,7 @@ func (ev *evaluator) exec() {
 		case opInitUninitLocal:
 			if ins.typ.storage() == storeScalar {
 				fr.scalars.setScalarUninit(ins.arg)
-			} else if isFrameByteType(ins.typ) {
+			} else if ins.isBytes {
 				fr.bytes.setBytesUninit(ins.arg)
 			} else {
 				fr.locals[ins.arg] = ev.newUninitSlot(ins.typ)
@@ -847,7 +847,7 @@ func (ev *evaluator) exec() {
 				pv := payloadOf(ins.typ, tag, b)
 				if pt.storage() == storeScalar {
 					fr.scalars.setScalar(t.slot, pt, pv)
-				} else if isFrameByteType(pt) {
+				} else if t.isBytes {
 					fr.bytes.setBytes(t.slot, pt, pv)
 				} else {
 					fr.locals[t.slot] = ev.newValueSlot(pt, pv)

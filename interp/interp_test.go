@@ -8,11 +8,20 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/interp"
 )
+
+func useStandardGC(t *testing.T) {
+	t.Helper()
+	prev := debug.SetGCPercent(100)
+	t.Cleanup(func() {
+		debug.SetGCPercent(prev)
+	})
+}
 
 func checkProgram(t *testing.T, src string) *interp.CheckedProgram {
 	t.Helper()
@@ -1178,6 +1187,7 @@ func TestManyGlobalConstantsCheckWork(t *testing.T) {
 }
 
 func TestClosedArenaDropsMemoryDuringRecursion(t *testing.T) {
+	useStandardGC(t)
 	const (
 		depth     = 16
 		chunkSize = 16 * 1024 * 1024 // 16 MiB per frame; 256 MiB total across active stack frames
@@ -1267,6 +1277,7 @@ fn main() {
 // Requests for no elements take no space (10.5), so however many an open
 // arena serves, they must not pile up in the interpreter either.
 func TestEmptyRequestsRetainNoMemory(t *testing.T) {
+	useStandardGC(t)
 	cp := checkProgram(t, `fn main() {
     arena a(0) {
         for i in 0..500000 {
@@ -1378,6 +1389,7 @@ func TestArenaOSRefusalStopsWithMemErr(t *testing.T) {
 }
 
 func TestManyOneByteRequestsRetainBoundedMemory(t *testing.T) {
+	useStandardGC(t)
 	const count = 1000000
 	src := fmt.Sprintf(`fn main() {
     arena a(%d) {

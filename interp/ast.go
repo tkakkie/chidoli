@@ -211,6 +211,7 @@ type LetDecl struct {
 	Init         Expr
 	Slot         int
 	IsGlobal     bool
+	IsBytes      bool
 	ResolvedType *Type
 }
 type AssignStmt struct {
@@ -272,6 +273,7 @@ type MatchArm struct {
 	// Set by the checker.
 	CaseIdx     int
 	Slot        int
+	IsBytes     bool
 	PayloadType *Type
 }
 

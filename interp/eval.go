@@ -19,6 +19,9 @@ const (
 	// maxFrameByteLocal is the largest byte-stored local variable placed in
 	// frame.bytes instead of allocating its own memObj and localSlot.
 	maxFrameByteLocal int64 = 256
+	// maxFrameBytes is the most bytes a single call frame reserves in
+	// frame.bytes. Locals that would exceed it get their own memObj.
+	maxFrameBytes int64 = 4096
 )
 
 func isFrameByteType(typ *Type) bool {
@@ -26,7 +29,9 @@ func isFrameByteType(typ *Type) bool {
 }
 
 // appendWeak appends a weak pointer to p, first compacting away entries whose
-// targets were already collected whenever s is at capacity.
+// targets were already collected whenever s is at capacity. When compaction
+// leaves the slice more than half full, it grows to twice the live length so
+// appends stay amortized.
 func appendWeak[T any](s []weak.Pointer[T], p *T) []weak.Pointer[T] {
 	if len(s) == cap(s) && len(s) > 0 {
 		n := 0
@@ -36,8 +41,14 @@ func appendWeak[T any](s []weak.Pointer[T], p *T) []weak.Pointer[T] {
 				n++
 			}
 		}
-		clear(s[n:])
-		s = s[:n]
+		if n > cap(s)/2 {
+			grown := make([]weak.Pointer[T], n, 2*n)
+			copy(grown, s[:n])
+			s = grown
+		} else {
+			clear(s[n:])
+			s = s[:n]
+		}
 	}
 	return append(s, weak.Make(p))
 }
@@ -457,11 +468,14 @@ func (ps *poolStructObj) poolAt(i int) *poolObj {
 	return ps.pools[i]
 }
 
-func checkPoolStruct(ps *poolStructObj) {
+func checkPoolStruct(ps *poolStructObj, visits *uint64) {
 	if ps == nil {
 		internalf("access through uninitialized pool struct")
 	}
 	for i := range ps.poolCount() {
+		if visits != nil {
+			*visits++
+		}
 		if p := ps.poolAt(i); p != nil {
 			checkArena(p.mem)
 		}
@@ -542,6 +556,14 @@ func checkRefType(typ *Type, ref any) {
 // checkRef checks that a reference/view/container value is initialized and its
 // arena(s) are still open.
 func checkRef(kind TypeKind, ref any) {
+	checkRefCounted(kind, ref, nil)
+}
+
+func (ev *evaluator) checkRef(kind TypeKind, ref any) {
+	checkRefCounted(kind, ref, &ev.poolFieldVisits)
+}
+
+func checkRefCounted(kind TypeKind, ref any, poolVisits *uint64) {
 	switch kind {
 	case TySlice:
 		sv, _ := ref.(*sliceView)
@@ -578,7 +600,7 @@ func checkRef(kind TypeKind, ref any) {
 		checkMap(m)
 	case TyStruct:
 		ps, _ := ref.(*poolStructObj)
-		checkPoolStruct(ps)
+		checkPoolStruct(ps, poolVisits)
 	default:
 		internalf("unexpected view type kind %d", kind)
 	}
@@ -635,7 +657,7 @@ func (p placeRef) checkBytePlace(verb string, needInit bool) {
 // memory is initialized, and no pending mut borrow conflicts with it.
 func (ev *evaluator) checkPlace(p placeRef, verb string, needInit bool) {
 	if p.typ.storage() == storeRef {
-		checkRef(p.typ.Kind, p.ref)
+		ev.checkRef(p.typ.Kind, p.ref)
 	} else {
 		p.checkBytePlace(verb, needInit)
 	}
@@ -1306,15 +1328,6 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string, checkA
 		dst.poolStructs[ps]++
 		return
 	}
-	rollback := func(upto int) {
-		for j := range upto {
-			if p := ps.poolAt(j); p != nil {
-				dst.removeObj(p)
-				s, e := p.rowsSpan()
-				dst.removeSpan(p.mem, s, e, &ev.indexSteps)
-			}
-		}
-	}
 	n := ps.poolCount()
 	for i := range n {
 		ev.poolFieldVisits++
@@ -1323,29 +1336,24 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string, checkA
 			continue
 		}
 		if checkArenas && (p.mem == nil || (p.mem.arena != nil && p.mem.arena.closed)) {
-			rollback(i)
 			checkArena(p.mem)
 		}
 		start, end := p.rowsSpan()
 		if hasMut {
 			if ev.mutBorrows.objs[p] > 0 {
 				ev.borrowChecks++
-				rollback(i)
 				internalf("conflicting borrows in call to %s", callName)
 			}
 			if ev.mutBorrows.overlapsSpan(p.mem, start, end, &ev.borrowChecks) {
-				rollback(i)
 				internalf("conflicting borrows in call to %s", callName)
 			}
 		}
 		if checkRefIdx {
 			if ev.refBorrows.objs[p] > 0 {
 				ev.borrowChecks++
-				rollback(i)
 				internalf("conflicting borrows in call to %s", callName)
 			}
 			if ev.refBorrows.overlapsSpan(p.mem, start, end, &ev.borrowChecks) {
-				rollback(i)
 				internalf("conflicting borrows in call to %s", callName)
 			}
 		}
@@ -1870,7 +1878,7 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 		return localSlot{ref: p.ref}, p.borrowRec(isMut)
 	case TyStruct:
 		if pt.IsPoolStruct {
-			checkRef(TyStruct, p.ref)
+			ev.checkRef(TyStruct, p.ref)
 			checkRefType(pt, p.ref)
 			return localSlot{ref: p.ref}, p.borrowRec(isMut)
 		}

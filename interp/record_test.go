@@ -694,6 +694,7 @@ func (b *bigRecord) Read(p []byte) (int, error) {
 // TestRecordMemory checks that the memory for a record does not grow with its
 // size (12.6): many lines, one line of many values, and one endless part.
 func TestRecordMemory(t *testing.T) {
+	useStandardGC(t)
 	const size = 24 << 20
 	for name, b := range map[string]*bigRecord{
 		"lines":      {head: testHead, piece: "call abs -3 = 3\n"},
@@ -756,6 +757,7 @@ func TestOpenRecordMemory(t *testing.T) {
 
 // TestReplayManyLines replays many calls, with the memory of a few.
 func TestReplayManyLines(t *testing.T) {
+	useStandardGC(t)
 	const calls = 200000
 	src := fmt.Sprintf("extern \"get\" fn ask(x: i64) -> i64\n\nfn main() {\n    var sum: i64 = 0\n    for i in 0..%d {\n        sum += ask(i)\n    }\n    print(sum)\n}\n", calls)
 	var body strings.Builder

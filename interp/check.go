@@ -669,8 +669,9 @@ func (c *checker) evalConst(e Expr) (Value, *StopError) {
 func (c *checker) pushScope() { c.scopes = append(c.scopes, make(map[string]localVar)) }
 func (c *checker) popScope()  { c.scopes = c.scopes[:len(c.scopes)-1] }
 
-func (c *checker) addLocal(name string, typ *Type, isVar, allowInit bool) int {
-	return c.addLocalVar(name, typ, isVar, allowInit, typ.storage() == storeScalar, isFrameByteType(typ))
+func (c *checker) addLocal(name string, typ *Type, isVar, allowInit bool) (int, bool) {
+	isBytes := isFrameByteType(typ) && c.curFn.FrameBytes+typ.Size <= maxFrameBytes
+	return c.addLocalVar(name, typ, isVar, allowInit, typ.storage() == storeScalar, isBytes), isBytes
 }
 
 func (c *checker) addLocalVar(name string, typ *Type, isVar, allowInit, isScalar, isBytes bool) int {
@@ -682,11 +683,7 @@ func (c *checker) addLocalVar(name string, typ *Type, isVar, allowInit, isScalar
 	case isBytes:
 		slot = len(c.curFn.ByteSlotOffs)
 		c.curFn.ByteSlotOffs = append(c.curFn.ByteSlotOffs, c.curFn.FrameBytes)
-		sz := typ.Size
-		if sz == 0 {
-			sz = 1
-		}
-		c.curFn.FrameBytes += sz
+		c.curFn.FrameBytes += typ.Size
 	default:
 		slot = c.curFn.NumSlots
 		c.curFn.NumSlots++
@@ -770,7 +767,7 @@ func (c *checker) checkStmt(st Stmt) {
 			failf("E4022: resource variable %q requires an initializer at %d:%d", s.Name, s.Pos.Line, s.Pos.Col)
 		}
 		s.ResolvedType = typ
-		s.Slot = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
+		s.Slot, s.IsBytes = c.addLocal(s.Name, typ, s.IsVar, !s.IsVar && s.Init == nil)
 	case *AssignStmt:
 		tTyp := c.checkExpr(s.Target, nil)
 		c.checkAssignTargetLocalMutable(s.Target, s.Op)
@@ -813,7 +810,7 @@ func (c *checker) checkStmt(st Stmt) {
 	case *ForRangeStmt:
 		s.IterType = c.checkPair(s.Start, s.End, nil)
 		c.pushScope()
-		s.Slot = c.addLocal(s.VarName, s.IterType, false, false)
+		s.Slot, _ = c.addLocal(s.VarName, s.IterType, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
 	case *ForCondStmt:
@@ -824,7 +821,7 @@ func (c *checker) checkStmt(st Stmt) {
 	case *ArenaStmt:
 		c.checkExpr(s.Capacity, TypeI64)
 		c.pushScope()
-		s.Slot = c.addLocal(s.Name, TypeArena, false, false)
+		s.Slot, _ = c.addLocal(s.Name, TypeArena, false, false)
 		c.checkBlock(s.Body)
 		c.popScope()
 	case *BreakStmt, *ContinueStmt:
@@ -861,7 +858,7 @@ func (c *checker) checkStmt(st Stmt) {
 			c.pushScope()
 			if arm.Binding != "" {
 				arm.PayloadType = st.Cases[arm.CaseIdx].Payload
-				arm.Slot = c.addLocal(arm.Binding, arm.PayloadType, false, false)
+				arm.Slot, arm.IsBytes = c.addLocal(arm.Binding, arm.PayloadType, false, false)
 			}
 			c.checkBlock(arm.Body)
 			c.popScope()

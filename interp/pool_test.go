@@ -791,6 +791,7 @@ func TestSelectMismatchedLiteralsRejected(t *testing.T) {
 }
 
 func TestClosedArenaDropsPoolMemoryDuringRecursion(t *testing.T) {
+	useStandardGC(t)
 	const (
 		depth     = 8
 		poolCap   = 1048576
@@ -856,6 +857,7 @@ fn main() {
 }
 
 func TestPoolLargeCapLazySlots(t *testing.T) {
+	useStandardGC(t)
 	const (
 		poolCap  = 1048576
 		arenaCap = 16 * 1024 * 1024
@@ -1013,6 +1015,7 @@ func TestPoolSlotOrderAndGenerationsPastFirstUse(t *testing.T) {
 }
 
 func TestOpenArenaDropsOutOfScopePools(t *testing.T) {
+	useStandardGC(t)
 	// Rule 10.10 & 20: each Pool[u8] of capacity n reserves align8(n*12) bytes
 	// for its slot table and n bytes for its rows, with the next pool starting
 	// at an 8-byte boundary. For n = 1024, both n*12 (12288) and n (1024) are
