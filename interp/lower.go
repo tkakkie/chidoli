@@ -382,7 +382,7 @@ func (l *lowerer) lowerPostfix(e Expr) {
 			chain = append(chain, x)
 			cur = x.Base
 		case *IndexExpr:
-			if isPlace(x.Base, l.placeVisits) {
+			if !x.Base.GetType().IsLanesOrMask() && isPlace(x.Base, l.placeVisits) {
 				l.lowerPlace(x)
 				l.emit(instr{op: opReadPlace})
 				goto emitChain
@@ -599,6 +599,6 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	if len(call.Args) > 0 {
 		argTyp = call.Args[0].GetType()
 	}
-	flag := call.Kind == CallHandleAt && call.Args[1].GetType().IsSigned()
+	flag := (call.Kind == CallHandleAt || call.Kind == CallLoad4 || call.Kind == CallLoad8 || call.Kind == CallStore4 || call.Kind == CallStore8) && call.Args[1].GetType().IsSigned()
 	l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, typ2: argTyp, pos: call.NamePos, arg: borrows, flag: flag})
 }

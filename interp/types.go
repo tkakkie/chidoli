@@ -40,6 +40,10 @@ const (
 	TyMapValues
 	TySoaColumn
 	TyResource
+	TyF32x4
+	TyF32x8
+	TyBoolx4
+	TyBoolx8
 )
 
 type StructField struct {
@@ -194,19 +198,23 @@ func (t *Type) soaLayoutTables() int64 {
 const nameIndexMin = 16
 
 var (
-	TypeI8    = &Type{Kind: TyI8, Name: "i8", Size: 1, Align: 1}
-	TypeI16   = &Type{Kind: TyI16, Name: "i16", Size: 2, Align: 2}
-	TypeI32   = &Type{Kind: TyI32, Name: "i32", Size: 4, Align: 4}
-	TypeI64   = &Type{Kind: TyI64, Name: "i64", Size: 8, Align: 8}
-	TypeU8    = &Type{Kind: TyU8, Name: "u8", Size: 1, Align: 1}
-	TypeU16   = &Type{Kind: TyU16, Name: "u16", Size: 2, Align: 2}
-	TypeU32   = &Type{Kind: TyU32, Name: "u32", Size: 4, Align: 4}
-	TypeU64   = &Type{Kind: TyU64, Name: "u64", Size: 8, Align: 8}
-	TypeF32   = &Type{Kind: TyF32, Name: "f32", Size: 4, Align: 4}
-	TypeF64   = &Type{Kind: TyF64, Name: "f64", Size: 8, Align: 8}
-	TypeBool  = &Type{Kind: TyBool, Name: "bool", Size: 1, Align: 1}
-	TypeStr   = &Type{Kind: TyStr, Name: "str", Size: 16, Align: 1}
-	TypeArena = &Type{Kind: TyArena, Name: "Arena", Size: 0, Align: 1}
+	TypeI8     = &Type{Kind: TyI8, Name: "i8", Size: 1, Align: 1}
+	TypeI16    = &Type{Kind: TyI16, Name: "i16", Size: 2, Align: 2}
+	TypeI32    = &Type{Kind: TyI32, Name: "i32", Size: 4, Align: 4}
+	TypeI64    = &Type{Kind: TyI64, Name: "i64", Size: 8, Align: 8}
+	TypeU8     = &Type{Kind: TyU8, Name: "u8", Size: 1, Align: 1}
+	TypeU16    = &Type{Kind: TyU16, Name: "u16", Size: 2, Align: 2}
+	TypeU32    = &Type{Kind: TyU32, Name: "u32", Size: 4, Align: 4}
+	TypeU64    = &Type{Kind: TyU64, Name: "u64", Size: 8, Align: 8}
+	TypeF32    = &Type{Kind: TyF32, Name: "f32", Size: 4, Align: 4}
+	TypeF64    = &Type{Kind: TyF64, Name: "f64", Size: 8, Align: 8}
+	TypeBool   = &Type{Kind: TyBool, Name: "bool", Size: 1, Align: 1}
+	TypeStr    = &Type{Kind: TyStr, Name: "str", Size: 16, Align: 1}
+	TypeArena  = &Type{Kind: TyArena, Name: "Arena", Size: 0, Align: 1}
+	TypeF32x4  = &Type{Kind: TyF32x4, Name: "f32x4", Size: 16, Align: 4, Elem: TypeF32, Len: 4}
+	TypeF32x8  = &Type{Kind: TyF32x8, Name: "f32x8", Size: 32, Align: 4, Elem: TypeF32, Len: 8}
+	TypeBoolx4 = &Type{Kind: TyBoolx4, Name: "boolx4", Size: 16, Align: 4, Elem: TypeBool, Len: 4}
+	TypeBoolx8 = &Type{Kind: TyBoolx8, Name: "boolx8", Size: 32, Align: 4, Elem: TypeBool, Len: 8}
 
 	TypeVec2 = ComputeStructLayout("Vec2", []StructField{
 		{Name: "x", Type: TypeF32},
@@ -250,6 +258,40 @@ func VectorTypeOfLen(n int) *Type {
 
 func (t *Type) IsVector() bool {
 	return t == TypeVec2 || t == TypeVec3 || t == TypeVec4
+}
+
+var lanesAndMaskTypes = map[string]*Type{
+	"f32x4":  TypeF32x4,
+	"f32x8":  TypeF32x8,
+	"boolx4": TypeBoolx4,
+	"boolx8": TypeBoolx8,
+}
+
+func LanesOrMaskType(name string) *Type {
+	return lanesAndMaskTypes[name]
+}
+
+func (t *Type) IsLanes() bool {
+	return t.Kind == TyF32x4 || t.Kind == TyF32x8
+}
+
+func (t *Type) IsMask() bool {
+	return t.Kind == TyBoolx4 || t.Kind == TyBoolx8
+}
+
+func (t *Type) IsLanesOrMask() bool {
+	return t.IsLanes() || t.IsMask()
+}
+
+func (t *Type) MaskType() *Type {
+	switch t.Kind {
+	case TyF32x4:
+		return TypeBoolx4
+	case TyF32x8:
+		return TypeBoolx8
+	default:
+		panic(fmt.Sprintf("MaskType on non-lanes type kind: %d", t.Kind))
+	}
 }
 
 var primitiveTypes = map[string]*Type{
@@ -504,7 +546,7 @@ func (t *Type) storage() storage {
 			return storeRef
 		}
 		return storeBytes
-	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle:
+	case TyArray, TySoaArray, TyUnion, TyOption, TyResult, TyHandle, TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return storeBytes
 	case TySlice, TySoaSlice, TyList, TyStr, TyArena, TyPool, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn:
 		return storeRef
@@ -533,7 +575,8 @@ func (t *Type) numClass() numClass {
 	case TyF32, TyF64:
 		return numFloat
 	case TyBool, TyStruct, TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyArena,
-		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource:
+		TyUnion, TyOption, TyResult, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return numNone
 	case TyDistinct:
 		return t.Base.numClass()
@@ -561,7 +604,8 @@ func (t *Type) IsView() bool {
 	case TySlice, TySoaSlice, TyList, TyStr, TyMap:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray, TyArena,
-		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn, TyResource:
+		TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -586,7 +630,8 @@ func (t *Type) isIndexable() bool {
 	case TyArray, TySlice, TySoaArray, TySoaSlice, TyList, TyStr, TyPoolRows, TyMapKeys, TyMapValues:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool,
-		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySoaColumn, TyResource:
+		TyStruct, TyArena, TyUnion, TyOption, TyResult, TyDistinct, TyPool, TyHandle, TyMap, TySoaColumn, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))
@@ -612,7 +657,8 @@ func (t *Type) Equal(other *Type) bool {
 		return false
 	}
 	switch t.Kind {
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return true
 	case TyStruct, TyUnion:
 		if t.GenDecl != nil && t.GenDecl == other.GenDecl && len(t.TypeArgs) == len(other.TypeArgs) {
@@ -645,7 +691,8 @@ func (t *Type) IsTagged() bool {
 	case TyUnion, TyOption, TyResult:
 		return true
 	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStruct, TyArray, TySoaArray,
-		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource:
+		TySlice, TySoaSlice, TyList, TyStr, TyArena, TyDistinct, TyPool, TyHandle, TyPoolRows, TyMap, TyMapKeys, TyMapValues, TySoaColumn, TyResource,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		return false
 	default:
 		panic(fmt.Sprintf("unexpected type kind: %d", t.Kind))

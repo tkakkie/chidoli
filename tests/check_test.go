@@ -174,6 +174,9 @@ var knownCopySizes = map[string][]int{
 	"25/map_generic_handle_key_run.chi":                          {1},
 	"25/map_struct_and_array_values_run.chi":                     {8},
 	"26/generic_result_resource_run.chi":                         {16, 1},
+	"28/generic_f32x4_run.chi":                                   {16, 16, 16, 16, 16},
+	"28/generic_f32x8_run.chi":                                   {32, 32, 32, 32, 32},
+	"29/marked_generic_run.chi":                                  {8},
 	"30/generic_index_oob_r0201.chi":                             {4},
 	"30/generic_index_run.chi":                                   {4, 4, 4, 4, 4, 4, 4},
 }
