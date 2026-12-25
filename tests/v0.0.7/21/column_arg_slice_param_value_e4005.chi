@@ -1,0 +1,12 @@
+// rule: 21.10
+// expect: compile-error E4005 line 9 column 17
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn bad(ps: ref soa []Dot) {
+    let xs = ps.x
+}
+
+fn main() {}

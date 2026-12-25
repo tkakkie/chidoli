@@ -1,0 +1,11 @@
+// rule: 21.10, 8.7, 28.4
+// expect: compile-error E5009 line 10 column 12
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [4]Dot = zeroed()
+    store4(mut ps.x, 0, load4(ps.x, 0))
+}

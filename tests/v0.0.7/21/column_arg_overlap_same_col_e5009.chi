@@ -1,0 +1,13 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 12 column 9
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn add(xs: mut []f32, by: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    add(mut ps.x, ps.x)
+}
