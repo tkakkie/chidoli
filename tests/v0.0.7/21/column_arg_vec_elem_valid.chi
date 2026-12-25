@@ -1,0 +1,48 @@
+// rule: 21.10, 21.1, 22.2
+// expect: run
+// stdout:
+// 111
+// 333
+// 11
+// 30
+// 130
+// 20
+// 200
+// 2000
+// 103
+// 230
+// 600
+// end
+fn total(xs: ref []f32) -> f32 {
+    var sum: f32 = 0.0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    return sum
+}
+
+fn raise(xs: mut []f32, by: f32) {
+    for i in 0..xs.len {
+        xs[i] += by * f32(i + 1)
+    }
+}
+
+fn main() {
+    var vs: soa [3]Vec3 = zeroed()
+    vs[0] = Vec3{x: 1.0, y: 20.0, z: 3.0}
+    vs[1] = Vec3{x: 10.0, y: 200.0, z: 30.0}
+    vs[2] = Vec3{x: 100.0, y: 2000.0, z: 300.0}
+    print(total(vs.x))
+    print(total(vs.z))
+    raise(mut vs.x, 10.0)
+    raise(mut vs.z, 100.0)
+    for i in 0..vs.len {
+        print(vs[i].x)
+    }
+    for i in 0..vs.len {
+        print(vs[i].y)
+    }
+    for i in 0..vs.len {
+        print(vs[i].z)
+    }
+}

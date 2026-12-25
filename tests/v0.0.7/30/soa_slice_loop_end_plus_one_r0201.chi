@@ -1,0 +1,20 @@
+// rule: 30.1, 30.2, 6.12, 11.2, 7.6, 21.3
+// expect: stop R0201 line 17 column 21
+// stdout:
+// 1
+// 2
+// end
+struct Cell {
+    v: i32
+}
+
+fn main() {
+    arena frame(256) {
+        var ps: soa []Cell = alloc_zeroed(mut frame, 2)
+        ps[0].v = 1
+        ps[1].v = 2
+        for i in 0..(ps.len + 1) {
+            print(ps[i].v)
+        }
+    }
+}

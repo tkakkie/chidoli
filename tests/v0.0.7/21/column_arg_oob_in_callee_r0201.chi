@@ -1,0 +1,22 @@
+// rule: 21.10, 6.12, 11.2
+// expect: stop R0201 line 12 column 14
+// stdout:
+// 2.5
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn read_at(xs: ref []f32, i: i64) -> f32 {
+    return xs[i]
+}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    ps[0] = Dot{x: 1.5, vx: 10.5}
+    ps[1] = Dot{x: 2.5, vx: 20.5}
+    ps[2] = Dot{x: 3.5, vx: 30.5}
+    print(read_at(ps.x, 1))
+    print(read_at(ps.x, 3 + clock_ns()))
+}

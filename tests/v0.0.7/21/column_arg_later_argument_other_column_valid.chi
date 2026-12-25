@@ -1,0 +1,32 @@
+// rule: 6.17, 8.7, 21.10
+// expect: run
+// stdout:
+// 4
+// 4
+// 2
+// 1
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn bump(xs: mut []f32) -> f32 {
+    xs[0] += 1.0
+    return xs[0]
+}
+
+fn raise(xs: mut []f32, by: f32) {
+    for i in 0..xs.len {
+        xs[i] += by
+    }
+}
+
+fn main() {
+    var ps: soa [2]Dot = filled(Dot{x: 2.0, vx: 1.0})
+    raise(mut ps.x, bump(mut ps.vx))
+    print(ps[0].x)
+    print(ps[1].x)
+    print(ps[0].vx)
+    print(ps[1].vx)
+}
