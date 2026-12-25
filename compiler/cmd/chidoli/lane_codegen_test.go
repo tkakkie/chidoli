@@ -241,3 +241,39 @@ fn main() {
 		})
 	}
 }
+
+// 28.1, 28.4 and 28.5. Observe the sign of zero and every mask lane.
+func TestLaneValues(t *testing.T) {
+	const data = "let pairs: [2]f32x4 = [zeroed(), filled(1.0)]\n"
+	const negative = "let neg: f32x4 = filled(-0.0)\n"
+	const checks = `    for k in 0..4 {
+        print(pairs[0][k])
+        print(pairs[1][k])
+        print(1.0 / neg[k])
+    }
+}
+`
+	want := strings.Repeat("0\n1\n-inf\n", 4)
+	for _, tc := range []struct{ name, source, output string }{
+		{"global", data + negative + "\nfn main() {\n" + checks, want},
+		{"local", "fn main() {\n    " + data + "    " + negative + checks, want},
+		{"groups and mask", `fn main() {
+    let xs: [5]f32 = [0.0, 1.0, 2.0, 3.0, 4.0]
+    let i: u64 = 1
+    let a = load4(xs, (i))
+    let b: f32x4 = filled(3.0)
+    let m = a < b
+    let v = select((m), a, b)
+    let repeated: boolx4 = filled(m[0])
+    print(count_of(~repeated))
+    for k in 0..4 {
+        print(v[k])
+    }
+}
+`, "0\n1\n2\n3\n3\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, tc.source, tc.output, "", "--sanitize")
+		})
+	}
+}

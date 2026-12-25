@@ -79,3 +79,33 @@ fn main() {}
 		}
 	}
 }
+
+// 21.9 item 4. Reading a lanes parameter prevents the independence claim.
+func TestLaneColumnLoop(t *testing.T) {
+	for _, tc := range []struct {
+		typ, rhs string
+		pragma   bool
+	}{
+		{"f32x4", "(v + w)[0]", false},
+		{"f32", "v + w", true},
+	} {
+		t.Run(tc.typ, func(t *testing.T) {
+			code := translateConstantData(t, fmt.Sprintf(`struct P {
+    x: f32
+}
+
+fn step(ps: mut soa []P, n: i64, v: %[1]s, w: %[1]s) {
+    for i in 0..n {
+        ps[i].x = %[2]s
+    }
+}
+
+fn main() {}
+`, tc.typ, tc.rhs))
+			body := generatedFunction(t, code, "step")
+			if strings.Count(body, "for (int64_t chdu_i = ") != 2 || strings.Contains(body, columnPragma) != tc.pragma {
+				t.Fatalf("want two loops with pragma = %t:\n%s", tc.pragma, body)
+			}
+		})
+	}
+}

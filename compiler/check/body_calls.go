@@ -163,16 +163,20 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.LaneLoad, builtin.LaneStore:
 		return c.laneTransfer(n, entry)
 	case builtin.MaskReduce:
+		// As for loads, only an error in the argument invalidates the result.
+		before := c.errorCount
 		arg := c.builtinArgument(n, entry, 0, nil, false)
-		if arg.known() {
-			if !arg.typ.mask() {
-				c.error(anchor(n.Args[0].Value), "E4001", "expected a mask", "")
-			} else if entry.Operator == "+" {
-				return expression{typ: primitives["i64"]}
-			} else {
-				return expression{typ: primitives["bool"]}
-			}
+		if c.errorCount != before {
+			return invalid()
 		}
+		if arg.known() && !arg.typ.mask() {
+			c.error(anchor(n.Args[0].Value), "E4001", "expected a mask", "")
+			return invalid()
+		}
+		if entry.Operator == "+" {
+			return expression{typ: primitives["i64"]}
+		}
+		return expression{typ: primitives["bool"]}
 	case builtin.Clock:
 		return expression{typ: primitives["i64"]}
 	case builtin.Select:

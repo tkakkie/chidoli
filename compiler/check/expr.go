@@ -547,14 +547,17 @@ func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, m
 	return b
 }
 
-// Keep the actual type of a first operand rejected by its expected type
-// for pair help. A bad operand still participates in no type checks.
-func (c *checker) requireOperatorFirst(node ast.Expr, e expression, want *checkedType) expression {
-	result := c.require(node, e, want)
-	if result.bad && e.known() {
-		result.typ = e.typ
+type firstOperand struct {
+	value    expression
+	rejected *checkedType // For 28.7 help only, never recorded as the expression type.
+}
+
+func (c *checker) requireOperatorFirst(node ast.Expr, e expression, want *checkedType) firstOperand {
+	first := firstOperand{value: c.recordBodyExpr(ungroup(node), c.require(node, e, want))}
+	if first.value.bad && e.known() {
+		first.rejected = e.typ
 	}
-	return c.recordBodyExpr(ungroup(node), result)
+	return first
 }
 
 func (c *checker) unary(n *ast.Unary, want *checkedType) expression {
@@ -601,20 +604,20 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 			// Type the nonliteral first. The literal has its own walk.
 			if n.Op.Kind == "*" || n.Op.Kind == "/" {
 				right := c.exprType(n.Right, leftWant)
-				if n.Op.Kind != "/" || !right.typ.vector() {
-					right = c.requireOperatorFirst(n.Right, right, leftWant)
-				} else {
-					c.recordBodyExpr(ungroup(n.Right), right)
+				rightWant := leftWant
+				if n.Op.Kind == "/" && right.typ.vector() {
+					rightWant = nil
 				}
-				result = c.multiplySecond(n.Op, n.Right, n.Left, right, leftWant, true, true)
+				first := c.requireOperatorFirst(n.Right, right, rightWant)
+				result = c.multiplySecond(n.Op, n.Right, n.Left, first, leftWant, true, true)
 				break
 			}
 			right := c.requireOperatorFirst(n.Right, c.exprType(n.Right, leftWant), leftWant)
-			left := c.pairSecond(n.Left, leftWant, right, true, false, n.Op.Kind)
-			if right.bad {
-				c.laneSpreadHelp(n.Right, right.typ, left.typ, true, n.Op.Kind)
+			left := c.pairSecond(n.Left, leftWant, right.value, true, false, n.Op.Kind)
+			if right.rejected != nil {
+				c.laneSpreadHelp(n.Right, right.rejected, left.typ, true, n.Op.Kind)
 			}
-			result = c.numericOperator(n.Op, left, right)
+			result = c.numericOperator(n.Op, left, right.value)
 			break
 		}
 		if left, ok := ungroup(n.Left).(*ast.Binary); ok && c.literalKind(n.Left) == nonLiteral {
@@ -628,20 +631,21 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 	}
 
 	for len(stack) != 0 {
-		result = c.requireOperatorFirst(n, result, want)
+		left := c.requireOperatorFirst(n, result, want)
 		i := len(stack) - 1
 		n, want = stack[i].node, stack[i].want
 		stack = stack[:i]
-		result = c.binaryAfterLeft(n, want, result)
+		result = c.binaryAfterLeft(n, want, left)
 	}
 	return result
 }
 
-func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression) expression {
+func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, first firstOperand) expression {
+	a := first.value
 	op := n.Op
 	switch op.Kind {
 	case "*", "/":
-		return c.multiplySecond(op, n.Left, n.Right, a, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
+		return c.multiplySecond(op, n.Left, n.Right, first, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
 	case "and", "or":
 		t := primitives["bool"]
 		previous := c.shortCircuit
@@ -667,8 +671,8 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 		return c.numericOperator(op, a, b)
 	case "+", "-", "%", "&", "|", "^":
 		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != nonLiteral) != (c.literalKind(n.Right) != nonLiteral), false, op.Kind)
-		if a.bad {
-			c.laneSpreadHelp(n.Left, a.typ, b.typ, c.literalKind(n.Right) != nonLiteral, op.Kind)
+		if first.rejected != nil {
+			c.laneSpreadHelp(n.Left, first.rejected, b.typ, c.literalKind(n.Right) != nonLiteral, op.Kind)
 		}
 		return c.numericOperator(op, a, b)
 	default:

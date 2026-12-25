@@ -50,14 +50,17 @@ func laneCallHelp(t *checkedType) string {
 }
 
 func (c *checker) laneTransfer(n *ast.Call, b builtin.Function) expression {
-	xs := c.builtinArgument(n, b, 0, nil, false)
-	i := c.indexArgument(n.Args[1])
+	// A load has a fixed result type. An operator on an unknown argument
+	// can return invalid() without reporting an error (13.3).
+	before := c.errorCount
+	c.builtinArgument(n, b, 0, nil, false)
+	c.indexArgument(n.Args[1])
 	t := laneTypes[[2]int64{int64(b.Lanes), 0}]
 	c.registerLane(t)
 	c.body.checks[n.Callee.Position] = boundsCheck
 	if b.Op == builtin.LaneStore {
 		c.builtinArgument(n, b, 2, t, false)
-	} else if xs.known() && i.known() {
+	} else if c.errorCount == before {
 		return expression{typ: t}
 	}
 	return invalid()
@@ -75,8 +78,9 @@ func (c *checker) indexArgument(arg ast.Argument) expression {
 	return i
 }
 
-// This expectation supplies bool to context-dependent expressions, while
-// allowing a mask where the expectation is checked against an actual type.
+// These expectations supply bool to context-dependent expressions. They are
+// distinguished by address, so pass an expected type through require before
+// comparing it with bool. A mask passes for select and gets help for assert.
 var selectConditionType = &checkedType{kind: boolKind, declaredName: "bool", size: 1, align: 1}
 var assertConditionType = &checkedType{kind: boolKind, declaredName: "bool", size: 1, align: 1}
 
@@ -97,7 +101,7 @@ func (c *checker) laneSpreadHelp(at ast.Expr, scalar, lanes *checkedType, litera
 		}
 		if lanes.lanes() && !lanes.mask() && (literal || scalar == primitives["f32"]) {
 			c.replaceLaneHelp(anchor(at), "E4001", fmt.Sprintf(
-				"Spread the number first: `let all: %s = filled(x)`, using the type of the other operand. An integer literal needs a fraction there: `2.0` for `2`.",
+				"Spread the number first: `let all: %s = filled(x)`, with the type of the other operand (`f32x4` or `f32x8`). An integer literal needs a fraction there: `2.0` for `2`.",
 				lanes.declaredName))
 		}
 	}

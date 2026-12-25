@@ -405,7 +405,7 @@ func (c *checker) assignment(n *ast.Assign) {
 	case "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=":
 		op := n.BinaryOp()
 		if left.known() && left.typ.vector() && (op.Kind == "*" || op.Kind == "/") {
-			c.multiplySecond(op, n.Target, n.Value, left, nil, false, false)
+			c.multiplySecond(op, n.Target, n.Value, firstOperand{value: left}, nil, false, false)
 		} else {
 			right := c.exprType(n.Value, want)
 			right = c.recordBodyExpr(ungroup(n.Value), c.requireOperand(n.Value, right, want, left.typ, op.Kind))

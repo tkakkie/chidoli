@@ -78,7 +78,8 @@ func multiplyWant(want *checkedType) *checkedType {
 
 // Only the comparison of the second operand itself is delayed. Its
 // children still get the expectation (22.4).
-func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, first expression, want *checkedType, mixed, reversed bool) expression {
+func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, operand firstOperand, want *checkedType, mixed, reversed bool) expression {
+	first := operand.value
 	f32 := primitives["f32"]
 	if reversed && op.Kind == "/" && first.known() && first.typ.vector() {
 		c.expr(second, unknown) // Here the second operand is a literal expression.
@@ -91,8 +92,8 @@ func (c *checker) multiplySecond(op lexer.Token, firstNode, second ast.Expr, fir
 		otherWant = f32
 	}
 	other := c.exprType(second, otherWant)
-	if first.bad {
-		c.laneSpreadHelp(firstNode, first.typ, other.typ, c.literalKind(second) != nonLiteral, op.Kind)
+	if operand.rejected != nil {
+		c.laneSpreadHelp(firstNode, operand.rejected, other.typ, c.literalKind(second) != nonLiteral, op.Kind)
 	}
 	if other.known() {
 		switch {
