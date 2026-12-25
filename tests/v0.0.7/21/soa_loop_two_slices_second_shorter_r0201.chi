@@ -1,0 +1,21 @@
+// rule: 21.9, 30.2, 11.2
+// expect: stop R0201 line 13 column 25
+// stdout:
+// 11
+// 11
+// end
+struct Dot {
+    x: i64
+}
+
+fn add_both(a: ref soa []Dot, b: ref soa []Dot, n: i64) {
+    for i in 0..n {
+        print(a[i].x + b[i].x)
+    }
+}
+
+fn main() {
+    let a: soa [4]Dot = filled(Dot{x: 10})
+    let b: soa [2]Dot = filled(Dot{x: 1})
+    add_both(a, b, 4)
+}

@@ -2139,6 +2139,8 @@ v0.0.7/21/soa_loop_break_past_end_run.chi
 v0.0.7/21/soa_loop_carried_dep_run.chi
 v0.0.7/21/soa_loop_first_copy_plus_one_r0201.chi
 v0.0.7/21/soa_loop_nonassoc_sum_run.chi
+v0.0.7/21/soa_loop_two_slices_first_shorter_r0201.chi
+v0.0.7/21/soa_loop_two_slices_second_shorter_r0201.chi
 v0.0.7/21/soa_making_passing_example_valid.chi
 v0.0.7/21/soa_max_size_type_valid.chi
 v0.0.7/21/soa_more_places_valid.chi
@@ -2407,6 +2409,7 @@ v0.0.7/28/load8_store8_slice_run.chi
 v0.0.7/28/load8_store8_sources_run.chi
 v0.0.7/28/load8_u64_max_r0201.chi
 v0.0.7/28/load8_u64_wrap_r0201.chi
+v0.0.7/28/load_store_all_int_types_run.chi
 v0.0.7/28/mask_not_filled_boolx4_run.chi
 v0.0.7/28/mask_not_filled_boolx8_run.chi
 v0.0.7/28/mask_ops_boolx4_run.chi
@@ -2423,7 +2426,10 @@ v0.0.7/28/select_exprs_f32x4_run.chi
 v0.0.7/28/select_exprs_f32x8_run.chi
 v0.0.7/28/select_mask_eval_both_r0201.chi
 v0.0.7/28/select_mask_f32x4_run.chi
+v0.0.7/28/select_mask_f32x8_eval_both_r0201.chi
+v0.0.7/28/select_mask_f32x8_eval_second_r0201.chi
 v0.0.7/28/select_mask_f32x8_run.chi
+v0.0.7/28/select_mask_nested_f32x8_run.chi
 v0.0.7/28/special_arith_f32x4_run.chi
 v0.0.7/28/special_arith_f32x8_run.chi
 v0.0.7/28/special_cmp_f32x4_run.chi
@@ -2440,9 +2446,11 @@ v0.0.7/28/store4_empty_slice_r0201.chi
 v0.0.7/28/store4_eval_order_before_stop_r0201.chi
 v0.0.7/28/store4_eval_order_run.chi
 v0.0.7/28/store4_list_spare_cap_r0201.chi
+v0.0.7/28/store4_map_spare_cap_r0201.chi
 v0.0.7/28/store4_max_i64_r0201.chi
 v0.0.7/28/store4_neg_r0201.chi
 v0.0.7/28/store4_past_end_r0201.chi
+v0.0.7/28/store4_pool_spare_cap_r0201.chi
 v0.0.7/28/store4_short_slice_r0201.chi
 v0.0.7/28/store4_u64_max_r0201.chi
 v0.0.7/28/store4_u64_wrap_r0201.chi
@@ -2451,9 +2459,11 @@ v0.0.7/28/store8_eval_order_before_stop_r0201.chi
 v0.0.7/28/store8_eval_order_run.chi
 v0.0.7/28/store8_i64_min_r0201.chi
 v0.0.7/28/store8_list_spare_cap_r0201.chi
+v0.0.7/28/store8_map_spare_cap_r0201.chi
 v0.0.7/28/store8_max_i64_r0201.chi
 v0.0.7/28/store8_neg_r0201.chi
 v0.0.7/28/store8_past_end_r0201.chi
+v0.0.7/28/store8_pool_spare_cap_r0201.chi
 v0.0.7/28/store8_short_slice_r0201.chi
 v0.0.7/28/store8_u64_max_r0201.chi
 v0.0.7/28/store8_u64_wrap_r0201.chi
@@ -2533,6 +2543,11 @@ v0.0.7/30/div_range_around_zero_r0201.chi
 v0.0.7/30/div_range_pos_neg_run.chi
 v0.0.7/30/div_range_small_divisor_r0201.chi
 v0.0.7/30/div_range_toward_zero_r0201.chi
+v0.0.7/30/div_rem_unsigned_from_one_run.chi
+v0.0.7/30/div_u16_zero_in_range_r0102.chi
+v0.0.7/30/div_u32_zero_in_range_r0102.chi
+v0.0.7/30/div_u64_zero_in_range_r0102.chi
+v0.0.7/30/div_u8_zero_in_range_r0102.chi
 v0.0.7/30/div_zero_in_range_r0102.chi
 v0.0.7/30/div_zero_mixed_range_r0102.chi
 v0.0.7/30/div_zero_top_of_range_r0102.chi
@@ -2608,6 +2623,10 @@ v0.0.7/30/rem_index_pos_run.chi
 v0.0.7/30/rem_min_by_neg_one_r0101.chi
 v0.0.7/30/rem_range_larger_high_r0201.chi
 v0.0.7/30/rem_range_larger_low_r0201.chi
+v0.0.7/30/rem_u16_zero_in_range_r0102.chi
+v0.0.7/30/rem_u32_zero_in_range_r0102.chi
+v0.0.7/30/rem_u64_zero_in_range_r0102.chi
+v0.0.7/30/rem_u8_zero_in_range_r0102.chi
 v0.0.7/30/rem_zero_top_of_range_r0102.chi
 v0.0.7/30/select_bounds_run.chi
 v0.0.7/30/select_high_left_r0201.chi
