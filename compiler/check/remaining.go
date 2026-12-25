@@ -412,9 +412,10 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 
 // Without optimization each copy of a body has its own storage for temporary
 // values, while the cost of 11.3 counts the source once. Most parts of a body
-// stay below the limit of 11.8 also in two copies, including padded column
-// accesses, which compute offsets without calls. This budget is shared by
-// the loops emitted twice in a function. A user or external call counts once
+// stay below the limit of 11.8 also in two copies, including a field of a
+// column element, whose offset needs no call. Reads and writes of a whole
+// element call a helper and can exceed it (issue 889). This budget is
+// shared by the loops emitted twice in a function. A user or external call counts once
 // plus once per parameter, and a swizzle counts once. A compound assignment
 // counts once for a lanes or mask value and once if its target has no 64-bit
 // index. A 64-bit index contributes more to the frame cost of 11.3. Loops
