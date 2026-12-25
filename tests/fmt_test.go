@@ -2557,7 +2557,7 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		s = strings.Replace(s, "union Big {", "union Big[T] {", 1)
 		s = strings.Replace(s, "    C1\n", "    C1(T)\n", 1)
 		s = strings.Replace(s, "    let b: Big = Big.C1\n", "    let b: Big[i32] = Big.C1(0)\n", 1)
-		s = strings.ReplaceAll(s, "        Big.C1 {}\n", "        Big.C1(_) {}\n")
+		s = strings.ReplaceAll(s, "        Big.C1 {}\n", "        Big.C1(x) {}\n")
 		lastArm := strings.LastIndex(s, "        Big.C")
 		return s, lastArm + 8
 	}
@@ -2591,18 +2591,18 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		{"accept_after_full_array", afterFullArrayCall, "", 6, 13, true},
 		{"accept_match_65536_arms_case_value", match65536Base, "", match65536CaseLine, match65536CaseCol, true},
 		{"accept_match_65536_arms_in_arm_body", match65536InArm, "", match65536InArmLine, match65536InArmCol, true},
-		{"accept_match_scrutinee_case_value", "union Big[T] {\n    C1(T)\n}\nfn main() {\n    match Big.C1(0) {\n        Big.C1(_) {}\n    }\n}\n", "", 5, 11, true},
+		{"accept_match_scrutinee_case_value", "union Big[T] {\n    C1(T)\n}\nfn main() {\n    match Big.C1(0) {\n        Big.C1(x) {}\n    }\n}\n", "", 5, 11, true},
 
 		// The same across spaces, lines and comments (2.12).
 		{"accept_call_space", "fn  g[T](x: T) {}\nfn main() {\n    g (1)\n}\n", "", 3, 5, true},
 		{"accept_type_space", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x: Box [i32] = zeroed()\n}\n", "", 5, 12, true},
-		{"accept_scrutinee_in_nested_match", "fn g[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    match 1 {\n        1 {\n            match g(1) {\n                _ {}\n            }\n        }\n        _ {}\n    }\n}\n", "", 7, 19, true},
-		{"accept_after_match_in_string_and_comment", "fn g[T](x: T) {}\nfn main() {\n    print(\"match {\") // match {\n    g(1)\n}\n", "", 4, 5, true},
-		{"accept_scrutinee_struct_literal", "struct Key[T] {\n    id: T\n}\nfn main() {\n    match find(Key[i32]{id: 1}) {\n        _ {}\n    }\n}\n", "", 5, 16, true},
+		{"accept_scrutinee_in_nested_match", "union Big[T] {\n    A(T)\n}\nfn g[T](x: T) -> T {\n    return x\n}\nfn f(a: Big[i32]) {\n    match a {\n        Big.A(x) {\n            match g(a) {\n                Big.A(y) {}\n            }\n        }\n    }\n}\n", "", 10, 19, true},
+		{"accept_after_match_in_string", "fn g[T](x: T) {}\nfn main() {\n    print(\"match { (\")\n    g(1)\n}\n", "", 4, 5, true},
+		{"accept_after_match_in_comment", "fn g[T](x: T) {}\nfn main() { // match {\n    g(1)\n}\n", "", 3, 5, true},
 
 		// Refusals: limits, anchor shape, declarations, module lookup, non-generic, array element limit.
-		{"refuse_arm_after_struct_literal", "struct Key[T] {\n    id: T\n}\nfn main() {\n    match find(Key[i32]{id: 1}) {\n        Key.A(_) {}\n    }\n}\n", "", 6, 9, false},
-		{"refuse_arm_of_nested_match", "union Big[T] {\n    A(T)\n}\nfn main() {\n    match 1 {\n        1 {\n            match b {\n                Big.A(_) {}\n            }\n        }\n    }\n}\n", "", 8, 17, false},
+		{"refuse_arm_after_struct_literal", "struct Key {\n    id: i32\n}\nunion Big[T] {\n    A(T)\n}\nfn main() {\n    match find(Key{id: 1}) {\n        Big.A(x) {}\n    }\n}\n", "", 9, 9, false},
+		{"refuse_arm_of_nested_match", "union Big[T] {\n    A(T)\n}\nfn f(a: Big[i32]) {\n    match a {\n        Big.A(x) {\n            match a {\n                Big.A(y) {}\n            }\n        }\n    }\n}\n", "", 8, 17, false},
 		{"refuse_case_named_like_its_union", "union Big[T] {\n    A(T)\n    Big(T)\n}\n", "", 3, 5, false},
 		{"refuse_over_bytes", overBytesSrc, "", 3, 5, false},
 		{"refuse_over_tokens", overTokensSrc, "", 3, 5, false},
