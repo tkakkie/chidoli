@@ -158,7 +158,7 @@ taken.
   says what is dropped. A word for it, such as `drop remove(mut p, h)`, would
   save the name but no line, and a bare call would hide a stale handle.
 - **A short question for one case**, such as `if tile == Tile.Wall` or
-  `is_none(body.parent)`. It would save five lines or more each time. But the `match` is
+  `is_none(body.parent)`. It would save several lines each time. But the `match` is
   what makes the compiler ask, when a kind of tile is added, whether one can
   walk through it. For `Option`, which never gets a case, that reason does not hold; three
   places in one sample are few, and a function such as `is_root` gives the question a name.
