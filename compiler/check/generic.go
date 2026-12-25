@@ -183,7 +183,7 @@ func (t *checkedType) argumentCount() int {
 	if t.errType != nil || t.keyType != nil {
 		return 2
 	}
-	if t.elem != nil && t.kind != stringKind {
+	if t.elem != nil && t.kind != stringKind && t.kind != laneKind {
 		return 1
 	}
 	return 0

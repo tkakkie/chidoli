@@ -210,6 +210,16 @@ func (c *checker) require(node ast.Expr, e expression, want *checkedType) expres
 	if !e.known() || want == nil || want == unknown {
 		return e
 	}
+	if want == selectConditionType || want == assertConditionType {
+		if e.typ.mask() {
+			if want == selectConditionType {
+				return e
+			}
+			c.error(anchor(node), "E4001", "type mismatch", maskConditionHelp)
+			return invalid()
+		}
+		want = primitives["bool"]
+	}
 	return c.requireMatch(node, e, c.matchTypes(e.typ, want), want)
 }
 
@@ -256,7 +266,7 @@ func (c *checker) matchTypes(a, b *checkedType) int {
 		switch a.kind {
 		case arrayKind, sliceKind, listKind, poolKind, handleKind, optionKind, resultKind, mapKind:
 			structural = true
-		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind:
+		case unknownKind, boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind, laneKind:
 		default:
 			panic("unexpected type comparison")
 		}
@@ -336,7 +346,7 @@ func (c *checker) walkTypeMatch(a, b *checkedType) int {
 				result = undetermined
 			}
 		case sliceKind, listKind, poolKind, handleKind, optionKind:
-		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind:
+		case boolKind, integerKind, floatKind, structKind, stringKind, arenaKind, unionKind, resourceKind, distinctKind, parameterKind, laneKind:
 			if a == b {
 				return result
 			}
@@ -432,7 +442,7 @@ func (c *checker) copyClass(t *checkedType) copyKind {
 		return copyExplicit
 	case unknownKind:
 		return copyUnknown
-	case boolKind, integerKind, floatKind, distinctKind, handleKind:
+	case boolKind, integerKind, floatKind, distinctKind, handleKind, laneKind:
 		return copyOrdinary
 	case unionKind, optionKind, resultKind:
 		if t.open || t.pending && (!t.interned || t.layoutLimited) {
@@ -507,7 +517,7 @@ func (c *checker) argumentPair(left, right ast.Argument, want *checkedType, copy
 	a := c.unmarkedArgument(first, want, copyValues)
 	b := invalid()
 	if c.argumentMode(second, false) {
-		b = c.pairSecond(second.Value, want, a, leftLiteral != rightLiteral, copyValues)
+		b = c.pairSecond(second.Value, want, a, leftLiteral != rightLiteral, copyValues, "")
 	}
 	if first == right {
 		return b, a
@@ -524,16 +534,30 @@ func (c *checker) partnerWant(want *checkedType, a expression, mixed bool) *chec
 	return want
 }
 
-func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, mixed, copyValues bool) expression {
+func (c *checker) pairSecond(second ast.Expr, want *checkedType, a expression, mixed, copyValues bool, op lexer.Kind) expression {
 	otherWant := c.partnerWant(want, a, mixed)
-	b := c.expr(second, otherWant)
+	b := c.exprType(second, otherWant)
+	b = c.recordBodyExpr(ungroup(second), c.requireOperand(second, b, otherWant, a.typ, op))
 	if a.known() {
-		b = c.require(second, b, a.typ)
+		b = c.requireOperand(second, b, a.typ, a.typ, op)
 	}
 	if copyValues {
 		b = c.checkCopy(second, b, otherWant)
 	}
 	return b
+}
+
+type firstOperand struct {
+	value    expression
+	rejected *checkedType // For 28.7 help only, never recorded as the expression type.
+}
+
+func (c *checker) requireOperatorFirst(node ast.Expr, e expression, want *checkedType) firstOperand {
+	first := firstOperand{value: c.recordBodyExpr(ungroup(node), c.require(node, e, want))}
+	if first.value.bad && e.known() {
+		first.rejected = e.typ
+	}
+	return first
 }
 
 func (c *checker) unary(n *ast.Unary, want *checkedType) expression {
@@ -580,16 +604,20 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 			// Type the nonliteral first. The literal has its own walk.
 			if n.Op.Kind == "*" || n.Op.Kind == "/" {
 				right := c.exprType(n.Right, leftWant)
-				if n.Op.Kind != "/" || !right.typ.vector() {
-					right = c.require(n.Right, right, leftWant)
+				rightWant := leftWant
+				if n.Op.Kind == "/" && right.typ.vector() {
+					rightWant = nil
 				}
-				c.recordBodyExpr(ungroup(n.Right), right)
-				result = c.multiplySecond(n.Op, n.Right, n.Left, right, leftWant, true, true)
+				first := c.requireOperatorFirst(n.Right, right, rightWant)
+				result = c.multiplySecond(n.Op, n.Right, n.Left, first, leftWant, true, true)
 				break
 			}
-			right := c.expr(n.Right, leftWant)
-			left := c.pairSecond(n.Left, leftWant, right, true, false)
-			result = c.numericOperator(n.Op, left, right)
+			right := c.requireOperatorFirst(n.Right, c.exprType(n.Right, leftWant), leftWant)
+			left := c.pairSecond(n.Left, leftWant, right.value, true, false, n.Op.Kind)
+			if right.rejected != nil {
+				c.laneSpreadHelp(n.Right, right.rejected, left.typ, true, n.Op.Kind)
+			}
+			result = c.numericOperator(n.Op, left, right.value)
 			break
 		}
 		if left, ok := ungroup(n.Left).(*ast.Binary); ok && c.literalKind(n.Left) == nonLiteral {
@@ -597,25 +625,27 @@ func (c *checker) binary(n *ast.Binary, want *checkedType) expression {
 			n, want = left, leftWant
 			continue
 		}
-		result = c.binaryAfterLeft(n, want, c.expr(n.Left, leftWant))
+		left := c.requireOperatorFirst(n.Left, c.exprType(n.Left, leftWant), leftWant)
+		result = c.binaryAfterLeft(n, want, left)
 		break
 	}
 
 	for len(stack) != 0 {
-		result = c.recordBodyExpr(n, c.require(n, result, want))
+		left := c.requireOperatorFirst(n, result, want)
 		i := len(stack) - 1
 		n, want = stack[i].node, stack[i].want
 		stack = stack[:i]
-		result = c.binaryAfterLeft(n, want, result)
+		result = c.binaryAfterLeft(n, want, left)
 	}
 	return result
 }
 
-func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression) expression {
+func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, first firstOperand) expression {
+	a := first.value
 	op := n.Op
 	switch op.Kind {
 	case "*", "/":
-		return c.multiplySecond(op, n.Left, n.Right, a, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
+		return c.multiplySecond(op, n.Left, n.Right, first, multiplyWant(want), c.literalKind(n.Right) != nonLiteral, false)
 	case "and", "or":
 		t := primitives["bool"]
 		previous := c.shortCircuit
@@ -631,10 +661,19 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 		a = c.shiftLeft(op, a)
 		return c.operatorResult(a.typ, op, a, b)
 	case "==", "!=", "<", "<=", ">", ">=":
-		want = nil
-		fallthrough
+		b := c.pairSecond(n.Right, nil, a, (c.literalKind(n.Left) != nonLiteral) != (c.literalKind(n.Right) != nonLiteral), false, op.Kind)
+		if a.typ.lanes() && !a.typ.mask() {
+			c.laneComparisonHelp(n.Right, a.typ)
+		}
+		if b.typ.lanes() && !b.typ.mask() {
+			c.laneComparisonHelp(n.Left, b.typ)
+		}
+		return c.numericOperator(op, a, b)
 	case "+", "-", "%", "&", "|", "^":
-		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != nonLiteral) != (c.literalKind(n.Right) != nonLiteral), false)
+		b := c.pairSecond(n.Right, want, a, (c.literalKind(n.Left) != nonLiteral) != (c.literalKind(n.Right) != nonLiteral), false, op.Kind)
+		if first.rejected != nil {
+			c.laneSpreadHelp(n.Left, first.rejected, b.typ, c.literalKind(n.Right) != nonLiteral, op.Kind)
+		}
 		return c.numericOperator(op, a, b)
 	default:
 		panic("unexpected binary operator")
@@ -642,6 +681,14 @@ func (c *checker) binaryAfterLeft(n *ast.Binary, want *checkedType, a expression
 }
 
 func (c *checker) badOperator(op lexer.Token, operands ...expression) expression {
+	if op.Kind == "and" || op.Kind == "or" || op.Kind == "not" {
+		for _, operand := range operands {
+			if operand.typ.mask() {
+				c.error(op.Position, "E4002", "operator not defined for the operand type", maskConditionHelp)
+				return invalid()
+			}
+		}
+	}
 	help := ""
 	for _, operand := range operands {
 		if help = typeParameterHelp(operand.typ); help != "" {
@@ -659,6 +706,29 @@ func (c *checker) numericOperator(op lexer.Token, args ...expression) expression
 		}
 	}
 	t := args[0].typ.underlying()
+	if t.lanes() {
+		result := t
+		valid := false
+		switch op.Kind {
+		case "-", "+", "*", "/":
+			valid = !t.mask()
+		case "==", "!=", "<", "<=", ">", ">=":
+			valid = !t.mask()
+			result = laneTypes[[2]int64{t.length, 1}]
+			if valid {
+				c.registerLane(result)
+			}
+		case "&", "|", "~":
+			valid = t.mask()
+		case "%", "^":
+		default:
+			panic("unexpected lane operator")
+		}
+		if !valid {
+			return c.badOperator(op, args...)
+		}
+		return c.operatorResult(result, op, args...)
+	}
 	result, valid := args[0].typ, t.numeric()
 	switch op.Kind {
 	case "-", "+", "*", "/":

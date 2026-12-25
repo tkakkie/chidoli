@@ -171,6 +171,12 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 				g.emit(fn.Position(), "%s chd_vec_update%d;", typ, width)
 			}
 		}
+		for _, name := range laneFloatNames[:pass.laneFloats] {
+			g.emit(fn.Position(), "float %s __attribute__((vector_size(16)));", name)
+		}
+		for _, name := range laneBitNames[:pass.laneBits] {
+			g.emit(fn.Position(), "int32_t %s __attribute__((vector_size(16)));", name)
+		}
 		for _, callee := range slices.Sorted(maps.Keys(pass.callSlots)) {
 			for _, slot := range pass.callSlots[callee].names {
 				g.emit(fn.Position(), "%s %s;", callee, slot)
@@ -243,6 +249,7 @@ type bodyState struct {
 	calls, userCalls         int
 	live, peak               placeSlots
 	vectorUpdates            [5]string
+	laneFloats, laneBits     int
 	callSlots                map[string]*parameterSlots
 	paramAccess              map[lexer.Position]string
 	blocks                   []exitBlock
@@ -373,7 +380,7 @@ func (g *generator) cType(t check.Type) string {
 			case 1:
 				child = f.typ.Elem()
 			}
-		case check.ResourceKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind, check.HandleKind:
+		case check.ResourceKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.ArenaKind, check.HandleKind, check.LaneKind:
 			// The handle layout does not depend on its element type.
 		default:
 			panic("unexpected C type dependency")
@@ -416,6 +423,11 @@ func (g *generator) nameType(t check.Type) string {
 	var name string
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
+	case check.LaneKind:
+		name = "chd_" + t.LaneName()
+		if g.code != nil {
+			panic("missing C lane typedef")
+		}
 	case check.ResourceKind:
 		name = g.topName(t.NameToken())
 	case check.DistinctKind:
@@ -506,6 +518,12 @@ func (g *generator) emitType(t check.Type) {
 	name := g.typeNames[t]
 	// exhaustiveness: omit UnknownKind parameterKind
 	switch t.Kind() {
+	case check.LaneKind:
+		elem := "float"
+		if t.Mask() {
+			elem = "int32_t"
+		}
+		fmt.Fprintf(&g.types, "typedef struct { %s e[%d]; } %s;\n", elem, t.Length(), name)
 	case check.ResourceKind:
 		base := resourceTag(name) + " *"
 		if g.Replay {
@@ -568,7 +586,7 @@ func scalarConstant(t check.Type) bool {
 	switch t.Underlying().Kind() {
 	case check.BoolKind, check.IntegerKind, check.FloatKind:
 		return true
-	case check.StructKind, check.ArrayKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
+	case check.StructKind, check.ArrayKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind, check.LaneKind:
 		return false
 	default:
 		panic("unexpected constant type")
@@ -577,7 +595,7 @@ func scalarConstant(t check.Type) bool {
 
 func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		return g.scalar(t, v.IntegerBits())
@@ -592,7 +610,7 @@ func (g *generator) formatScalarConstant(t check.Type, v check.Constant) string 
 
 func (g *generator) scalar(t check.Type, bits uint64) string {
 	t = t.Underlying()
-	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
+	// exhaustiveness: omit UnknownKind BoolKind StructKind ArrayKind StringKind SliceKind ListKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind LaneKind
 	switch t.Kind() {
 	case check.IntegerKind:
 		if t.Unsigned() {
@@ -710,6 +728,16 @@ func (g *generator) staticConstant(t check.Type, v check.Constant) string {
 		// Each child costs at least one entry, even when a fill shares it.
 		// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StringKind SliceKind ListKind ArenaKind DistinctKind PoolKind MapKind HandleKind ResourceKind parameterKind
 		switch t.Kind() {
+		case check.LaneKind:
+			if t.Length() > int64(entries) {
+				return false
+			}
+			for i := range int(t.Length()) {
+				member := extend(path, ".e[", strconv.Itoa(i)+"]")
+				if member == nil || !entry(member, g.laneLiteral(t, v, i)) {
+					return false
+				}
+			}
 		case check.StructKind:
 			if v.Len() > entries {
 				return false
@@ -793,6 +821,12 @@ func (g *generator) initialize(t check.Type, v check.Constant, place string) {
 			return fmt.Appendf(out, "%s\n", place.store(g.formatScalarConstant(t, v)))
 		}
 		if v.IsZero() {
+			return out
+		}
+		if t.Kind() == check.LaneKind {
+			for i := range int(t.Length()) {
+				out = fmt.Appendf(out, "%s.e[%d] = %s;\n", place.lvalue(), i, g.laneLiteral(t, v, i))
+			}
 			return out
 		}
 		name := g.constants[v]
@@ -880,7 +914,7 @@ func pointerParam(mode lexer.Kind, t check.Type) bool {
 	switch t.Kind() {
 	case check.ResourceKind, check.SliceKind, check.StringKind:
 		return false
-	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind, check.MapKind:
+	case check.UnknownKind, check.BoolKind, check.IntegerKind, check.FloatKind, check.StructKind, check.ArrayKind, check.ListKind, check.ArenaKind, check.UnionKind, check.DistinctKind, check.OptionKind, check.ResultKind, check.PoolKind, check.HandleKind, check.MapKind, check.LaneKind:
 		return mode != "" && mode != "move"
 	default:
 		panic("unexpected parameter type")
@@ -1052,7 +1086,7 @@ func (g *generator) copyParams(fn *ast.Function) {
 		member := "chd_args->" + name
 		// exhaustiveness: omit DistinctKind parameterKind
 		switch t.Underlying().Kind() {
-		case check.ResourceKind, check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind:
+		case check.ResourceKind, check.BoolKind, check.ArrayKind, check.StructKind, check.UnionKind, check.OptionKind, check.ResultKind, check.HandleKind, check.LaneKind:
 			if !pointerParam(p.Mode.Kind, t) {
 				g.paramAccess[p.Name.Position] = member
 				continue

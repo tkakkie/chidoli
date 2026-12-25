@@ -135,11 +135,14 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			panic("unexpected copy classification")
 		}
 	case builtin.Zeroed, builtin.Filled:
+		if want == selectConditionType || want == assertConditionType {
+			want = primitives["bool"]
+		}
 		if want == nil {
 			c.error(n.Callee.Position, "E4009", "cannot determine type", "")
 			c.uncheckedArguments(n)
 			return invalid()
-		} else if b.Op == builtin.Filled && want != unknown && !want.array() {
+		} else if b.Op == builtin.Filled && want != unknown && !want.array() && !want.lanes() {
 			c.error(n.Callee.Position, "E4001", "filled requires an array type", "")
 			c.uncheckedArguments(n)
 			return invalid()
@@ -155,7 +158,7 @@ func (c *checker) constantBuiltinCall(n *ast.Call, b builtin.Function, want *che
 			return immediate(want, zero(want))
 		}
 		elem := unknown
-		if want.array() {
+		if want.array() || want.lanes() {
 			elem = want.elem
 		}
 		return computed(want, []expression{c.builtinArgument(n, b, 0, elem, true)}, func(v []*value) *value {

@@ -1,0 +1,410 @@
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+	"github.com/tkakkie/chidoli/compiler/parser"
+)
+
+func TestLaneRemainingChecks(t *testing.T) {
+	checkAnchors(t, `fn main() {
+    var xs: [9]f32 = zeroed()
+    let v = |load8(xs, 1) // bounds check
+    |store8(mut xs, 0, v) // bounds check
+    print(v[0])
+    print(v|[8]) // bounds check
+    for i in 0..8 {
+        print(v[i])
+    }
+    let i = clock_ns()
+    print(v|[i]) // bounds check
+}
+`)
+}
+
+func TestLaneRecordReplay(t *testing.T) {
+	bin := testCLI(t)
+	linkDir(t)
+	const src = `fn main() {
+    var data: [9]f32 = zeroed()
+    let a: f32x8 = filled(f32(clock_ns()))
+    let b: f32x8 = filled(f32(clock_ns()))
+    let m = a < b
+    let v = select(m & ~zeroed_mask(), b, a)
+    store8(mut data, 1, v)
+    let result = load8(data, 1)
+    print(result[7])
+    print(count_of(m))
+}
+
+fn zeroed_mask() -> boolx8 {
+    return zeroed()
+}
+`
+	recordRun(t, bin, src, 0, "1000\n8\n", "", "--virtual-clock", "--record", "r")
+	recordRun(t, bin, src, 0, "1000\n8\n", "", "--replay", "r")
+}
+
+func TestLaneHeader(t *testing.T) {
+	const source = `extern "receive" fn receive(xs: ref []f32)
+
+fn main() {
+    var xs: [4]f32 = zeroed()
+    let v = load4(xs, 0)
+    store4(mut xs, 0, v)
+    receive(xs)
+}
+`
+	got := checkHeaderText(t, "lanes.chi", source)
+	want := checkHeaderText(t, "scalar.chi", "extern \"receive\" fn receive(xs: ref []f32)\n\nfn main() {}\n")
+	if got != want || !strings.Contains(got, "receive(const float *") {
+		t.Fatalf("C header with lanes = %q, want external slice declaration in %q", got, want)
+	}
+	for _, arg := range []string{"ref f32x4", "ref [1]f32x8", "ref []boolx4", "ref Box"} {
+		source := "struct Box {\n    mask: boolx8\n}\n\nextern \"receive\" fn receive(xs: " + arg + ")\n\nfn main() {}\n"
+		var out, stderr bytes.Buffer
+		if exit := checkSource(options{source: "lanes.chi", cHeader: true}, []byte(source), &out, &stderr); exit != 1 ||
+			out.Len() != 0 || !strings.Contains(stderr.String(), "error[E4020]") {
+			t.Errorf("%s header exit %d, stdout %q, stderr %q", arg, exit, &out, &stderr)
+		}
+	}
+}
+
+func TestLaneStoreStopsBeforeWriting(t *testing.T) {
+	const source = `fn write_signed(xs: mut []f32, i: i64) {
+    store8(mut xs, i, filled(99.0))
+}
+
+fn write_unsigned(xs: mut []f32, i: u64) {
+    store4(mut xs, i, filled(99.0))
+}
+
+fn main() {}
+`
+	tokens, diagnostic := lexer.Scan([]byte(source))
+	if diagnostic != nil {
+		t.Fatal(diagnostic)
+	}
+	tree, diagnostic := parser.Parse(tokens)
+	if diagnostic != nil {
+		t.Fatal(diagnostic)
+	}
+	var code strings.Builder
+	code.WriteString("#define main chidoli_original_main\n")
+	if _, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code); ds != nil || err != nil {
+		t.Fatalf("translate: %v, %v", ds, err)
+	}
+	// Let the real run-time stop end the child, then inspect the shared
+	// storage from its parent.
+	code.WriteString(`
+#undef main
+#include <sys/wait.h>
+
+int main(void) {
+    float *p = mmap(NULL, 8 * sizeof *p, PROT_READ | PROT_WRITE,
+                    MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (p == MAP_FAILED) return 1;
+    for (int i = 0; i < 8; ++i) p[i] = (float)i;
+    for (int mode = 0; mode < 3; ++mode) {
+        pid_t child = fork();
+        if (child < 0) return 2;
+        if (child == 0) {
+            if (mode == 2) {
+                chdu_write_unsigned(&(chd_params_write_unsigned){{p, 8}, UINT64_MAX});
+            } else {
+                chdu_write_signed(&(chd_params_write_signed){{p, 8}, mode == 0 ? 1 : -1});
+            }
+            _Exit(3);
+        }
+        int status;
+        if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status) != 101)
+            return 4;
+        for (int i = 0; i < 8; ++i) if (p[i] != (float)i) return 5;
+    }
+    return 0;
+}
+`)
+	dir := t.TempDir()
+	path := testFile(t, filepath.Join(dir, "lanes.c"), code.String(), 0600)
+	exe := filepath.Join(dir, "program")
+	flags := append(cCompilerFlags(true, unknownCompiler, runtime.GOARCH), path, "-o", exe, "-lm")
+	if out, err := exec.Command(compilerName(), flags...).CombinedOutput(); err != nil {
+		t.Fatalf("compile: %v: %s", err, out)
+	}
+	out, err := exec.Command(exe).CombinedOutput()
+	if err != nil || strings.Count(string(out), "stop[R0201] lanes.chi:") != 3 {
+		t.Fatalf("store harness: %v: %s", err, out)
+	}
+}
+
+func TestLanesMatchScalarFloat(t *testing.T) {
+	linkDir(t)
+	testFile(t, "bits.c", `#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+int64_t offset(const float *p, int64_t n) {
+    (void)n;
+    return (uintptr_t)(p + 1) % 16 == 0 ? 2 : 1;
+}
+
+static uint32_t next_bits(uint32_t *state) {
+    *state = *state * UINT32_C(1664525) + UINT32_C(1013904223);
+    return *state;
+}
+
+void fill_pair(float *a, int64_t na, float *b, int64_t nb, int64_t i, int64_t j, int64_t seed) {
+    (void)na;
+    (void)nb;
+    const uint32_t special_a[8] = {0x45800800, 0x80000000, 1, 0x00800000, 0x7f800000, 0xff800000, 0x7fc00000, 0};
+    const uint32_t special_b[8] = {0x45800800, 0, 0x40000000, 0x3f000000, 0, 0xff800000, 0x3f800000, 0x80000000};
+    uint32_t state = (uint32_t)seed;
+    for (int k = 0; k < 8; ++k) {
+        uint32_t x = seed ? next_bits(&state) : special_a[k];
+        uint32_t y = seed ? next_bits(&state) : special_b[k];
+        if (seed == 129 && k == 2) {
+            x = 0x7fc01234;
+            y = 0x7fc05678;
+        }
+        memcpy(a + i + k, &x, sizeof x);
+        memcpy(b + j + k, &y, sizeof y);
+    }
+}
+
+bool identical(float a, float b) {
+    return memcmp(&a, &b, sizeof a) == 0;
+}
+
+bool same_bits(float a, float b) {
+    return (isnan(a) && isnan(b)) || identical(a, b);
+}
+`, 0600)
+	const source = `extern "offset" fn offset(xs: ref []f32) -> i64
+
+extern "fill_pair" fn fill_pair(a: mut []f32, b: mut []f32, i: i64, j: i64, seed: i64)
+
+extern "identical" fn identical(a: f32, b: f32) -> bool
+
+extern "same_bits" fn same_bits(a: f32, b: f32) -> bool
+
+fn main() {
+    var a: [11]f32 = zeroed()
+    var b: [11]f32 = zeroed()
+    var dst: [11]f32 = zeroed()
+    let i = offset(a)
+    let j = offset(b)
+    let d = offset(dst)
+    for seed in 0..130 {
+        fill_pair(mut a, mut b, i, j, seed)
+        let x = load%[1]d(a, i)
+        let y = load%[1]d(b, j)
+        let sum = x + y
+        let sub = x - y
+        let mul = x * y
+        let div = x / y
+        let neg = -x
+        let root = sqrt(x)
+        let fused = x * y + x
+        let lt = x < y
+        let eq = x == y
+        let ne = x != y
+        let le = x <= y
+        let gt = x > y
+        let ge = x >= y
+        let both = le & ge
+        let either = lt | gt
+        let inverse = ~lt
+        let chosen = select(lt, x, y)
+        let other = select(inverse, x, y)
+        store%[1]d(mut dst, d, fused)
+        for k in 0..%[1]d {
+            let p = a[i + k]
+            let q = b[j + k]
+            assert(same_bits(sum[k], p + q))
+            assert(same_bits(sub[k], p - q))
+            assert(same_bits(mul[k], p * q))
+            assert(same_bits(div[k], p / q))
+            assert(same_bits(neg[k], -p))
+            assert(same_bits(root[k], sqrt(p)))
+            assert(same_bits(dst[d + k], p * q + p))
+            assert(lt[k] == (p < q))
+            assert(eq[k] == (p == q))
+            assert(ne[k] == (p != q))
+            assert(le[k] == (p <= q))
+            assert(gt[k] == (p > q))
+            assert(ge[k] == (p >= q))
+            assert(both[k] == (p <= q and p >= q))
+            assert(either[k] == (p < q or p > q))
+            assert(inverse[k] == (not (p < q)))
+            assert(identical(chosen[k], select(p < q, p, q)))
+            assert(identical(other[k], select(p < q, q, p)))
+        }
+        assert(dst[d - 1] == 0.0)
+        assert(dst[d + %[1]d] == 0.0)
+    }
+}
+`
+	for _, width := range []int{4, 8} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			runProgram(t, fmt.Sprintf(source, width), "", "", "--sanitize", "--link", "bits.c")
+		})
+	}
+}
+
+// 28.1, 28.4 and 28.5. Observe the sign of zero and every mask lane.
+func TestLaneValues(t *testing.T) {
+	const data = "let pairs: [2]f32x4 = [zeroed(), filled(1.0)]\n"
+	const negative = "let neg: f32x4 = filled(-0.0)\n"
+	const checks = `    for k in 0..4 {
+        print(pairs[0][k])
+        print(pairs[1][k])
+        print(1.0 / neg[k])
+    }
+}
+`
+	want := strings.Repeat("0\n1\n-inf\n", 4)
+	for _, tc := range []struct{ name, source, output string }{
+		{"global", data + negative + "\nfn main() {\n" + checks, want},
+		{"local", "fn main() {\n    " + data + "    " + negative + checks, want},
+		{"constant operations", `let zero: f32x4 = zeroed()
+let minus: f32x4 = -zero
+let big: f32x4 = filled(16777216.0)
+let one: f32x4 = filled(1.0)
+let rounded: f32x4 = big + one - big
+let all: boolx4 = filled(true)
+let same: boolx4 = one == one
+
+fn main() {
+    print(1.0 / minus[3])
+    print(rounded[3])
+    print(count_of(~all))
+    print(count_of(~same))
+}
+`, "-inf\n0\n0\n0\n"},
+		{"calls and indexed update", `fn twice(v: f32x8) -> f32x8 {
+    return v + v
+}
+
+fn less(a: f32x8, b: f32x8) -> boolx8 {
+    return a < b
+}
+
+fn update(xs: mut []f32x8, i: i64, a: f32x8, b: f32x8) {
+    xs[i] += select(less(a, b), twice(a + b), twice(b - a)) + twice(a)
+}
+
+fn main() {
+    let a: [8]f32 = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]
+    let b: [8]f32 = [8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0]
+    var xs: [2]f32x8 = [load8(a, 0), load8(b, 0)]
+    let x = xs[0]
+    let y = xs[1]
+    update(mut xs, 1, x, y)
+    print(xs[1][1])
+    print(xs[1][7])
+}
+`, "25\n3\n"},
+		{"groups and mask", `fn main() {
+    let xs: [5]f32 = [0.0, 1.0, 2.0, 3.0, 4.0]
+    let i: u64 = 1
+    let a = load4(xs, (i))
+    let b: f32x4 = filled(3.0)
+    let m = a < b
+    let v = select((m), a, b)
+    let repeated: boolx4 = filled(m[0])
+    print(count_of(~repeated))
+    for k in 0..4 {
+        print(v[k])
+    }
+}
+`, "0\n1\n2\n3\n3\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, tc.source, tc.output, "", "--sanitize")
+		})
+	}
+}
+
+// 11.8 and 28.6. The local vectors are no part of the cost of 11.3, so the
+// unoptimized frame of each operator has to stay within its limit.
+func TestLaneStackFrames(t *testing.T) {
+	const count = 100
+	for _, width := range []int{4, 8} {
+		run := func(name, source string, loops int) {
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				tokens, d := lexer.Scan([]byte(source))
+				if d != nil {
+					t.Fatal(d.Format("lanes.chi"))
+				}
+				tree, d := parser.Parse(tokens)
+				if d != nil {
+					t.Fatal(d.Format("lanes.chi"))
+				}
+				var code bytes.Buffer
+				frames, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code)
+				if ds != nil || err != nil {
+					t.Fatalf("translate: %v, %v", ds, err)
+				}
+				dir := t.TempDir()
+				path := testFile(t, filepath.Join(dir, "lanes.c"), code.String(), 0600)
+				args := append(cCompilerFlags(false, unknownCompiler, runtime.GOARCH), "-O0", "-c", path, "-o", filepath.Join(dir, "lanes.o"))
+				if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
+					t.Fatalf("compile: %v: %s", err, out)
+				}
+				usage := make(map[string]stackUsage)
+				if err := checkStackReport(filepath.Join(dir, "lanes.su"), path, frames, usage); err != nil {
+					t.Fatal(err)
+				}
+				u := usage["chdu_work"]
+				t.Logf("frame including call allowance = %d, limit = %d", u.total, 4*frames.Costs["chdu_work"])
+				if !u.exact || u.err != nil {
+					t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
+				}
+				if got := strings.Count(code.String(), "for (int64_t chdu_i = "); got != loops {
+					t.Fatalf("got %d loop copies, want %d", got, loops)
+				}
+			})
+		}
+		for _, stmt := range []string{"a += b", "a = -a", "a = a / b", "m = a < b", "m &= n", "m = ~m", "m = m | n",
+			"a = select(m, a, b)", "m = select(m, n, m)", "m = select(a < b, m, ~n)", "a = sqrt(a)", "a = filled(b[1])", "print(count_of(m))"} {
+			source := fmt.Sprintf("fn work(a: mut f32x%[1]d, b: f32x%[1]d, m: mut boolx%[1]d, n: boolx%[1]d) {\n", width) +
+				strings.Repeat("    "+stmt+"\n", count) + "}\n\nfn main() {}\n"
+			run(fmt.Sprintf("%s %d", stmt, width), source, 0)
+		}
+		for _, tc := range []struct{ kind, stmt string }{
+			{"f32", "xs[i] += b"},
+			{"bool", "xs[i] &= b"},
+		} {
+			typ := fmt.Sprintf("%sx%d", tc.kind, width)
+			for _, repeats := range []int{count, 16, 17} {
+				source := fmt.Sprintf(`struct P {
+    x: f32
+}
+
+fn work(ps: mut soa []P, xs: mut []%[1]s, b: %[1]s, n: i64) {
+    for i in 0..n {
+        ps[i].x = 1.0
+%[2]s    }
+}
+
+fn main() {}
+`, typ, strings.Repeat("        "+tc.stmt+"\n", repeats))
+				loops := 1
+				if repeats <= 16 {
+					loops = 2
+				}
+				run(fmt.Sprintf("column %s %d", typ, repeats), source, loops)
+			}
+		}
+	}
+}

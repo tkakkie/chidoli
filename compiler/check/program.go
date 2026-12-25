@@ -37,11 +37,20 @@ const (
 	DistinctKind = distinctKind
 	OptionKind   = optionKind
 	ResultKind   = resultKind
+	LaneKind     = laneKind
 )
 
 func BoolType() Type            { return Type{primitives["bool"]} }
 func VectorType(width int) Type { return Type{vectors[width]} }
+func MaskType(width int64) Type { return Type{laneTypes[[2]int64{width, 1}]} }
 
+func (t Type) Mask() bool { return t.t.mask() }
+func (t Type) LaneName() string {
+	if !t.t.lanes() {
+		panic("expected a lane or mask type")
+	}
+	return t.t.declaredName
+}
 func (t Type) PrimitiveName() string {
 	if !t.t.numeric() && t.t.kind != boolKind {
 		panic("expected a primitive type")
@@ -69,7 +78,7 @@ func (t Type) UseNumber() int {
 	return 0
 }
 func (t Type) NameToken() lexer.Token {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind mapKind handleKind parameterKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind arrayKind stringKind sliceKind listKind arenaKind optionKind resultKind poolKind mapKind handleKind parameterKind laneKind
 	switch t.t.kind {
 	case unionKind:
 		return t.t.union.Name
@@ -290,7 +299,7 @@ func (b *Body) Expression(e ast.Expr) Expression {
 	return Expression{Type{b.concrete(x.typ)}, x.number, x.place, x.borrowed, x.stable, swizzle, member}
 }
 
-func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checkedType) {
+func builtinParam(param builtin.Param) (lexer.Kind, *checkedType) {
 	switch param {
 	case builtin.Value:
 		return "", nil
@@ -311,15 +320,24 @@ func builtinParam(param builtin.Param, bytes *checkedType) (lexer.Kind, *checked
 	case builtin.MutMap:
 		return "mut", anyMap
 	case builtin.RefUTF8:
-		return "ref", bytes
+		return "ref", nil
+	case builtin.RefFloats:
+		return "ref", nil
+	case builtin.MutFloats:
+		return "mut", nil
 	default:
 		panic("unexpected builtin parameter")
 	}
 }
 
 func (p *Program) BuiltinParam(b builtin.Function, i int, arg Type) (lexer.Kind, Type) {
-	mode, typ := builtinParam(b.Param(i), p.byteSlice)
+	param := b.Param(i)
+	mode, typ := builtinParam(param)
 	switch {
+	case param == builtin.RefUTF8:
+		return mode, Type{p.byteSlice}
+	case param == builtin.RefFloats || param == builtin.MutFloats:
+		return mode, Type{p.floatSlice}
 	case mode == "" && b.BorrowString && arg.Kind() == stringKind:
 		return "ref", arg
 	case typ == anyList || typ == anyPool || typ == anyPoolOrMap || typ == anyListOrMap || typ == anyMap:
@@ -345,7 +363,7 @@ func (t Type) CaseCount() int {
 
 // Tags are declaration indices, including cases without storage (5.5).
 func (p *Program) Payload(t Type, tag int) Type {
-	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind
+	// exhaustiveness: omit unknownKind boolKind integerKind floatKind structKind arrayKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind laneKind
 	switch t.t.kind {
 	case unionKind:
 		if t.t.generic != nil {

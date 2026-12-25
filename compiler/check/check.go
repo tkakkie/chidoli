@@ -78,6 +78,7 @@ const (
 	optionKind
 	resultKind
 	parameterKind
+	laneKind
 )
 
 func (t *checkedType) underlying() *checkedType {
@@ -96,7 +97,7 @@ func (t *checkedType) view() bool {
 	switch t.kind {
 	case stringKind, sliceKind, listKind, mapKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arrayKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, parameterKind, laneKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -118,7 +119,7 @@ func (t *checkedType) valueOrUnknown() bool {
 		return !t.poolStruct
 	case optionKind, resultKind:
 		return !t.owns()
-	case unknownKind, boolKind, integerKind, floatKind, arrayKind, handleKind, unionKind, distinctKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, arrayKind, handleKind, unionKind, distinctKind, parameterKind, laneKind:
 		return true
 	default:
 		panic("unexpected type kind")
@@ -129,7 +130,7 @@ func (t *checkedType) indexable() bool {
 	switch t.kind {
 	case arrayKind, stringKind, sliceKind, listKind:
 		return true
-	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, mapKind, parameterKind:
+	case unknownKind, boolKind, integerKind, floatKind, structKind, arenaKind, unionKind, resourceKind, distinctKind, optionKind, resultKind, poolKind, handleKind, mapKind, parameterKind, laneKind:
 		return false
 	default:
 		panic("unexpected type kind")
@@ -142,6 +143,9 @@ var namedBuiltinTypes = func() map[string]*checkedType {
 	types := map[string]*checkedType{ast.StringName: stringType, ast.ArenaName: arenaType}
 	for _, t := range vectors[2:] {
 		types[t.record.Name.Text] = t
+	}
+	for _, t := range laneTypes {
+		types[t.declaredName] = t
 	}
 	return types
 }()
@@ -188,6 +192,8 @@ type Program struct {
 	fieldIndex     map[*ast.Struct]map[string]int
 	types          map[ast.Type]*checkedType
 	byteSlice      *checkedType // Set only for translation. Analysis uses byteSliceType().
+	floatSlice     *checkedType // Interned on first use of a lane transfer.
+	usedLanes      map[*checkedType]bool
 	externs        []*ast.Extern
 	globals        map[*ast.Binding]*global
 	bodies         map[*ast.Function]*Body
@@ -889,6 +895,9 @@ func (c *checker) resolveOne(node ast.Type, position typePosition) *checkedType 
 		}
 	}
 	facts[node] = t
+	if t.kind == laneKind {
+		c.registerLane(t)
+	}
 	if c.body != nil && c.generics[c.current] != nil {
 		c.body.noteLayout(t)
 	}

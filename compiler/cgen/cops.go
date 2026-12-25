@@ -102,6 +102,9 @@ func (g *generator) expression(e ast.Expr) string {
 			return g.storage(at, t, g.scalar(t, info.Number))
 		}
 		a := g.operand(n.Value, false)
+		if t.Kind() == checker.LaneKind {
+			return g.laneOperator(n.Op, t, a, "")
+		}
 		switch n.Op.Kind {
 		case "not":
 			return g.storage(at, t, "!"+a)
@@ -325,7 +328,7 @@ descend:
 				reset(cLvalue(temp))
 				continue
 			}
-			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind MapKind ResourceKind parameterKind
+			// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind ArenaKind UnionKind DistinctKind OptionKind ResultKind HandleKind PoolKind MapKind ResourceKind parameterKind LaneKind
 			switch base.Kind() {
 			case checker.ArrayKind:
 				designator.Reset()
@@ -430,6 +433,8 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 	var length, elements string
 	// exhaustiveness: omit UnknownKind BoolKind IntegerKind FloatKind StructKind ArenaKind UnionKind DistinctKind OptionKind ResultKind PoolKind MapKind HandleKind ResourceKind parameterKind
 	switch base.Kind() {
+	case checker.LaneKind:
+		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
 	case checker.ArrayKind:
 		length, elements = strconv.FormatInt(base.Length(), 10), ".e["
 		if place.wrapper != "" {
@@ -462,6 +467,9 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 	designator.WriteString(elements)
 	designator.WriteString(i)
 	designator.WriteByte(']')
+	if base.Mask() {
+		designator.WriteString(" != 0")
+	}
 	return cPlace{}
 }
 
@@ -472,6 +480,9 @@ func (g *generator) checkedArithmetic(t checker.Type, at lexer.Position, op, a, 
 }
 
 func (g *generator) binaryCode(op lexer.Token, t, right checker.Type, a, b string) string {
+	if t.Kind() == checker.LaneKind {
+		return g.laneOperator(op, t, a, b)
+	}
 	if t.VectorWidth() != 0 {
 		return g.vectorOperator(op, t, a, b, true, right.VectorWidth() != 0)
 	}
@@ -645,6 +656,9 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	case builtin.Cross:
 		return g.crossCode(at, t, args[0], args[1])
 	case builtin.Sqrt:
+		if t.Kind() == checker.LaneKind {
+			return g.laneResult(at, t, func(i string) string { return "__builtin_sqrtf(" + lane(args[0], i) + ")" })
+		}
 		name := "sqrt"
 		if t.Bits() == 32 {
 			name = "sqrtf"
@@ -703,7 +717,15 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		g.emit(at, "%s", cLvalue(args[0]+"->len").store("0"))
 	case builtin.Assert:
 		g.guard("!"+args[0], "R0301", at, "assertion failed")
+	case builtin.LaneLoad, builtin.LaneStore:
+		index := g.body.Expression(n.Args[1].Value).Type
+		return g.laneTransfer(at, b, index.Unsigned(), t, args)
+	case builtin.MaskReduce:
+		return g.maskReduce(at, t, g.body.Expression(n.Args[0].Value).Type.Length(), b.Operator, args[0])
 	case builtin.Select:
+		if g.body.Expression(n.Args[0].Value).Type.Mask() {
+			return g.laneGroups(at, t, true, "", args[1], args[2], args[0])
+		}
 		return g.storage(at, t, fmt.Sprintf("%s ? %s : %s", args[0], args[1], args[2]))
 	case builtin.Copy:
 		// The operand's materialization is the copy's result temporary.
@@ -711,6 +733,13 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 	case builtin.Zeroed:
 		return g.zeroed(at, t)
 	case builtin.Filled:
+		if t.Kind() == checker.LaneKind {
+			value := args[0]
+			if t.Mask() {
+				value = "-(int32_t)" + value
+			}
+			return g.laneResult(at, t, func(string) string { return value })
+		}
 		if t.Length() == 0 {
 			return g.zeroed(at, t)
 		}
@@ -751,7 +780,7 @@ func (g *generator) zeroed(at lexer.Position, t checker.Type) string {
 		return g.storage(at, t, "0.0")
 	case checker.IntegerKind:
 		return g.storage(at, t, "0")
-	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind, checker.HandleKind:
+	case checker.ArrayKind, checker.StructKind, checker.UnionKind, checker.OptionKind, checker.ResultKind, checker.HandleKind, checker.LaneKind:
 		r := g.storage(at, t, "")
 		g.emit(at, "__builtin_memset(%s, 0, sizeof %s);", cLvalue(r).address(), r)
 		return r

@@ -16,9 +16,16 @@ func (c *checker) sliceType(elem *checkedType) *checkedType {
 // builtinArgument uses want and copyValue only for parameters without a mode.
 func (c *checker) builtinArgument(n *ast.Call, b builtin.Function, i int, want *checkedType, copyValue bool) expression {
 	arg, param := n.Args[i], b.Param(i)
-	mode, typ := builtinParam(param, nil)
+	mode, typ := builtinParam(param)
 	if param == builtin.RefUTF8 {
 		typ = c.byteSliceType()
+	}
+	if param == builtin.RefFloats || param == builtin.MutFloats {
+		if c.floatSlice == nil {
+			c.floatSlice = c.sliceType(primitives["f32"])
+			c.compositeTypes = append(c.compositeTypes, c.floatSlice)
+		}
+		typ = c.floatSlice
 	}
 	if mode != "" {
 		return c.borrowArgument(arg, typ, nil, mode == "mut", param == builtin.RefUTF8)
@@ -46,6 +53,8 @@ func (c *checker) bodyCall(n *ast.Call, want *checkedType, statement bool) expre
 	if !userFunction && b.Op == builtin.Unknown && conversion == nil {
 		if t := namedBuiltinTypes[name]; t.vector() {
 			c.error(n.Callee.Position, "E3005", "name used in the wrong role: "+name, vectorCallHelp(t))
+		} else if t.lanes() {
+			c.error(n.Callee.Position, "E3005", "name used in the wrong role: "+name, laneCallHelp(t))
 		} else {
 			c.wrongName(n.Callee)
 		}
@@ -137,10 +146,10 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 	case builtin.Sqrt:
 		arg := c.unmarkedArgument(n.Args[0], want, false)
 		if arg.known() {
-			if arg.typ.kind == floatKind {
+			if arg.typ.kind == floatKind || arg.typ.lanes() && !arg.typ.mask() {
 				return expression{typ: arg.typ}
 			}
-			c.error(anchor(n.Args[0].Value), "E4001", "sqrt requires f32 or f64", "")
+			c.error(anchor(n.Args[0].Value), "E4001", "sqrt requires f32, f64 or floating-point lanes", "")
 		}
 	case builtin.OptionOr:
 		return c.constructor(n.Callee, n.Args, entry, want)
@@ -150,7 +159,24 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.error(anchor(n.Args[0].Value), "E4001", "print requires a primitive value or string", typeParameterHelp(arg.typ))
 		}
 	case builtin.Assert:
-		c.builtinArgument(n, entry, 0, primitives["bool"], false)
+		c.builtinArgument(n, entry, 0, assertConditionType, false)
+	case builtin.LaneLoad, builtin.LaneStore:
+		return c.laneTransfer(n, entry)
+	case builtin.MaskReduce:
+		// As for loads, only an error in the argument invalidates the result.
+		before := c.errorCount
+		arg := c.builtinArgument(n, entry, 0, nil, false)
+		if c.errorCount != before {
+			return invalid()
+		}
+		if arg.known() && !arg.typ.mask() {
+			c.error(anchor(n.Args[0].Value), "E4001", "expected a mask", "")
+			return invalid()
+		}
+		if entry.Operator == "+" {
+			return expression{typ: primitives["i64"]}
+		}
+		return expression{typ: primitives["bool"]}
 	case builtin.Clock:
 		return expression{typ: primitives["i64"]}
 	case builtin.Select:
@@ -159,13 +185,23 @@ func (c *checker) builtinCall(n *ast.Call, entry builtin.Function, want *checked
 			c.uncheckedArguments(n)
 			return invalid()
 		}
-		cond := c.builtinArgument(n, entry, 0, primitives["bool"], false)
+		before := c.errorCount
+		cond := c.builtinArgument(n, entry, 0, selectConditionType, false)
 		a, b := c.argumentPair(n.Args[1], n.Args[2], want, true)
 		if want == nil && a.known() && b.known() && !a.typ.valueOrUnknown() {
 			c.error(anchor(n.Args[1].Value), "E4001", "select requires a value type", "")
 			return invalid()
 		}
-		if cond.known() && a.known() && b.known() {
+		if a.known() && b.known() && cond.known() && cond.typ.mask() &&
+			(!a.typ.lanes() || a.typ.length != cond.typ.length) {
+			first := n.Args[1].Value
+			if c.literalKind(first) != nonLiteral && c.literalKind(n.Args[2].Value) == nonLiteral {
+				first = n.Args[2].Value
+			}
+			c.error(anchor(first), "E4001", "expected lanes or a mask of the same width", "")
+			return invalid()
+		}
+		if c.errorCount == before && a.known() && b.known() {
 			return expression{typ: a.typ}
 		}
 	case builtin.Saturating, builtin.Wrapping:
@@ -236,15 +272,7 @@ func (c *checker) rowCall(n *ast.Call, b builtin.Function) expression {
 	}
 	switch b.Op {
 	case builtin.PoolIndex:
-		arg := n.Args[1]
-		if !c.argumentMode(arg, false) {
-			return invalid()
-		}
-		i := c.defaultExpr(arg.Value, primitives["i64"])
-		if i.known() && !i.typ.integer() {
-			c.error(anchor(arg.Value), "E4001", "expected an integer index", "")
-			return invalid()
-		}
+		i := c.indexArgument(n.Args[1])
 		if i.known() && p.known() {
 			return expression{typ: key}
 		}
