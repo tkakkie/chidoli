@@ -1,6 +1,9 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/internal/builtin"
+)
 
 func (c *checker) cycles(decls []ast.Decl) []ast.Decl {
 	containment := make(map[ast.Decl][]ast.Decl)
@@ -147,11 +150,12 @@ func (c *checker) typeReferences(t ast.Type, length, element, viewElement func(a
 		case *ast.SliceType:
 			t, element = n.Elem, viewElement
 		case *ast.AppliedType:
-			switch n.Name.Unqualified() {
-			case ast.ListName, ast.PoolName, ast.HandleName, ast.MapName:
-				element = viewElement
-			case ast.OptionName, ast.ResultName:
-			default:
+			info := builtin.Types[n.Name.Unqualified()]
+			if info.Arity != 0 {
+				if !info.StoresArgs {
+					element = viewElement
+				}
+			} else {
 				d := c.dependency(n.Name)
 				if g := c.generics[d]; g != nil && g.fn == nil && len(g.params) == len(n.Args) && element != nil {
 					element(d)
