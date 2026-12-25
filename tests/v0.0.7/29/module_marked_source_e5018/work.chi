@@ -1,0 +1,4 @@
+@noalloc
+pub fn grow() {
+    arena a(64) {}
+}

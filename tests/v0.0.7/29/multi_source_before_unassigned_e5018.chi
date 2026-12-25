@@ -1,0 +1,12 @@
+// rule: 29.3, 8.1, 13.3
+// expect: compile-error E5018 line 5 column 5
+@noalloc
+fn f() {
+    arena a(64) {}
+    let x: i64
+    print(x)
+}
+
+fn main() {
+    f()
+}

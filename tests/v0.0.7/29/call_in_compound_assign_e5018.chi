@@ -1,0 +1,17 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 11 column 10
+fn make() -> i64 {
+    arena a(64) {}
+    return 1
+}
+
+@noalloc
+fn f() -> i64 {
+    var x: i64 = 0
+    x += make()
+    return x
+}
+
+fn main() {
+    print(f())
+}
