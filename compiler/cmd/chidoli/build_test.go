@@ -456,6 +456,46 @@ func TestBuildWritesInPlaceInReadOnlyDirectory(t *testing.T) {
 	}
 }
 
+// 11.8, 12.2, 14.9. Verify the second translation matches --emit-c before
+// using its frame metadata to rebuild the emitted file with the standard flags.
+func rebuildEmittedC(t *testing.T, opts options, source, exe string) {
+	t.Helper()
+	program, diagnostic, err := loadProgram(opts.source, []byte(source), nil)
+	if diagnostic != nil || err != nil {
+		t.Fatalf("load %s for frame metadata: %v, %v", opts.source, diagnostic, err)
+	}
+	var translated bytes.Buffer
+	frames, diagnostic, err := translateSource(opts, program, func() (io.Writer, error) {
+		return &translated, nil
+	})
+	if diagnostic != nil || err != nil {
+		t.Fatalf("translate %s for frame metadata: %v, %v", opts.source, diagnostic, err)
+	}
+	emitted, err := os.ReadFile(opts.emitC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(emitted, translated.Bytes()) {
+		t.Fatalf("emitted C %s differs from the second translation", opts.emitC)
+	}
+	cc, signals := compilerName(), interrupts(nil)
+	var stderr bytes.Buffer
+	family, code, err := signals.cCompilerFamily(cc, filepath.Dir(opts.emitC), &stderr)
+	if code != 0 || err != nil {
+		t.Fatalf("identify C compiler: exit %d, %v\n%s", code, err, &stderr)
+	}
+	flags := cCompilerFlags(false, family, runtime.GOARCH)
+	code, err, stackErr := signals.compileCheckedC(cc, opts.emitC, exe, generatedCFlags(flags, family), flags, &stderr, frames, opts.links...)
+	if stackErr != nil {
+		t.Fatalf("rebuild stack check: %v", stackErr)
+	}
+	if code != 0 || err != nil {
+		t.Fatalf("rebuild: exit %d, %v\n%s", code, err, &stderr)
+	}
+}
+
+// 11.8, 14.9. Instrumented runtime tests add C functions or replace main.
+// Their C harness has no Chidoli frame metadata and is outside the frame check.
 func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr io.Writer, links ...string) (int, error) {
 	family, code, err := signals.cCompilerFamily(cc, filepath.Dir(source), stderr)
 	if code != 0 || err != nil {
@@ -466,5 +506,5 @@ func (signals interrupts) compileC(cc, source, exe string, sanitize bool, stderr
 	if code != 0 || err != nil {
 		return code, err
 	}
-	return signals.linkC(cc, source, exe, stderr, args, inputs)
+	return signals.linkC(cc, source, exe, stderr, generatedCFlags(args, family), inputs)
 }

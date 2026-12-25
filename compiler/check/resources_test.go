@@ -93,6 +93,16 @@ func TestResourceDiagnostics(t *testing.T) {
 		{"fn f(other: move File) -> Result[File, bool] {\n    let file = ok_or(open_file(), consume(move other))@?\n    return Ok(move file)\n}", "E5016", moved},
 		{fn("close_file(move a)\n    close_file(move a)\n    let x = reopen(move b)@?"), "E5016", moved},
 		{fn("pair(open_file()?, open_file()@?)"), "E5016", opened},
+		// 26.4, 26.8. A move after the failing ? does not select move help.
+		{`fn finish(a: move File, b: move File, c: move File) {
+    pair(move a, move b)
+    close_file(move c)
+}
+
+fn work(file: move File) -> Option[i64] {
+    finish(open_file()?, open_file()@?, move file)
+    return Some(1)
+}`, "E5016", opened},
 		{fn("pair(move a, Some(move b)@?)"), "E5016", moved},
 		{fn("pair(@move a, move a)"), "E5009", "Nothing else in the statement may use what is given away. Do that in a statement before it."},
 		{fn("defer see(a)\n    close_file(move @a)"), "E5013", ""},

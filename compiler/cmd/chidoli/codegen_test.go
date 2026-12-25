@@ -748,6 +748,7 @@ fn main() {
 `, "1048576\n7\n7\n", "", "--sanitize")
 }
 
+// 11.8, 12.2 and 14.9.
 func TestEmitStandaloneC(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "a?\"\\é.chi")
@@ -767,6 +768,10 @@ fn main() {
 	}
 	var stderr bytes.Buffer
 	args := []string{"build", "--emit-c", cFile, "--sanitize", "-o", exe, path}
+	opts, err := parseOptions(args)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if code := recoverInternal(&stderr, func() int { return run(args, &stderr) }); code != 0 {
 		t.Fatalf("build exited %d: %s", code, stderr.String())
 	}
@@ -786,9 +791,7 @@ fn main() {
 		t.Errorf("%s has no single definition as a value", name)
 	}
 	rebuilt := filepath.Join(dir, "rebuilt")
-	if _, err := interrupts(nil).compileC(compilerName(), cFile, rebuilt, false, &stderr); err != nil {
-		t.Fatalf("standalone compile failed: %v\n%s", err, stderr.String())
-	}
+	rebuildEmittedC(t, opts, source, rebuilt)
 	for _, bin := range []string{exe, rebuilt} {
 		out, err := exec.Command(bin).CombinedOutput()
 		if err != nil || string(out) != "5\n" {

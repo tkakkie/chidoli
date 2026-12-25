@@ -1,13 +1,16 @@
 package cgen
 
 import (
-	"crypto/sha256"
 	"embed"
 	"fmt"
+	"maps"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/check"
 )
 
@@ -25,47 +28,145 @@ func TestArenaRegionPadding(t *testing.T) {
 	}
 }
 
-func TestRuntimeBytes(t *testing.T) {
-	const source = "\nfn main() {}\n"
-	program, diagnostic := check.AnalyzeForTranslation(parse(t, source))
-	if diagnostic != nil {
-		t.Fatal(diagnostic)
-	}
-	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
-	// These hashes cover the C emitted before and after the program, respectively.
-	for _, test := range []struct {
-		name        string
-		recording   Recording
-		poolCount   int
-		wantRuntime string
-		wantEntry   string
+// 14.7–14.9, 18.2–18.4, 20.4, 21.8, 23.15, 25.6, 26.7 and 27.2–27.5.
+func TestRuntimeParts(t *testing.T) {
+	const ordinary = "start.c return.c main.c signals.c stack.c"
+	const record = "start.c return.c trace_main.c signals.c record_begin.c stack.c"
+	const replay = "start.c replay_finish.c return.c trace_main.c signals.c replay_begin.c stack.c"
+	const scalar = "extern \"step\" fn step(x: i64) -> i64\n\n"
+	const resource = "resource File\n\n" +
+		"extern \"open_file\" fn open_file() -> Option[File]\n\n" +
+		"extern \"close_file\" fn close_file(file: move File, bytes: mut []u8) -> i64\n\n"
+	const arena = "fn main() {\n    arena work(64) {\n        "
+	const endArena = "\n    }\n}\n"
+	lines, files := runtimePartLines(t)
+	allocators := map[string]string{"pool": "chd_pool_alloc", "map": "chd_map_alloc"}
+	for _, tc := range []struct {
+		name, source, before, after string
 	}{
-		{"ordinary", Recording{}, 0,
-			"a329710533b90c8cc2923e30843cd99b0d37b2422d1d0494d056695c6e849918",
-			"13cbe4420b84d8136428187f3d1d666859c30ccc46d6a3e5de83dd9e4ec9c798"},
-		{"record", Recording{Hash: hash}, 0,
-			"50d91c98d3cfac4e438646fecb47920c1fb8f1d61b1465f131d16435e76bba7e",
-			"3415f35d6798f042f0161991816be7de791bc2ffa6dfd6974be3ba56d498275e"},
-		{"replay", Recording{Hash: hash, Replay: true}, 0,
-			"50d91c98d3cfac4e438646fecb47920c1fb8f1d61b1465f131d16435e76bba7e",
-			"fb834aae9969762041796216d3e5d830d924d5b57b25795bf6d6d342b2a12c30"},
-		{"pool", Recording{}, 1,
-			"f4a5cf9cd456418c83229ad42dfad48a2b08783c39be93107bb639e48ea7ebf3",
-			"609f67fa7240788a0467eaecd04f3499f1194611f5455a413d684d796552f40d"},
+		{"ordinary", "", "", ordinary},
+		{"record", "", "", "trace.c record.c " + record},
+		{"replay", "", "", "trace.c replay.c " + replay},
+		{"handle", "fn keep(h: Handle[u8]) {}\n\n", "handle.c", ordinary},
+		{"pool", arena + "let p: Pool[u8] = alloc_pool(mut work, 1)" + endArena, "handle.c pool.c", "pool.c " + ordinary},
+		{"map", arena + "let m: Map[u8, i64] = alloc_map(mut work, 1)" + endArena, "map.c", "map.c " + ordinary},
+		{"columns", "struct Row {\n    x: u8\n}\n\nfn keep(rows: ref soa []Row) {}\n\n", "columns.c", ordinary},
+		{"modules", "import support\n\n", "", ordinary},
+		{"external", scalar, "", ordinary},
+		{"resource", resource, "", ordinary},
+		{"record_external", scalar, "abi_trace.c", "trace.c record.c " + record},
+		{"replay_external", scalar, "abi_trace.c", "trace.c replay.c " + replay},
+		{"record_resource", resource, "abi_trace.c resource_bytes.c", "trace.c record.c resource_bytes.c resource_record.c " + record},
+		{"replay_resource", resource, "abi_trace.c resource_bytes.c", "trace.c replay.c resource_bytes.c resource_replay.c " + replay},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			g := generator{program: program, Recording: test.recording, poolCount: test.poolCount}
-			g.prepareABI()
-			runtime, entry := g.runtime()
-			runtime = g.resources.String() + runtime
-			if got := fmt.Sprintf("%x", sha256.Sum256([]byte(runtime))); got != test.wantRuntime {
-				t.Errorf("runtime C SHA-256 = %s, want %s", got, test.wantRuntime)
+		wantBefore := strings.Fields("preamble.c abi.c " + tc.before)
+		wantAfter := strings.Fields("preamble.c " + tc.after)
+		for _, file := range slices.Concat(wantBefore, wantAfter) {
+			delete(files, file)
+		}
+		t.Run(tc.name, func(t *testing.T) {
+			const path = "main.chi"
+			source := tc.source
+			if !strings.Contains(source, "fn main(") {
+				source += "fn main() {}\n"
 			}
-			if got := fmt.Sprintf("%x", sha256.Sum256([]byte(entry))); got != test.wantEntry {
-				t.Errorf("entry C SHA-256 = %s, want %s", got, test.wantEntry)
+			tree := parse(t, source)
+			if tc.name == "modules" {
+				// Supply the metadata for the imported, empty module.
+				tree.Modules = []ast.Module{{Path: path, Lines: 4}, {Name: "support", Path: "support.chi", Lines: 1}}
+				tree.Imports = map[*ast.Import]ast.ImportTarget{tree.Decls[0].(*ast.Import): {File: 1}}
+			}
+			trace := Recording{Replay: strings.HasPrefix(tc.name, "replay")}
+			if trace.Replay || strings.HasPrefix(tc.name, "record") {
+				trace.Hash = strings.Repeat("a", 64)
+			}
+			var out strings.Builder
+			if _, diagnostic, err := trace.Translate(tree, path, false, &out); diagnostic != nil || err != nil {
+				t.Fatalf("translate: %v, %v", diagnostic, err)
+			}
+			before, after, ok := strings.Cut(out.String(), "void chdu_main(void) {")
+			if !ok {
+				t.Fatal("missing generated main body")
+			}
+			gotBefore, gotAfter := runtimePartNames(before, lines), runtimePartNames(after, lines)
+			if !slices.Equal(gotBefore, wantBefore) || !slices.Equal(gotAfter, wantAfter) {
+				t.Errorf("got  before %v, after %v\nwant before %v, after %v", gotBefore, gotAfter, wantBefore, wantAfter)
+			}
+			if name := allocators[tc.name]; name != "" {
+				body := regexp.MustCompile(`(?m)^static void \*?` + name + `\([^;{}]*\)\s*\{`)
+				early := len(body.FindAllStringIndex(before, -1))
+				late := len(body.FindAllStringIndex(after, -1))
+				if early != 0 || late != 1 {
+					t.Errorf("%s bodies before/after chdu_main = %d/%d, want 0/1", name, early, late)
+				}
 			}
 		})
 	}
+	if len(files) != 0 {
+		t.Errorf("runtime files missing from expectations: %v", slices.Sorted(maps.Keys(files)))
+	}
+}
+
+type runtimePartLine struct {
+	file   string
+	number int
+}
+
+func runtimePartLines(t *testing.T) (map[string]runtimePartLine, map[string]bool) {
+	t.Helper()
+	entries, err := runtimeFiles.ReadDir("runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, files := make(map[string]runtimePartLine), make(map[string]bool)
+	for _, entry := range entries {
+		name := entry.Name()
+		files[name] = true
+		data, err := runtimeFiles.ReadFile("runtime/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		source := string(data)
+		// Prefer top-level lines in full sections. Statement fragments
+		// start indented, so use indented lines to identify those files.
+		fragment := strings.HasPrefix(strings.TrimLeft(source, "\n"), " ")
+		for i, line := range strings.Split(source, "\n") {
+			if !strings.ContainsAny(line, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") ||
+				strings.HasPrefix(line, "#line ") || strings.HasPrefix(line, "#include ") {
+				continue
+			}
+			if _, exists := lines[line]; exists || (!fragment && strings.HasPrefix(line, " ")) {
+				lines[line] = runtimePartLine{}
+			} else {
+				lines[line] = runtimePartLine{name, i}
+			}
+		}
+	}
+	return lines, files
+}
+
+func runtimePartNames(code string, lines map[string]runtimePartLine) []string {
+	// replay_finish.c has only one line. Match its fixed text around the
+	// position placeholder, whose value is checked by the replay tests.
+	finish := strings.TrimSuffix(cReplayFinish, "\n")
+	prefix, suffix, _ := strings.Cut(finish, "CHD_MAIN_POSITION")
+	var names []string
+	var last runtimePartLine
+	for line := range strings.SplitSeq(code, "\n") {
+		if strings.HasPrefix(line, prefix) && strings.HasSuffix(line, suffix) {
+			line = finish
+		}
+		part := lines[line]
+		if part.file == "" {
+			continue
+		}
+		// Starting the same file again must count even in adjacent copies.
+		if part.file != last.file || part.number <= last.number {
+			names = append(names, part.file)
+		}
+		last = part
+	}
+	return names
 }
 
 //go:embed runtime/*.c
