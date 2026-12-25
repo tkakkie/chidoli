@@ -72,8 +72,10 @@ extern "ext1" fn ext1(a: u8)
 extern "ext3" fn ext3(a: u8, b: u8, c: u8)
 
 `
-	// The calls before the loop have made the shared slots, so these rows guard
-	// the slots; TestColumnLoopEligibility guards how calls are counted.
+	// The calls before the loop use up the dedicated slots, so calls in the loop
+	// hardly change the frame. These rows only sample frames:
+	// TestColumnLoopEligibility guards the counts and TestColumnLoopCallSlots
+	// the slots.
 	for _, stmt := range []string{"nop()", "ext0()"} {
 		rows = append(rows, row{stmt, "u8", "1", stmt, ""})
 	}
