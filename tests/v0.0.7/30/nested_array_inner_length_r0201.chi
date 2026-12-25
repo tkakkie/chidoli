@@ -1,0 +1,12 @@
+// rule: 30.1, 30.2, 6.12, 11.2, 7.6
+// expect: stop R0201 line 10 column 19
+// stdout:
+// 10
+// 20
+// end
+fn main() {
+    let g: [4][2]i32 = [[10, 20], [30, 40], [50, 60], [70, 80]]
+    for i in 0..g.len {
+        print(g[0][i])
+    }
+}
