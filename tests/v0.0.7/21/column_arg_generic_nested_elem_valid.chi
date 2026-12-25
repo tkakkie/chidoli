@@ -1,0 +1,41 @@
+// rule: 21.10, 24.4
+// expect: run
+// stdout:
+// 12
+// 65535
+// 31
+// 9
+// 22
+// 7
+// end
+struct Tile {
+    height: f32
+    links: [2]u16
+}
+
+fn at[T](xs: ref [][2]T, i: i64, k: i64) -> T {
+    return copy(xs[i][k])
+}
+
+fn put[T](xs: mut [][2]T, i: i64, k: i64, v: T) {
+    xs[i][k] = copy(v)
+}
+
+fn main() {
+    var ps: soa [3]Tile = zeroed()
+    ps[0] = Tile{height: 0.5, links: [11, 12]}
+    ps[1] = Tile{height: 1.5, links: [21, 22]}
+    ps[2] = Tile{height: 2.5, links: [31, 65535]}
+    print(at(ps.links, 0, 1))
+    // The result has the inferred type u16.
+    let last: u16 = at(ps.links, 2, 1)
+    print(last)
+    print(at(ps.links, 2, 0))
+    // An open literal takes the type found in the column.
+    put(mut ps.links, 1, 0, 9)
+    print(ps[1].links[0])
+    print(ps[1].links[1])
+    let k: u16 = 7
+    put(mut ps.links, 2, 0, k)
+    print(ps[2].links[0])
+}

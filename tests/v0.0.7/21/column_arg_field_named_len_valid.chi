@@ -1,0 +1,74 @@
+// rule: 21.10, 21.3
+// expect: run
+// stdout:
+// 3
+// 11
+// 21
+// 31
+// 1.5
+// 2.5
+// 3.5
+// 100
+// 200
+// 300
+// 3
+// 110
+// 210
+// 310
+// 10.5
+// 20.5
+// 30.5
+// 400
+// 500
+// 600
+// end
+struct Span {
+    len: i64
+    start: i32
+    weight: f32
+}
+
+fn bump_i32(xs: mut []i32, by: i32) {
+    for i in 0..xs.len {
+        xs[i] += by
+    }
+}
+
+fn show_f32(xs: ref []f32) {
+    for i in 0..xs.len {
+        print(xs[i])
+    }
+}
+
+fn main() {
+    var ps: soa [3]Span = zeroed()
+    ps[0] = Span{len: 100, start: 10, weight: 1.5}
+    ps[1] = Span{len: 200, start: 20, weight: 2.5}
+    ps[2] = Span{len: 300, start: 30, weight: 3.5}
+
+    print(ps.len)
+    bump_i32(mut ps.start, 1)
+    for i in 0..ps.len {
+        print(ps[i].start)
+    }
+    show_f32(ps.weight)
+    for i in 0..ps.len {
+        print(ps[i].len)
+    }
+
+    arena a(128) {
+        var sl: soa []Span = alloc_zeroed(mut a, 3)
+        sl[0] = Span{len: 400, start: 100, weight: 10.5}
+        sl[1] = Span{len: 500, start: 200, weight: 20.5}
+        sl[2] = Span{len: 600, start: 300, weight: 30.5}
+        print(sl.len)
+        bump_i32(mut sl.start, 10)
+        for i in 0..sl.len {
+            print(sl[i].start)
+        }
+        show_f32((sl.weight))
+        for i in 0..sl.len {
+            print(sl[i].len)
+        }
+    }
+}
