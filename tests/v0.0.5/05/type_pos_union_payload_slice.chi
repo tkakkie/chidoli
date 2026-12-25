@@ -1,7 +1,0 @@
-// rule: 5.10, 5.13, 15.5
-// expect: compile-error E4020 line 4 column 11
-union Message {
-    Items([]i32)
-}
-
-fn main() {}

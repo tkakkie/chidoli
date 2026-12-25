@@ -12,10 +12,6 @@ import (
 	"github.com/tkakkie/chidoli/interp"
 )
 
-// recordVersion is the record format version accepted by --replay (18.2, 18.4).
-// Tests for older suites override it at link time with -ldflags "-X main.recordVersion=...".
-var recordVersion = "v0.0.6"
-
 func main() {
 	os.Exit(runCLI(os.Args[1:]))
 }
@@ -85,11 +81,10 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		return 2
 	}
 
-	ver := recordVersion
 	var rec *interp.Record
 	if replay {
 		var err error
-		rec, err = interp.OpenRecordVersion(recordPath, nil, ver)
+		rec, err = interp.OpenRecord(recordPath, nil)
 		if err != nil {
 			fmt.Fprintf(stderr, "usage error: cannot replay %q: %v\n", recordPath, err)
 			return 2
@@ -109,7 +104,7 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) int
 		return 1
 	}
 	if rec != nil {
-		rec.SetProgramHash(interp.RecordProgramHash(ver, prog.Modules))
+		rec.SetProgramHash(interp.RecordProgramHash(prog.Modules))
 	}
 	checked, err := interp.Check(prog)
 	if err != nil {

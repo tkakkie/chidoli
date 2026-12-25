@@ -1,7 +1,0 @@
-// rule: 2.4, 3.10, 15.5
-// expect: compile-error E2001 line 4 column 5
-struct Holder {
-    extern: i32
-}
-
-fn main() {}

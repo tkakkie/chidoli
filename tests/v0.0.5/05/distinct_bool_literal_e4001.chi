@@ -1,7 +1,0 @@
-// rule: 5.15, 6.1, 15.5
-// expect: compile-error E4001 line 6 column 19
-type Flag = distinct bool
-
-fn main() {
-    let f: Flag = true
-}

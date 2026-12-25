@@ -1,9 +1,0 @@
-// rule: 4.6
-// expect: compile-error E3005 line 8 column 13
-struct Point {
-    x: i32
-}
-
-fn main() {
-    let t = Point
-}

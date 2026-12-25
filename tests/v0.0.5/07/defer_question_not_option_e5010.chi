@@ -1,5 +1,0 @@
-// rule: 7.12, 7.11
-// expect: compile-error E5010 line 4 column 18
-fn main() {
-    defer print(1?)
-}

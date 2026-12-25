@@ -3,7 +3,6 @@ package interp
 import (
 	"bufio"
 	"bytes"
-	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
@@ -453,7 +452,7 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 				{mem: &memObj{buf: bBuf}, off: 0},
 				{ref: &sliceView{mem: &memObj{buf: sBuf}, off: 0, elemType: TypeU8, length: 2}},
 			}
-			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil, DefaultRecordVersion)
+			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -534,7 +533,7 @@ fn main() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head := fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\ncall fill x", recordProgramHash(DefaultRecordVersion, []byte(src)))
+	head := fmt.Sprintf("chidoli-record v0.0.6\nprogram %x\ncall fill x", recordProgramHash([]byte(src)))
 	if _, err := f.WriteString(head); err != nil {
 		t.Fatal(err)
 	}
@@ -601,49 +600,6 @@ fn main() {
 	const maxAlloc = 2 << 20 // 2 MiB << 16 MiB line (and << 8 MiB word)
 	if allocDelta > maxAlloc {
 		t.Errorf("OpenRecord + replay allocated %d bytes for a 16 MiB line, want <= %d", allocDelta, maxAlloc)
-	}
-}
-
-// TestReplayV005Unchanged checks point 6 (18.2, 18.4): v0.0.5 records replay
-// primitive calls and clock_ns() as before, and refuse v0.0.6 x-words and
-// multiple values after `=`.
-func TestReplayV005Unchanged(t *testing.T) {
-	t.Parallel()
-	const src = `extern "abs" fn absolute(x: i32) -> i32
-
-fn main() {
-    print(clock_ns())
-    print(absolute(-3))
-}
-`
-	sum := sha256.Sum256([]byte(src))
-	head := fmt.Sprintf("chidoli-record v0.0.5\nprogram %s\n", hex.EncodeToString(sum[:]))
-	path := filepath.Join(t.TempDir(), "v5.rec")
-	if err := os.WriteFile(path, []byte(head+"clock 7\ncall abs -3 = 3\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	rec, err := OpenRecordVersion(path, []byte(src), "v0.0.5")
-	if err != nil {
-		t.Fatalf("OpenRecordVersion v0.0.5: %v", err)
-	}
-	defer rec.Close()
-	var out strings.Builder
-	stop := Run(compileSrc(t, src), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
-		out.Write(b)
-		return nil
-	}})
-	if stop != nil || out.String() != "7\n3\n" {
-		t.Fatalf("v0.0.5 replay: output %q, stop %q, want \"7\\n3\\n\", nil", out.String(), place(stop))
-	}
-
-	// v0.0.5 rejects x-words and multiple values after `=`.
-	for _, bad := range []string{
-		head + "call f x00 =\n",
-		head + "call f = 1 2\n",
-	} {
-		if _, err := checkRecordVersion(strings.NewReader(bad), "v0.0.5"); err == nil {
-			t.Errorf("v0.0.5 accepted %q", bad)
-		}
 	}
 }
 
@@ -1061,7 +1017,7 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 	t.Run("buffered_no_seek", func(t *testing.T) {
 		t.Parallel()
 		crs := &countingReadSeeker{rs: strings.NewReader(testHead + "call f x0102 = x0a0b\n")}
-		rec, err := newRecord(crs, testHash, nil, DefaultRecordVersion)
+		rec, err := newRecord(crs, testHash, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1082,7 +1038,7 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 		inHex := strings.Repeat("01", n)
 		outHex := strings.Repeat("02", n)
 		crs := &countingReadSeeker{rs: strings.NewReader(testHead + "call f x" + inHex + " = x" + outHex + "\n")}
-		rec, err := newRecord(crs, testHash, nil, DefaultRecordVersion)
+		rec, err := newRecord(crs, testHash, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

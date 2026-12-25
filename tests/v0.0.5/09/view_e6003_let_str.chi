@@ -1,6 +1,0 @@
-// rule: 9.6
-// expect: compile-error E6003 line 5 column 17
-fn main() {
-    let now = "hello"
-    let other = now
-}

@@ -17,10 +17,9 @@ import (
 )
 
 const (
-	// DefaultRecordVersion is the version in the first line of a record (18.2)
-	// when no other version is requested.
-	DefaultRecordVersion = "v0.0.6"
-	hashDigits           = 2 * sha256.Size
+	recordVersion = "v0.0.6"
+	recordPrefix  = "chidoli-record " + recordVersion + "\nprogram "
+	hashDigits    = 2 * sha256.Size
 
 	// maxName is the longest name in C (4.8, 18.4). No value but an x... word
 	// (27.4) is as long.
@@ -43,31 +42,17 @@ var (
 	canonF64NaNBytes = [8]byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xf8, 0x7f}
 )
 
-func validRecordVersion(version string) bool {
-	return version == "v0.0.5" || version == "v0.0.6"
-}
-
-func recordPrefix(version string) string {
-	return "chidoli-record " + version + "\nprogram "
-}
-
-func recordProgramHash(version string, src []byte) [sha256.Size]byte {
+func recordProgramHash(src []byte) [sha256.Size]byte {
 	sum := sha256.Sum256(src)
-	if version == "v0.0.5" {
-		return sum
-	}
 	// 23.14: single-module program hash is SHA-256 of "<sha256-hex>\n".
 	return sha256.Sum256([]byte(fmt.Sprintf("%x\n", sum)))
 }
 
 // RecordProgramHash computes the program hash for a record (18.2, 23.14) over
 // all modules in 23.3 order.
-func RecordProgramHash(version string, mods []*Module) [sha256.Size]byte {
+func RecordProgramHash(mods []*Module) [sha256.Size]byte {
 	if len(mods) == 0 {
-		return recordProgramHash(version, nil)
-	}
-	if version == "v0.0.5" {
-		return sha256.Sum256(mods[0].Src)
+		return recordProgramHash(nil)
 	}
 	var b strings.Builder
 	for _, m := range mods {
@@ -109,15 +94,6 @@ var recordOpenHook func(path string)
 // the source src, and copies it whole in the same pass, so that the run does
 // not depend on the file (18.1). Every error is one with exit code 2.
 func OpenRecord(path string, src []byte) (*Record, error) {
-	return OpenRecordVersion(path, src, DefaultRecordVersion)
-}
-
-// OpenRecordVersion is like OpenRecord, but checks that the first line of the
-// record names version instead of DefaultRecordVersion.
-func OpenRecordVersion(path string, src []byte, version string) (*Record, error) {
-	if !validRecordVersion(version) {
-		return nil, fmt.Errorf("invalid record version %q", version)
-	}
 	// 18.1: a regular file, found without opening the file.
 	info, err := os.Stat(path)
 	if err != nil {
@@ -150,7 +126,7 @@ func OpenRecordVersion(path string, src []byte, version string) (*Record, error)
 	if err != nil {
 		return nil, err
 	}
-	rec, err := copyRecord(tmp, in, src, version)
+	rec, err := copyRecord(tmp, in, src)
 	if err != nil {
 		tmp.Close()
 		return nil, err
@@ -158,19 +134,19 @@ func OpenRecordVersion(path string, src []byte, version string) (*Record, error)
 	return rec, nil
 }
 
-func copyRecord(tmp *os.File, in io.Reader, src []byte, version string) (*Record, error) {
+func copyRecord(tmp *os.File, in io.Reader, src []byte) (*Record, error) {
 	// Without its name the copy goes away with the process, however it ends.
 	if err := os.Remove(tmp.Name()); err != nil {
 		return nil, err
 	}
-	hash, err := checkRecordVersion(io.TeeReader(in, tmp), version)
+	hash, err := checkRecord(io.TeeReader(in, tmp))
 	if err != nil {
 		return nil, err
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	rec, err := newRecord(tmp, hash, src, version)
+	rec, err := newRecord(tmp, hash, src)
 	if err != nil {
 		return nil, err
 	}
@@ -178,13 +154,12 @@ func copyRecord(tmp *os.File, in io.Reader, src []byte, version string) (*Record
 	return rec, nil
 }
 
-// newRecord reads a record that checkRecordVersion accepted, from its start.
-func newRecord(r io.ReadSeeker, hash string, src []byte, version string) (*Record, error) {
-	prefix := recordPrefix(version)
-	if _, err := io.CopyN(io.Discard, r, int64(len(prefix)+hashDigits+1)); err != nil {
+// newRecord reads a record that checkRecord accepted, from its start.
+func newRecord(r io.ReadSeeker, hash string, src []byte) (*Record, error) {
+	if _, err := io.CopyN(io.Discard, r, int64(len(recordPrefix)+hashDigits+1)); err != nil {
 		return nil, err
 	}
-	sum := recordProgramHash(version, src)
+	sum := recordProgramHash(src)
 	return &Record{
 		rs:           r,
 		lines:        bufio.NewReaderSize(r, recordBufSize),
@@ -210,30 +185,19 @@ const (
 	lineBad                     // no form of 18.4
 )
 
-// checkRecord reads r to its end, checks it as 18.4 says for
-// DefaultRecordVersion, and returns its hash.
+// checkRecord reads r to its end, checks it as 18.4 says, and returns its
+// hash. It keeps one part of one line at a time, so its memory does not grow
+// with the record or with a line of it (12.6).
 func checkRecord(r io.Reader) (hash string, err error) {
-	return checkRecordVersion(r, DefaultRecordVersion)
-}
-
-// checkRecordVersion reads r to its end, checks it as 18.4 says for version,
-// and returns its hash. It keeps one part of one line at a time, so its memory
-// does not grow with the record or with a line of it (12.6).
-func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
-	if !validRecordVersion(version) {
-		return "", fmt.Errorf("invalid record version %q", version)
-	}
-	v6 := version == "v0.0.6"
-	prefix := recordPrefix(version)
 	in := bufio.NewReaderSize(r, 1<<16)
-	head := make([]byte, len(prefix)+hashDigits+1)
+	head := make([]byte, len(recordPrefix)+hashDigits+1)
 	if _, err := io.ReadFull(in, head); err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return "", err
 	}
-	rest, ok := strings.CutPrefix(string(head), prefix)
+	rest, ok := strings.CutPrefix(string(head), recordPrefix)
 	hash, ended := strings.CutSuffix(rest, "\n")
 	if !ok || !ended || strings.Trim(hash, "0123456789abcdef") != "" {
-		return "", fmt.Errorf("it does not begin with the two first lines of a record of %s", version)
+		return "", errors.New("it does not begin with the two first lines of a record of " + recordVersion)
 	}
 	state, line := lineStart, 3
 	part := make([]byte, 0, maxName+1)
@@ -266,7 +230,7 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 			}
 			continue
 		}
-		state = state.next(string(part), v6, v6 && xHex && !xHexOdd)
+		state = state.next(string(part), xHex && !xHexOdd)
 		part = part[:0]
 		partLen = 0
 		xHex, xHexOdd = false, false
@@ -281,7 +245,7 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 }
 
 // next is the state after one more part.
-func (s lineState) next(part string, v6, isXHex bool) lineState {
+func (s lineState) next(part string, isXHex bool) lineState {
 	switch s {
 	case lineStart:
 		switch part {
@@ -298,19 +262,16 @@ func (s lineState) next(part string, v6, isXHex bool) lineState {
 		if part == "=" {
 			return lineEquals
 		}
-		if isXHex || isRecordValue(part, v6) {
+		if isXHex || isRecordValue(part) {
 			return lineArgs
 		}
 	case lineClock:
-		if isXHex || isRecordValue(part, v6) {
+		if isXHex || isRecordValue(part) {
 			return lineFull
 		}
 	case lineEquals:
-		if isXHex || isRecordValue(part, v6) {
-			if v6 {
-				return lineEquals
-			}
-			return lineFull
+		if isXHex || isRecordValue(part) {
+			return lineEquals
 		}
 	case lineFull, lineBad:
 	default:
@@ -343,17 +304,15 @@ func isCName(s string) bool {
 	return true
 }
 
-// isRecordValue reports whether the table of 18.2 (or, for v0.0.6, 27.4) writes
-// text for some type. Long x... byte values are checked while streaming.
+// isRecordValue reports whether the table of 18.2 or 27.4 writes text for some
+// type. Long x... byte values are checked while streaming.
 // The smaller integer types write nothing that i64 and u64 do not.
-func isRecordValue(text string, v6 bool) bool {
-	if v6 {
-		if text == "none" {
-			return true
-		}
-		if digits, ok := strings.CutPrefix(text, "#"); ok {
-			return isResourceNumber(digits)
-		}
+func isRecordValue(text string) bool {
+	if text == "none" {
+		return true
+	}
+	if digits, ok := strings.CutPrefix(text, "#"); ok {
+		return isResourceNumber(digits)
 	}
 	for _, typ := range []*Type{TypeI64, TypeU64, TypeBool, TypeF32, TypeF64} {
 		if _, ok := parseRecorded(typ, text); ok {

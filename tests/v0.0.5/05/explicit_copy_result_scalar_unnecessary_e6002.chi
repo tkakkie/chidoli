@@ -1,6 +1,0 @@
-// rule: 5.7, 9.4, 15.5
-// expect: compile-error E6002 line 5 column 13
-fn main() {
-    let a: Result[i64, bool] = Ok(1)
-    let b = copy(a)
-}

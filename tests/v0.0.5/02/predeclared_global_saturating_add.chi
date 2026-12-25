@@ -1,5 +1,0 @@
-// rule: 2.6, 15.5
-// expect: compile-error E3002 line 3 column 5
-let saturating_add: i64 = 1
-
-fn main() {}

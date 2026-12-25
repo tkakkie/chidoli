@@ -1,9 +1,0 @@
-// rule: 21.1
-// expect: compile-error E4020 line 8 column 19
-struct World {
-    items: Pool[i64]
-}
-
-fn main() {
-    var a: soa [4]World = zeroed()
-}

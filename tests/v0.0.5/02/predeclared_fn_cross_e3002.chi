@@ -1,5 +1,0 @@
-// rule: 2.6, 22.5
-// expect: compile-error E3002 line 3 column 4
-fn cross() {}
-
-fn main() {}

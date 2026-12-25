@@ -1,5 +1,0 @@
-// rule: 5.17, 5.10
-// expect: compile-error E4020 line 4 column 19
-fn main() {
-    var g: Handle[List[i32]]
-}

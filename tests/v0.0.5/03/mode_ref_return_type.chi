@@ -1,7 +1,0 @@
-// rule: 3.14
-// expect: compile-error E2010 line 3 column 11
-fn f() -> ref i32 {
-    return 0
-}
-
-fn main() {}

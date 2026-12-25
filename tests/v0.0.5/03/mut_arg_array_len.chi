@@ -1,8 +1,0 @@
-// rule: 3.14, 3.7, 13.3
-// expect: compile-error E5008 line 7 column 11
-fn f(p: mut i64) {}
-
-fn main() {
-    var a: [2]i32 = [1, 2]
-    f(mut a.len)
-}

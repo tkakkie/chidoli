@@ -1,8 +1,0 @@
-// rule: 22.6, 6.20
-// expect: compile-error E4021 line 7 column 10
-fn show(x: Vec2) {}
-
-fn main() {
-    var v = Vec3{x: 1.0, y: 2.0, z: 3.0}
-    show(mut v.xy)
-}

@@ -1,5 +1,0 @@
-// rule: 22.2, 6.15
-// expect: compile-error E4008 line 4 column 13
-fn main() {
-    let v = Vec2{x: 1.0}
-}

@@ -1,8 +1,0 @@
-// rule: 5.6, 5.5, 15.5
-// expect: compile-error E4012 line 3 column 7
-union OverWide {
-    Data([16777209]u8)
-    Wide(i64)
-}
-
-fn main() {}

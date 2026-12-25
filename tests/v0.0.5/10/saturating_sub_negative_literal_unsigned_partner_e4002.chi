@@ -1,6 +1,0 @@
-// rule: 10.8, 6.1, 6.3
-// expect: compile-error E4002 line 5 column 31
-fn main() {
-    let x: u8 = 5
-    let n = saturating_sub(x, -1)
-}

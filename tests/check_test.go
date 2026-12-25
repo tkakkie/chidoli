@@ -199,11 +199,12 @@ func checkVersionMatters(relPath string, raw []byte, hdr testHeader, knownSizes 
 	return !slices.Equal(s1, s2), nil
 }
 
+// It changes suiteVersions and helpDueEntries, so it is not parallel.
 func TestCheckVersionMatters(t *testing.T) {
-	t.Parallel()
-	if currentVersion() == "v0.0.5" {
-		t.Skip("need a version newer than v0.0.5")
-	}
+	saved := suiteVersions
+	prev, cur := "v0.8.0", "v0.9.0"
+	suiteVersions = []string{prev, cur}
+	defer func() { suiteVersions = saved }()
 
 	parse := func(t *testing.T, src string) ([]byte, testHeader) {
 		t.Helper()
@@ -216,11 +217,13 @@ func TestCheckVersionMatters(t *testing.T) {
 	}
 
 	runRaw, runHdr := parse(t, "// rule: 9.3\n// expect: run\nfn main() {}\n")
-	e4020ExternRaw, e4020ExternHdr := parse(t, "// rule: 18.1\n// expect: compile-error E4020 line 3 column 1\nextern fn f(x: str)\n")
 	e4020SameRaw, e4020SameHdr := parse(t, "// rule: 4.1\n// expect: compile-error E4020 line 3 column 1\ntype T = i32\n")
 
-	const runRel = "v0.0.5/09/fake_copy.chi"
+	runRel := prev + "/09/fake_copy.chi"
 	runTwin := currentVersionTwin(runRel)
+	diffHelpRel := prev + "/04/fake_diff_help.chi"
+	helpDueEntries[diffHelpRel] = true
+	defer delete(helpDueEntries, diffHelpRel)
 
 	cases := []struct {
 		name       string
@@ -247,16 +250,16 @@ func TestCheckVersionMatters(t *testing.T) {
 			want:       false,
 		},
 		{
-			name:       "compile_error_e4020_extern_v005_help_kept",
-			relPath:    "v0.0.5/18/fake_e4020.chi",
-			raw:        e4020ExternRaw,
-			hdr:        e4020ExternHdr,
+			name:       "compile_error_different_help_kept",
+			relPath:    diffHelpRel,
+			raw:        e4020SameRaw,
+			hdr:        e4020SameHdr,
 			knownSizes: map[string][]int{},
 			want:       true,
 		},
 		{
 			name:       "compile_error_same_help_left_out",
-			relPath:    "v0.0.5/04/fake_e4020.chi",
+			relPath:    prev + "/04/fake_e4020.chi",
 			raw:        e4020SameRaw,
 			hdr:        e4020SameHdr,
 			knownSizes: map[string][]int{},
@@ -267,7 +270,6 @@ func TestCheckVersionMatters(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			got, err := checkVersionMatters(tc.relPath, tc.raw, tc.hdr, tc.knownSizes)
 			if err != nil {
 				t.Fatalf("checkVersionMatters: %v", err)

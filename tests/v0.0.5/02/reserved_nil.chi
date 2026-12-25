@@ -1,5 +1,0 @@
-// rule: 2.5
-// expect: compile-error E1004 line 4 column 13
-fn main() {
-    let x = nil
-}

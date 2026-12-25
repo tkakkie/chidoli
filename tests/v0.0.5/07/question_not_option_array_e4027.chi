@@ -1,6 +1,0 @@
-// rule: 7.11, 9.3
-// expect: compile-error E4027 line 5 column 14
-fn main() {
-    let a: [2]i32 = [1, 2]
-    let n = a?
-}

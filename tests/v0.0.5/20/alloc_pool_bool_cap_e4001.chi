@@ -1,7 +1,0 @@
-// rule: 20.3
-// expect: compile-error E4001 line 5 column 52
-fn main() {
-    arena storage(1024) {
-        var p: Pool[i64] = alloc_pool(mut storage, true)
-    }
-}

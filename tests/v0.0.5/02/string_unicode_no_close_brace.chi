@@ -1,5 +1,0 @@
-// rule: 2.14, 13.3
-// expect: compile-error E1008 line 4 column 14
-fn main() {
-    let s = "\u{41"
-}

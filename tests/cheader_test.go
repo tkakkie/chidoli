@@ -637,7 +637,7 @@ func TestCHeaderProgram(t *testing.T) {
 		if r.sanitize != sanitizeAddress {
 			recRes := r.recordRun(dir, "main.chi", "--link", cPath)
 			checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", hdrWant))
-			for _, rp := range r.replayersFor("v0.0.6") {
+			for _, rp := range r.replayers() {
 				repRes := r.replay(rp, dir, "main.chi", recordName)
 				if err := r.checkRuntime(repRes, "main.chi", hdrWant); err != nil {
 					checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
@@ -791,7 +791,7 @@ func TestSpecificationCFiles(t *testing.T) {
 			if r.sanitize != sanitizeAddress {
 				recRes := r.recordRun(cdir, "main.chi", "--link", "draw_tile.c")
 				checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", want))
-				for _, rp := range r.replayersFor("v0.0.6") {
+				for _, rp := range r.replayers() {
 					repRes := r.replay(rp, cdir, "main.chi", recordName)
 					if err := r.checkRuntime(repRes, "main.chi", want); err != nil {
 						checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
@@ -923,7 +923,7 @@ func TestSpecificationCFiles(t *testing.T) {
 				if r.sanitize != sanitizeAddress {
 					recRes := r.recordRun(cdir, "main.chi", "--link", "level.c")
 					checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", tc.want))
-					for _, rp := range r.replayersFor("v0.0.6") {
+					for _, rp := range r.replayers() {
 						repRes := r.replay(rp, cdir, "main.chi", recordName)
 						if err := r.checkRuntime(repRes, "main.chi", tc.want); err != nil {
 							checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
@@ -993,7 +993,7 @@ func TestSpecificationCFiles(t *testing.T) {
 				if r.sanitize != sanitizeAddress {
 					recRes := r.recordRun(dir, "main.chi", "--link", "level.c")
 					checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", tc.want))
-					for _, rp := range r.replayersFor("v0.0.6") {
+					for _, rp := range r.replayers() {
 						repRes := r.replay(rp, dir, "main.chi", recordName)
 						if err := r.checkRuntime(repRes, "main.chi", tc.want); err != nil {
 							checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))

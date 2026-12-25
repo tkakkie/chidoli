@@ -1,9 +1,0 @@
-// rule: 5.15, 6.4, 15.5
-// expect: compile-error E4002 line 8 column 15
-type Flag = distinct bool
-
-fn main() {
-    let a = Flag(true)
-    let b = Flag(false)
-    let x = a < b
-}

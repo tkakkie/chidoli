@@ -1,7 +1,0 @@
-// rule: 2.6
-// expect: compile-error E3002 line 3 column 8
-struct Pool {
-    x: i64
-}
-
-fn main() {}

@@ -30,9 +30,7 @@ func Add(f *testing.F, root string, extensions ...string) {
 		}
 		return nil
 	}
-	for _, version := range []string{"v0.0.5", "v0.0.6"} {
-		if err := filepath.WalkDir(filepath.Join(root, version), visit); err != nil {
-			f.Fatal(err)
-		}
+	if err := filepath.WalkDir(filepath.Join(root, "v0.0.6"), visit); err != nil {
+		f.Fatal(err)
 	}
 }

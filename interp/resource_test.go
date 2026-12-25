@@ -510,8 +510,8 @@ extern "close_f" fn close_f(f: move File)
 }
 
 // TestResourceRecordSyntaxValidation checks 18.4 and 27.4: pre-run record
-// validation accepts `#1..#(2^63-1)` and `none` in v0.0.6, and rejects `#0`,
-// `#01`, `#(2^63)`, `#`, and v0.0.5 records using `#1` or `none`.
+// validation accepts `#1..#(2^63-1)` and `none`, and rejects `#0`, `#01`,
+// `#(2^63)`, `#`, and `#-1`.
 func TestResourceRecordSyntaxValidation(t *testing.T) {
 	t.Parallel()
 	hash := strings.Repeat("a", 64)
@@ -521,7 +521,7 @@ func TestResourceRecordSyntaxValidation(t *testing.T) {
 	}
 	for _, line := range validV6 {
 		rec := "chidoli-record v0.0.6\nprogram " + hash + "\n" + line
-		if _, err := checkRecordVersion(strings.NewReader(rec), "v0.0.6"); err != nil {
+		if _, err := checkRecord(strings.NewReader(rec)); err != nil {
 			t.Fatalf("expected valid v0.0.6 record for %q, got %v", line, err)
 		}
 	}
@@ -534,18 +534,8 @@ func TestResourceRecordSyntaxValidation(t *testing.T) {
 	}
 	for _, line := range invalidV6 {
 		rec := "chidoli-record v0.0.6\nprogram " + hash + "\n" + line
-		if _, err := checkRecordVersion(strings.NewReader(rec), "v0.0.6"); err == nil {
+		if _, err := checkRecord(strings.NewReader(rec)); err == nil {
 			t.Fatalf("expected invalid v0.0.6 record for %q", line)
-		}
-	}
-	invalidV5 := []string{
-		"call f #1 =\n",
-		"call f = none\n",
-	}
-	for _, line := range invalidV5 {
-		rec := "chidoli-record v0.0.5\nprogram " + hash + "\n" + line
-		if _, err := checkRecordVersion(strings.NewReader(rec), "v0.0.5"); err == nil {
-			t.Fatalf("expected invalid v0.0.5 record for %q", line)
 		}
 	}
 }
@@ -611,7 +601,7 @@ fn main() {
 		t.Fatalf("OpenRecord: %v", err)
 	}
 	defer rec.Close()
-	rec.SetProgramHash(RecordProgramHash("v0.0.6", prog.Modules))
+	rec.SetProgramHash(RecordProgramHash(prog.Modules))
 
 	var out bytes.Buffer
 	stop := Run(cp, RunOptions{

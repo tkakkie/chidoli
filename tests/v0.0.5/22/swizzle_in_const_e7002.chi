@@ -1,5 +1,0 @@
-// rule: 22.6, 6.9
-// expect: compile-error E7002 line 3 column 43
-let w: Vec2 = Vec3{x: 1.0, y: 2.0, z: 3.0}.xy
-
-fn main() {}

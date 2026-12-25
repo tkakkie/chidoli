@@ -1,8 +1,0 @@
-// rule: 3.20, 3.1, 15.5
-// expect: compile-error E2001 line 4 column 13
-fn find(a: i64) -> Option[i64] {
-    let n = ?
-    return Some(n)
-}
-
-fn main() {}
