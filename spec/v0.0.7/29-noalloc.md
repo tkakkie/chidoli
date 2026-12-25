@@ -94,11 +94,21 @@ create a resource if that takes no new memory. The stack is not meant. If the pr
 
 Two declarations with the same name in C (23.10) may differ in the mark; each call looks at the declaration that it names.
 
-Accepted, with `fn mix_all(out: mut []f32)` marked and calling `mix(mut out)`; rejected without the mark on `mix` (E5018, at `mix`):
+Accepted, with a C function `mix_audio` that keeps the promise. Without the mark before `extern`, it is E5018 at `mix` in `mix_all`:
 
 ```text
 @noalloc
 extern "mix_audio" fn mix(out: mut []f32)
+
+@noalloc
+fn mix_all(out: mut []f32) {
+    mix(mut out)
+}
+
+fn main() {
+    var out: [64]f32 = zeroed()
+    mix_all(mut out)
+}
 ```
 
 **29.5** What it means. While a function with the mark runs, neither it nor anything that runs through its calls takes memory from the system or from an arena. What linked C code does on its own at that time, on another thread, is not meant. Not counted are the stack, which has its own limit (11.5), and what the runtime, the C library and the operating system need themselves
