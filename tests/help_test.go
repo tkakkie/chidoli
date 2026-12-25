@@ -45,6 +45,36 @@ var helpPartialCodes = map[string]bool{
 // used instead. Grouped by trigger. Paths without a version prefix apply to
 // every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
+	// E4005: a column that is no whole argument for a slice (21.7)
+	"21/column_arg_generic_mut_t_e4005.chi":       true,
+	"21/column_arg_generic_ref_t_e4005.chi":       true,
+	"21/column_arg_param_array_e4005.chi":         true,
+	"21/column_arg_param_by_val_e4005.chi":        true,
+	"21/column_arg_param_list_e4005.chi":          true,
+	"21/column_arg_param_mut_imm_root_e4005.chi":  true,
+	"21/column_arg_param_soa_slice_e4005.chi":     true,
+	"21/column_arg_param_value_mut_e4005.chi":     true,
+	"21/column_arg_param_value_ref_e4005.chi":     true,
+	"21/column_arg_slice_arena_value_e4005.chi":   true,
+	"21/column_arg_slice_param_value_e4005.chi":   true,
+	"21/column_arg_use_compound_assign_e4005.chi": true,
+	"21/column_arg_use_copy_e4005.chi":            true,
+	"21/column_arg_use_dot_len_e4005.chi":         true,
+	"21/column_arg_use_dot_len_mut_e4005.chi":     true,
+	"21/column_arg_use_dot_len_target_e4005.chi":  true,
+	"21/column_arg_use_index_mut_arg_e4005.chi":   true,
+	"21/column_arg_use_index_target_e4005.chi":    true,
+	"21/column_arg_use_index_val_e4005.chi":       true,
+	"21/column_arg_use_let_e4005.chi":             true,
+	"21/column_arg_use_match_e4005.chi":           true,
+	"21/column_arg_use_nested_field_e4005.chi":    true,
+	"21/column_arg_use_paren_index_e4005.chi":     true,
+	"21/column_arg_use_paren_len_e4005.chi":       true,
+	"21/column_arg_use_print_e4005.chi":           true,
+	"21/column_arg_use_return_e4005.chi":          true,
+	"21/column_arg_use_target_e4005.chi":          true,
+	// E4001: ps.len where the elements have a field len (21.7)
+	"21/column_arg_field_len_ref_e4001.chi": true,
 	// E2001: a token after the mark on its line (29.6)
 	"29/place_same_line_extern_e2001.chi": true,
 	"29/place_same_line_fn_e2001.chi":     true,
@@ -350,6 +380,25 @@ var helpDueEntries = map[string]bool{
 // require a help line. Paths without a version prefix apply to every version in
 // suiteVersions; version-prefixed paths override them for one.
 var helpNotDueEntries = map[string]bool{
+	// E4005: no field of the element type, or no place: no row in 21.7
+	"21/column_arg_non_place_e4005.chi":               true,
+	"21/column_arg_non_place_unknown_field_e4005.chi": true,
+	"21/column_arg_swizzle_e4005.chi":                 true,
+	"21/column_arg_unknown_field_e4005.chi":           true,
+	"21/column_arg_unknown_field_mut_e4005.chi":       true,
+	// E4001: a column with another element type, or a later argument: no row in 21.7
+	"21/column_arg_base_to_distinct_e4001.chi":         true,
+	"21/column_arg_distinct_to_base_e4001.chi":         true,
+	"21/column_arg_generic_later_arg_e4001.chi":        true,
+	"21/column_arg_generic_mismatch_e4001.chi":         true,
+	"21/column_arg_generic_nested_later_arg_e4001.chi": true,
+	"21/column_arg_is_utf8_wrong_elem_e4001.chi":       true,
+	"21/column_arg_load4_wrong_elem_e4001.chi":         true,
+	"21/column_arg_slice_arena_elem_type_e4001.chi":    true,
+	"21/column_arg_slice_param_elem_type_e4001.chi":    true,
+	"21/column_arg_store8_wrong_elem_e4001.chi":        true,
+	"21/column_arg_wrong_elem_type_mut_e4001.chi":      true,
+	"21/column_arg_wrong_elem_type_ref_e4001.chi":      true,
 	// E2001, E2006: the mark in another place, or before something else: no row in 29.6
 	"29/place_after_closing_brace_e2006.chi": true,
 	"29/place_after_pub_e2001.chi":           true,

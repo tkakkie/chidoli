@@ -1,0 +1,14 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 13 column 10
+struct Row {
+    idx: i64
+    val: i64
+}
+
+fn bump(xs: mut []i64, by: i64) {}
+
+fn main() {
+    var arr: [3]i64 = [10, 20, 30]
+    var ps: soa [3]Row = zeroed()
+    bump(mut ps.idx, arr[ps[0].idx])
+}

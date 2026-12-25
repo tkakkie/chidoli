@@ -1,0 +1,17 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 16 column 11
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn first(xs: ref []f32) -> f32 {
+    return xs[0]
+}
+
+fn scale(xs: mut []f32, by: f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    scale(mut ps.x, first(ps.x))
+}

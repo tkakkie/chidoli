@@ -1,0 +1,13 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 12 column 15
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn with_elem(xs: mut []f32, d: Dot) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    with_elem(mut ps.x, ps[0])
+}

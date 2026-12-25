@@ -1,0 +1,14 @@
+// rule: 21.10, 24.4, 13.3
+// expect: compile-error E4001 line 13 column 13
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn same[T](v: T, xs: ref []T) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    let n: i64 = 1
+    same(n, ps.x)
+}

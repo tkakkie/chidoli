@@ -1,0 +1,13 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 12 column 11
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn scale(xs: mut []f32, by: f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    scale(mut ps.x, ps[0].x)
+}

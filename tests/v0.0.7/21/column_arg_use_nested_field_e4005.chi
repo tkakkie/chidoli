@@ -1,0 +1,17 @@
+// rule: 21.10
+// expect: compile-error E4005 line 16 column 14
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    cells: soa [2]Cell
+}
+
+fn total(xs: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Chunk = zeroed()
+    total(ps.cells.heat)
+}

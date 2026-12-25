@@ -1,0 +1,17 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 16 column 11
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    cells: soa [3]Cell
+}
+
+fn touch(xs: mut []f32) {}
+
+fn main() {
+    var grid: [2]Chunk = zeroed()
+    touch(mut grid[grid[0].cells.len - 3].cells.heat)
+}

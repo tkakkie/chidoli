@@ -1,0 +1,14 @@
+// rule: 21.10
+// expect: compile-error E4005 line 10 column 14
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    match ps.x {
+        Some(v) {}
+        None {}
+    }
+}

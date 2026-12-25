@@ -1,0 +1,13 @@
+// rule: 21.10, 6.19, 13.3
+// expect: compile-error E4007 line 12 column 5
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn total(xs: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    total(ps.x, 1)
+}
