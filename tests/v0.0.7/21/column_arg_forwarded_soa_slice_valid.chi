@@ -5,10 +5,16 @@
 // 1.5
 // 4.5
 // 7.5
+// 0.5
+// 1.5
+// 2.5
 // 43.5
 // 11.5
 // 14.5
 // 17.5
+// 1.5
+// 2.5
+// 3.5
 // end
 struct Dot {
     x: f32
@@ -47,6 +53,9 @@ fn main() {
     print(arr[0].x)
     print(arr[1].x)
     print(arr[2].x)
+    print(arr[0].vx)
+    print(arr[1].vx)
+    print(arr[2].vx)
 
     arena a(128) {
         var sl: soa []Dot = alloc_zeroed(mut a, 3)
@@ -58,5 +67,8 @@ fn main() {
         print(sl[0].x)
         print(sl[1].x)
         print(sl[2].x)
+        print(sl[0].vx)
+        print(sl[1].vx)
+        print(sl[2].vx)
     }
 }

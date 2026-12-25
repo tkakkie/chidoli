@@ -7,24 +7,61 @@
 // 11.5
 // 12.5
 // 13.5
+// 101
+// 1
+// 2
+// 3
 // 4.5
 // 5.5
 // 6.5
 // 24.5
 // 25.5
 // 26.5
+// 202
+// 4
+// 5
+// 6
+// 201
+// 51.5
+// 52.5
+// 53.5
+// 21
+// 22
+// 23
 // 7.5
 // 8.5
 // 9.5
 // 37.5
 // 38.5
 // 39.5
+// 302
+// 7
+// 8
+// 9
+// 301
+// 61.5
+// 62.5
+// 63.5
+// 31
+// 32
+// 33
 // 14.5
 // 15.5
 // 16.5
 // 54.5
 // 55.5
 // 56.5
+// 402
+// 10
+// 11
+// 12
+// 401
+// 71.5
+// 72.5
+// 73.5
+// 41
+// 42
+// 43
 // end
 struct Cell {
     heat: f32
@@ -42,6 +79,23 @@ fn show(xs: ref []f32) {
     }
 }
 
+fn show_chunk_unchanged(c: ref Chunk) {
+    print(c.id)
+    for k in 0..c.cells.len {
+        print(c.cells[k].kind)
+    }
+}
+
+fn show_chunk_all(c: ref Chunk) {
+    print(c.id)
+    for k in 0..c.cells.len {
+        print(c.cells[k].heat)
+    }
+    for k in 0..c.cells.len {
+        print(c.cells[k].kind)
+    }
+}
+
 fn warm(xs: mut []f32, by: f32) {
     for i in 0..xs.len {
         xs[i] += by
@@ -51,27 +105,42 @@ fn warm(xs: mut []f32, by: f32) {
 fn main() {
     // Struct field holding a column array.
     var box: Chunk = zeroed()
+    box.id = 101
     box.cells[0] = Cell{heat: 1.5, kind: 1}
     box.cells[1] = Cell{heat: 2.5, kind: 2}
     box.cells[2] = Cell{heat: 3.5, kind: 3}
     show(box.cells.heat)
     warm(mut box.cells.heat, 10.0)
     show(box.cells.heat)
+    show_chunk_unchanged(box)
 
     // Array element holding a column array.
     var arr: [2]Chunk = zeroed()
+    arr[0].id = 201
+    arr[0].cells[0] = Cell{heat: 51.5, kind: 21}
+    arr[0].cells[1] = Cell{heat: 52.5, kind: 22}
+    arr[0].cells[2] = Cell{heat: 53.5, kind: 23}
+    arr[1].id = 202
     arr[1].cells[0] = Cell{heat: 4.5, kind: 4}
     arr[1].cells[1] = Cell{heat: 5.5, kind: 5}
     arr[1].cells[2] = Cell{heat: 6.5, kind: 6}
     show(arr[1].cells.heat)
     warm(mut arr[1].cells.heat, 20.0)
     show(arr[1].cells.heat)
+    show_chunk_unchanged(arr[1])
+    show_chunk_all(arr[0])
 
     // Pool row holding a column array.
     arena a(512) {
         var pool: Pool[Chunk] = alloc_pool(mut a, 2)
-        let h0 = insert(mut pool, zeroed())
+        var c0: Chunk = zeroed()
+        c0.id = 301
+        c0.cells[0] = Cell{heat: 61.5, kind: 31}
+        c0.cells[1] = Cell{heat: 62.5, kind: 32}
+        c0.cells[2] = Cell{heat: 63.5, kind: 33}
+        let h0 = insert(mut pool, copy(c0))
         var c1: Chunk = zeroed()
+        c1.id = 302
         c1.cells[0] = Cell{heat: 7.5, kind: 7}
         c1.cells[1] = Cell{heat: 8.5, kind: 8}
         c1.cells[2] = Cell{heat: 9.5, kind: 9}
@@ -80,14 +149,32 @@ fn main() {
         show(pool.rows[1].cells.heat)
         warm(mut pool.rows[1].cells.heat, 30.0)
         show(pool.rows[1].cells.heat)
+        show_chunk_unchanged(pool.rows[1])
+        show_chunk_all(pool.rows[0])
     }
 
     // Column array element holding a column array.
     var ps: soa [2]Chunk = zeroed()
+    ps[0].id = 401
+    ps[0].cells[0] = Cell{heat: 71.5, kind: 41}
+    ps[0].cells[1] = Cell{heat: 72.5, kind: 42}
+    ps[0].cells[2] = Cell{heat: 73.5, kind: 43}
+    ps[1].id = 402
     ps[1].cells[0] = Cell{heat: 14.5, kind: 10}
     ps[1].cells[1] = Cell{heat: 15.5, kind: 11}
     ps[1].cells[2] = Cell{heat: 16.5, kind: 12}
     show(ps[1].cells.heat)
     warm(mut ps[1].cells.heat, 40.0)
     show(ps[1].cells.heat)
+    print(ps[1].id)
+    for k in 0..ps[1].cells.len {
+        print(ps[1].cells[k].kind)
+    }
+    print(ps[0].id)
+    for k in 0..ps[0].cells.len {
+        print(ps[0].cells[k].heat)
+    }
+    for k in 0..ps[0].cells.len {
+        print(ps[0].cells[k].kind)
+    }
 }
