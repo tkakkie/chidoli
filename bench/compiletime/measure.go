@@ -29,28 +29,11 @@ const (
 	emptyMainSrc    = "fn main() {}\n"
 )
 
-func mergeEnv(base, extra []string) []string {
-	override := make(map[string]bool, len(extra))
-	for _, kv := range extra {
-		if k, _, ok := strings.Cut(kv, "="); ok {
-			override[k] = true
-		}
-	}
-	out := make([]string, 0, len(base)+len(extra))
-	for _, kv := range base {
-		if k, _, ok := strings.Cut(kv, "="); ok && override[k] {
-			continue
-		}
-		out = append(out, kv)
-	}
-	return append(out, extra...)
-}
-
 func runTimed(dir, bin string, args, extraEnv []string, wantExit int, wantErrPrefix string) (time.Duration, error) {
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = dir
 	if len(extraEnv) > 0 {
-		cmd.Env = mergeEnv(os.Environ(), extraEnv)
+		cmd.Env = append(cmd.Environ(), extraEnv...)
 	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

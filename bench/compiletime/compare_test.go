@@ -794,3 +794,38 @@ func TestDurationResultCalibrationChoice(t *testing.T) {
 		t.Fatalf("zero target: missed=%v row=%+v item=%+v, want recorded/none", missed, r, it)
 	}
 }
+
+// D26: a failed re-measurement fails the whole run, also beside a regression,
+// and the comparisons after it still count.
+func TestComparisonOutcome(t *testing.T) {
+	failed := fmt.Errorf("%w: item", errBaselineRemeasure)
+	for _, tc := range []struct {
+		name string
+		regs []bool
+		errs []error
+		want int
+	}{
+		{"nothing found", []bool{false, false}, []error{nil, nil}, 0},
+		{"regression", []bool{true, false}, []error{nil, nil}, 3},
+		{"failed", []bool{false, false}, []error{failed, nil}, 2},
+		{"regression, then failed", []bool{true, false}, []error{nil, failed}, 2},
+		{"failed, then regression", []bool{false, true}, []error{failed, nil}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var o comparisonOutcome
+			for i, reg := range tc.regs {
+				if err := o.add(reg, tc.errs[i]); err != nil {
+					t.Fatalf("add: %v", err)
+				}
+			}
+			if got := o.exitCode(false); got != tc.want {
+				t.Errorf("exitCode = %d, want %d", got, tc.want)
+			}
+		})
+	}
+	other := errors.New("compiler crashed")
+	var o comparisonOutcome
+	if err := o.add(false, other); !errors.Is(err, other) || o.measurementFailed {
+		t.Errorf("add(other error) = %v, failed = %v, want the error itself and false", err, o.measurementFailed)
+	}
+}

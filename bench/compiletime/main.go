@@ -3,7 +3,6 @@
 package main
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"math"
@@ -332,7 +331,8 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 	var rows []row
 	var jsonItems []jsonItem
 	var cmpRows []compareRow
-	missed, hasRegression, hasMeasureErr := false, false, false
+	missed := false
+	var outcome comparisonOutcome
 	cmpIdx := 0
 
 	addDur := func(displayName, stableName string, s stats, target time.Duration) {
@@ -360,18 +360,10 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		startBaseFirst := cmpIdx%2 == 0
 		cmpIdx++
 		cur, cmp, reg, err := compareItem(stableName, cfg.runs, startBaseFirst, baseFn, curFn)
-		if err != nil {
-			if errors.Is(err, errBaselineRemeasure) {
-				fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
-				hasMeasureErr = true
-			} else {
-				return stats{}, err
-			}
+		if err := outcome.add(reg, err); err != nil {
+			return stats{}, err
 		}
 		cmpRows = append(cmpRows, cmp)
-		if reg {
-			hasRegression = true
-		}
 		return cur, nil
 	}
 
@@ -422,19 +414,13 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		}
 	}
 	feCur, feRows, feReg, err := compareFrontEnd(cfg.runs, cmpIdx%2 == 0, baseFE, makeFrontEndRunner("go", repoRoot), same)
-	if err != nil {
-		if errors.Is(err, errBaselineRemeasure) {
-			fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
-			hasMeasureErr = true
-		} else {
-			return 2, fmt.Errorf("item 1: %w", err)
-		}
+	if err := outcome.add(feReg, err); err != nil {
+		return 2, fmt.Errorf("item 1: %w", err)
 	}
 	cmpIdx++
 	if cfg.baseline != "" {
 		cmpRows = append(cmpRows, feRows...)
 	}
-	hasRegression = hasRegression || feReg
 	feCal, feRef := effectiveCalibration(cfg.scale, calDur, referenceCalibration)
 	feRowsOut, feItems, feMissed, err := frontEndResults(feCur, target1LinesPerSec, feCal, feRef)
 	if err != nil {
@@ -482,7 +468,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 
 	maxLin, linOver, linUndef := maxCLinearity(workloads)
 	linStatus, linMissed, linRegression := cLinearityOutcome(linOver, cfg.baseline != "")
-	missed, hasRegression = missed || linMissed, hasRegression || linRegression
+	missed, outcome.regression = missed || linMissed, outcome.regression || linRegression
 	rows = append(rows, row{cLinearityItem, cLinearityDisplay(maxLin, linUndef), "0.000x", fmt.Sprintf("%.2fx", target4Linear), linStatus})
 	jsonItems = append(jsonItems, cLinearityJSONItem(maxLin, linUndef, linStatus))
 
@@ -545,7 +531,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		missedThree:        missedThree,
 		confirmOnReference: confirmOnRef,
 	})
-	return exitCode(hasMeasureErr, hasRegression, missed), nil
+	return outcome.exitCode(missed), nil
 }
 
 func printReport(rd reportData) {

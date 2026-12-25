@@ -76,8 +76,8 @@ go test ./bench/...
   the larger IQR; it is re-measured once and is a regression only if it counts
   again and both slowdowns are at least 10% of the baseline median
   ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
-  Baseline items that never worked report `no baseline`; a baseline that worked
-  in the first measurement and fails during slowdown re-measurement keeps the
+  Baseline items that fail in the first measurement report `no baseline`; a
+  baseline that worked in the first measurement and fails during slowdown re-measurement keeps the
   first result in the report (`slowdown (re-measurement failed)`) and is a
   measurement failure (exit `2`).
 - `-scale`: multiply time targets (never item 4 ratios) by

@@ -286,6 +286,27 @@ func alternate[T any](
 
 var errBaselineRemeasure = errors.New("baseline failed during slowdown re-measurement")
 
+// comparisonOutcome is what all comparisons of a run mean for its exit code.
+type comparisonOutcome struct {
+	regression, measurementFailed bool
+}
+
+// add records one comparison. A failed re-measurement fails the run only at
+// its end, so that the report still has every row; any other error is returned.
+func (o *comparisonOutcome) add(regression bool, err error) error {
+	o.regression = o.regression || regression
+	if errors.Is(err, errBaselineRemeasure) {
+		fmt.Fprintf(os.Stderr, "compiletime: %v\n", err)
+		o.measurementFailed = true
+		return nil
+	}
+	return err
+}
+
+func (o comparisonOutcome) exitCode(missed bool) int {
+	return exitCode(o.measurementFailed, o.regression, missed)
+}
+
 func compareItem(
 	item string,
 	runs int,

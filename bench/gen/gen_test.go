@@ -145,6 +145,8 @@ func TestMeasureNoallocToken(t *testing.T) {
 		{"digit after noalloc is not the mark", "@noalloc0\n", 2},
 		{"underscore after noalloc is not the mark", "@noalloc_x\n", 2},
 		{"plain identifier noalloc", "let noalloc = 1\n", 4},
+		{"mark inside a string", "\"a @noalloc b\"\n", 1},
+		{"mark inside a comment", "// @noalloc\n", 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
