@@ -43,5 +43,5 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
 | 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |
 | 2026-12-25 | — | judgment | Decided #905 (A and B): one check for each kind of finding that comes back, and trials of faults in nightly runs of their own, with the conditions listed there |
-| 2026-12-26 | — | judgment | Approved #916, which carries out #905, to be merged after v0.0.7 was accepted; asked that the workflow reviews judge it by the share of faults noticed, the number tried, the cost and whether fewer issues come up; approved its last state after the acceptance |
+| 2026-12-26 | — | judgment | Approved #916, which carries out #905, to be merged after v0.0.7 was accepted; asked that the workflow reviews judge it by the share of faults noticed, the number tried, the cost and whether fewer issues come up; after the acceptance approved its last state, which counts only the issues from reviews that repeat a known kind of finding, without a further review of that paragraph |
 | 2026-12-26 | v0.1.0 | judgment | Asked for a `human/` pull request that archives the rows of v0.0.7 and says in the README that it is accepted |

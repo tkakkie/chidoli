@@ -7,20 +7,23 @@ input. Games and simulations are the first targets.
 
 > **Status:** early and experimental. v0.0.7 is accepted: programs of several
 > files, with numbers, booleans, vectors, lanes of 4 or 8 `f32` that are
-> computed together, structs, fixed-size arrays, slices, structures of arrays,
-> lists, maps, strings, tagged unions, `Option`, `Result`, generic functions
-> and types, and pools whose elements are reached through handles compile and
-> run. They can call C functions with numbers, `bool` and pointers. A resource
-> that C opens, such as a file, has one owner, and the compiler checks that it
-> is closed exactly once, unless the program stops with an error first. For a
-> function marked `@noalloc` it checks that the function takes no memory; for
-> a C function the mark is a promise. Slices (column slices included), lists,
-> maps and strings cannot be stored in a struct; neither they nor pools, nor
-> structs that hold pools, can be returned from a function. Resources cannot
-> be stored in other types than `Option` and `Result`. One column of a
-> structure of arrays can be passed as a slice, but a whole element of it
-> cannot be passed by reference. The [roadmap](docs/design/roadmap.md) says
-> what each later version adds, and everything may still change.
+> computed together, with masks, loads and stores, structs, fixed-size arrays,
+> slices, structures of arrays, lists, maps, strings, tagged unions, `Option`,
+> `Result`, generic functions and types, and pools whose elements are reached
+> through handles compile and run. They can call C functions with numbers,
+> `bool` and pointers. A resource that C opens, such as a file, has one owner,
+> and the compiler checks that it is closed exactly once, unless the program
+> stops with an error first. It also checks that a function marked `@noalloc`
+> takes no new memory from the system or an arena; for a C function the mark
+> is a promise, and [section 29](spec/v0.0.7/29-noalloc.md) names what does not
+> count. Checks that ranges of integers prove needless are left out. Slices
+> (column slices included), lists, maps and strings cannot be stored in a
+> struct; neither they nor pools, nor structs that hold pools, can be returned
+> from a function. Resources cannot be stored in other types than `Option` and
+> `Result`. One column of a structure of arrays can be passed as a slice, but
+> a whole element of it cannot be passed by reference. The
+> [roadmap](docs/design/roadmap.md) says what each later version adds, and
+> everything may still change.
 
 ## What it aims for
 
