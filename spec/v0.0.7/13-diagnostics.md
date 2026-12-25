@@ -108,7 +108,7 @@ So `take(1 << 2, 0)` with `fn take(x: i32)` is E4007 only, and after
 A wrong shape of a call or literal does not depend on its parts: the
 argument count of a call or conversion, and the parentheses of a `case_value` (5.13) (E4007; with a wrong count, the
 call has no other shape error), the field list of a struct literal (E4008), an expected type that
-is not an array type for an array literal (21.5) or `filled`, or not a value type for `zeroed` (E4001), no expected
+is not an array type for an array literal (21.5) or `filled` (but 28.1), or not a value type for `zeroed` (E4001), no expected
 type for `filled`, `zeroed`, `None`, `Ok` or `Err` (E4009), an expected type of another kind for `Some`, `None`, `Ok`, `Err`, `ok_or` or a `checked_` function (E4001), an expected type that 10.2 does not allow for an
 `alloc_` function or `select` (E4001), no expected type for an `alloc_` function (E4009), and the length of an array literal against its
 expected type (E4018). With a wrong shape, no part is checked against it (an
@@ -196,13 +196,13 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (also at the ends of 23, 24, 26 and 27; their rules and those of 25 are not all named here):
+**13.4** Compile error codes (also at the ends of 23 to 29; not all rules are named here):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
 | E1001 | 2.1, 2.3 | Invalid byte or character, identifier starting with `_` |
 | E1002 | 2.7, 2.8 | Malformed number literal |
-| E1003 | 2.10 | Symbol that Chidoli does not have |
+| E1003 | 2.10 | Symbol Chidoli does not have |
 | E1004 | 1.2, 2.5 | Reserved word |
 | E1005 | 2.11 | Semicolon |
 | E1006 | 2.2 | Block comment |
