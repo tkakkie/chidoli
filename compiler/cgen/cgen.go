@@ -151,10 +151,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		fn := function.fn
 		g.body = function.body
 		names := g.functionNames(fn.Name, g.body.UseNumber())
-		// Buffer one body to learn the peak number of live addresses
-		// and parameter structs. The storage declarations use the
-		// signature's source line, so ending their line leaves the
-		// same starting position for either body pass.
+		// Buffer one body to learn which shared storage it needs.
+		// The storage declarations use the signature's source line,
+		// leaving the same starting position for either body pass.
 		pass = g.functionBody(fn, buffered, pass, nil)
 		overflow := buffered.Flush() != nil
 		g.emitColumnHelpers(frames.Columns)
@@ -165,6 +164,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		}
 		if pass.peak.ref != 0 {
 			g.emit(fn.Position(), "const void *volatile chd_ref[%d];", pass.peak.ref)
+		}
+		if pass.stackCounterAlias {
+			g.emit(fn.Position(), "uint64_t *chd_used_ptr = &chd_used;")
 		}
 		for width, typ := range pass.vectorUpdates {
 			if typ != "" {
@@ -260,6 +262,8 @@ type bodyState struct {
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
 	vectorizingLoop          bool
+
+	stackCounterAlias bool
 }
 
 const userPrefix = "chdu_"
