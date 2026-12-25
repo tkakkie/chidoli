@@ -1,0 +1,20 @@
+// rule: 21.10, 28.4, 11.2
+// expect: stop R0201 line 19 column 5
+// stdout:
+// 1
+// end
+struct Dot {
+    tag: u8
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [9]Dot = zeroed()
+    for i in 0..ps.len {
+        ps[i] = Dot{tag: u8(i + 1), x: f32(i) + 1.5, vx: f32(i) + 10.5}
+    }
+    let v = load8(ps.x, 0)
+    print(1)
+    store8(mut ps.vx, 2 + clock_ns(), v)
+}
