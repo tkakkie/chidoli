@@ -1,0 +1,57 @@
+// rule: 28.2, 7.3, 6.18
+// expect: run
+// stdout:
+// true
+// false
+// false
+// false
+// true
+// true
+// true
+// false
+// false
+// false
+// true
+// true
+// true
+// false
+// false
+// false
+// true
+// true
+// true
+// false
+// 42
+// false
+// true
+// false
+// false
+// end
+fn pick() -> i64 {
+    print(42)
+    return 1
+}
+
+fn show_mask4(m: boolx4) {
+    for k in 0..4 {
+        print(m[k])
+    }
+}
+
+fn main() {
+    let z: f32x4 = zeroed()
+    let m = load4([1.0, 1.0, -1.0, -1.0], 0) > z
+    let n = load4([1.0, -1.0, 1.0, -1.0], 0) > z
+    show_mask4(m & n)
+    show_mask4(m | n)
+    show_mask4(~m)
+    var a = m
+    a &= n
+    show_mask4(a)
+    var b = m
+    b |= n
+    show_mask4(b)
+    var arr: [2]boolx4 = [zeroed(), m]
+    arr[pick()] &= ~n
+    show_mask4(arr[1])
+}

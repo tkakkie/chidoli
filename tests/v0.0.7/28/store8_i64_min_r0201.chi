@@ -1,0 +1,8 @@
+// rule: 28.4, 11.2
+// expect: stop R0201 line 7 column 5
+fn main() {
+    var xs: [10]f32 = zeroed()
+    let v: f32x8 = filled(1.0)
+    let i: i64 = -9223372036854775808
+    store8(mut xs, i, v)
+}

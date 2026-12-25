@@ -382,6 +382,8 @@ var firstExternCalls = map[string]firstExternCall{
 	"23/extern_same_c_name_run/main.chi":          {"11:13", ""},
 	"27/call_frexp_mut_i32_run.chi":               {"15:14", ""},
 	"27/call_modf_mut_f64_run.chi":                {"17:17", ""},
+	"29/mark_pub_extern_run/main.chi":             {"12:18", ""},
+	"29/marked_extern_frexp_run.chi":              {"13:13", ""},
 }
 
 // firstCall gives the first external call of the test at relPath.

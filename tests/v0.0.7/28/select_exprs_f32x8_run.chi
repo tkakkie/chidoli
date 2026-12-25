@@ -1,0 +1,118 @@
+// rule: 28.5, 28.2, 6.2, 10.1
+// expect: run
+// stdout:
+// 10
+// 2
+// 3
+// 4
+// 50
+// 6
+// 7
+// 8
+// 1
+// 20
+// 30
+// 40
+// 5
+// 60
+// 70
+// 80
+// cond
+// a
+// b
+// 10
+// 2
+// 30
+// 4
+// 50
+// 6
+// 70
+// 8
+// cond
+// a
+// b
+// 1
+// 20
+// 3
+// 40
+// 5
+// 60
+// 7
+// 80
+// 10
+// 0
+// 30
+// 0
+// 50
+// 0
+// 70
+// 0
+// 1
+// 20
+// 1
+// 40
+// 1
+// 60
+// 1
+// 80
+// 9
+// 9
+// 9
+// 9
+// 9
+// 9
+// 9
+// 9
+// 2
+// 2
+// 2
+// 2
+// 2
+// 2
+// 2
+// 2
+// end
+fn show8(v: f32x8) {
+    for k in 0..8 {
+        print(v[k])
+    }
+}
+
+fn cond() -> boolx8 {
+    print("cond")
+    let z: f32x8 = zeroed()
+    return load8([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0], 0) > z
+}
+
+fn pick_a() -> f32x8 {
+    print("a")
+    return load8([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0], 0)
+}
+
+fn pick_b() -> f32x8 {
+    print("b")
+    return load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0)
+}
+
+fn main() {
+    let z: f32x8 = zeroed()
+    let m = load8([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0], 0) > z
+    let n = load8([1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0], 0) > z
+    let a = load8([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0], 0)
+    let b = load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0)
+
+    show8(select(m & n, a, b))
+    show8(select(~(m & n), a, b))
+    show8(select(cond(), pick_a(), pick_b()))
+    show8(select(~cond(), pick_a(), pick_b()))
+
+    let r1: f32x8 = select(m, a, zeroed())
+    show8(r1)
+    let r2: f32x8 = select(m, filled(1.0), a)
+    show8(r2)
+    let x: f32 = 9.0
+    let r3: f32x8 = select(false, zeroed(), filled(x))
+    show8(r3)
+    let r4: f32x8 = sqrt(filled(4.0))
+    show8(r4)
+}
