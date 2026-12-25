@@ -1762,3 +1762,40 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		}
 	})
 }
+
+func TestRunnerOutputLate(t *testing.T) {
+	t.Parallel()
+	const ms = time.Millisecond
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	// The first process ends after 100 ms.
+	for _, tc := range []struct {
+		name                   string
+		ioEnd, delay, deadline time.Duration
+		timedOut, waitExpired  bool
+	}{
+		{"in time, however late the runner looks", 300 * ms, 500 * ms, 1000 * ms, false, false},
+		{"at the end of the delay", 600 * ms, 500 * ms, 1000 * ms, false, false},
+		{"after the delay", 601 * ms, 500 * ms, 1000 * ms, false, true},
+		{"after the delay and the deadline", 1001 * ms, 500 * ms, 1000 * ms, false, true},
+		{"before the deadline", 249 * ms, 1000 * ms, 250 * ms, false, false},
+		{"at the deadline", 250 * ms, 1000 * ms, 250 * ms, true, false},
+		{"after the deadline and the delay", 2000 * ms, 1000 * ms, 250 * ms, true, false},
+	} {
+		timedOut, waitExpired := outputLate(start.Add(tc.ioEnd), start.Add(100*ms), tc.delay, start.Add(tc.deadline))
+		if timedOut != tc.timedOut || waitExpired != tc.waitExpired {
+			t.Errorf("%s: timed out %t, delay ended %t; want %t, %t", tc.name, timedOut, waitExpired, tc.timedOut, tc.waitExpired)
+		}
+	}
+}
+
+func TestRunnerGoTraceback(t *testing.T) {
+	t.Setenv("GOTRACEBACK", "none")
+	var r testRunner
+	res := r.execCmd(t.TempDir(), "sh", "-c", `printf '%s' "$GOTRACEBACK"`)
+	if err := r.checkExecOK(res, 0, "check GOTRACEBACK", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res.stdout != "single" {
+		t.Fatalf("GOTRACEBACK = %q, want %q", res.stdout, "single")
+	}
+}

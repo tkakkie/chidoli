@@ -2457,8 +2457,7 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.cov[covPoolGet]++
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", pst, hst), stT, ind)
 	g.cov[covPoolSet]++
-	nvSt := g.distinctExpr(pst+".rows[1]", stT, scope, ind)
-	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, nvSt), stT, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, stv0), stT, ind)
 
 	g.cov[covPoolRowsIter]++
 	g.emitPrintAll(pst+".rows", stT, ind)

@@ -205,6 +205,9 @@ func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	for i < len(s) && isWordByte(s[i]) {
 		i++
 	}
+	if s[:i] == "true" || s[:i] == "false" {
+		return false, nil
+	}
 	hasPhase5Step := false
 path:
 	for i < len(s) {
@@ -2153,6 +2156,10 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"assign_call", "fn main() {\n    f() = 1\n}\n", 2, 5, false, ""},
 		{"assign_call_with_index_arg", "fn main() {\n    a.f(b[0]) = 1\n}\n", 2, 5, false, ""},
 		{"assign_literal", "fn main() {\n    1 = 2\n}\n", 2, 5, false, ""},
+		{"assign_true_multiline_len", "fn main() {\n    true.\n        len = 0\n}\n", 2, 5, false, ""},
+		{"assign_true_index", "fn main() {\n    true [0] = 0\n}\n", 2, 5, false, ""},
+		{"assign_false_space_len", "fn main() {\n    false .len = 0\n}\n", 2, 5, false, ""},
+		{"assign_truex_len", "fn main() {\n    truex.len = 0\n}\n", 2, 5, true, ""},
 		{"assign_binary", "fn main() {\n    a + b = 1\n}\n", 2, 5, false, ""},
 		{"assign_index_binary", "fn main() {\n    a[0] + b = 1\n}\n", 2, 5, false, ""},
 		{"assign_case_value", "fn main() {\n    Shape.Nothing = 1\n}\n", 2, 5, false, ""},

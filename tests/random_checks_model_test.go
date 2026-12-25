@@ -2,10 +2,12 @@ package tests
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -393,7 +395,28 @@ func (p *checksPredictor) evalConstInt(e interp.Expr) (*big.Int, bool) {
 		return nil, false
 	case *interp.CallExpr:
 		if x.Kind == interp.CallConv && len(x.Args) == 1 {
-			return p.evalConstInt(x.Args[0])
+			if _, _, _, dstRange, ok := baseIntType(x.GetType()); ok {
+				arg := x.Args[0]
+				if _, _, _, _, ok := baseIntType(arg.GetType()); ok {
+					v, ok := p.evalConstInt(arg)
+					if !ok || !dstRange.contains(v) {
+						return nil, false
+					}
+					return v, true
+				}
+				if _, ok := baseFloatKind(arg.GetType()); ok {
+					f, ok := p.evalConstFloat(arg)
+					if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+						return nil, false
+					}
+					v, _ := new(big.Float).SetFloat64(math.Trunc(f)).Int(nil)
+					if !dstRange.contains(v) {
+						return nil, false
+					}
+					return v, true
+				}
+			}
+			return nil, false
 		}
 		if x.Kind == interp.CallZeroed {
 			return new(big.Int), true
@@ -401,6 +424,100 @@ func (p *checksPredictor) evalConstInt(e interp.Expr) (*big.Int, bool) {
 		return nil, false
 	}
 	return nil, false
+}
+
+func baseFloatKind(t *interp.Type) (interp.TypeKind, bool) {
+	if t == nil {
+		return 0, false
+	}
+	if t.Kind == interp.TyDistinct {
+		t = t.Base
+	}
+	if t != nil && (t.Kind == interp.TyF32 || t.Kind == interp.TyF64) {
+		return t.Kind, true
+	}
+	return 0, false
+}
+
+func (p *checksPredictor) evalConstFloat(e interp.Expr) (float64, bool) {
+	switch x := e.(type) {
+	case *interp.ParenExpr:
+		return p.evalConstFloat(x.Inner)
+	case *interp.FloatLitExpr:
+		kind, ok := baseFloatKind(x.GetType())
+		if !ok {
+			return 0, false
+		}
+		bitSize := 64
+		if kind == interp.TyF32 {
+			bitSize = 32
+		}
+		f, err := strconv.ParseFloat(strings.ReplaceAll(x.Text, "_", ""), bitSize)
+		if err != nil {
+			return 0, false
+		}
+		if x.Neg {
+			f = -f
+		}
+		if kind == interp.TyF32 {
+			return float64(float32(f)), true
+		}
+		return f, true
+	case *interp.IdentExpr:
+		if x.IsGlobal {
+			if g, ok := p.globals[x.Name]; ok && g.Init != nil {
+				return p.evalConstFloat(g.Init)
+			}
+		}
+		return 0, false
+	case *interp.UnaryExpr:
+		if x.Op != interp.TokMinus {
+			return 0, false
+		}
+		f, ok := p.evalConstFloat(x.Operand)
+		if !ok {
+			return 0, false
+		}
+		if kind, ok := baseFloatKind(x.GetType()); ok && kind == interp.TyF32 {
+			return float64(-float32(f)), true
+		}
+		return -f, true
+	case *interp.CallExpr:
+		if x.Kind == interp.CallZeroed {
+			return 0, true
+		}
+		if x.Kind == interp.CallConv && len(x.Args) == 1 {
+			dstKind, ok := baseFloatKind(x.GetType())
+			if !ok {
+				return 0, false
+			}
+			arg := x.Args[0]
+			if _, _, _, _, ok := baseIntType(arg.GetType()); ok {
+				v, ok := p.evalConstInt(arg)
+				if !ok {
+					return 0, false
+				}
+				if dstKind == interp.TyF32 {
+					f32, _ := new(big.Float).SetInt(v).Float32()
+					return float64(f32), true
+				}
+				f64, _ := new(big.Float).SetInt(v).Float64()
+				return f64, true
+			}
+			if _, ok := baseFloatKind(arg.GetType()); ok {
+				f, ok := p.evalConstFloat(arg)
+				if !ok {
+					return 0, false
+				}
+				if dstKind == interp.TyF32 {
+					return float64(float32(f)), true
+				}
+				return f, true
+			}
+		}
+		return 0, false
+	}
+	return 0, false
 }
 
 func (p *checksPredictor) walkBlock(b *interp.Block) {
@@ -1470,6 +1587,38 @@ fn main() {
 }
 `,
 		},
+		{
+			name: "global_const_f32_round_keeps_bounds",
+			src: `let j: i64 = 16777217
+let i: i64 = i64(f32(j)) - 16777217
+
+fn main() {
+    let a: [1]i32 = [1]
+    print(a[i])
+}
+`,
+		},
+		{
+			name: "global_const_f32_round_omits_bounds",
+			src: `let j: i64 = 16777217
+let i: i64 = i64(f32(j)) - 16777216
+
+fn main() {
+    let a: [1]i32 = [1]
+    print(a[i])
+}
+`,
+		},
+		{
+			name: "global_const_float_lit_to_int",
+			src: `let i: i64 = i64(1.0)
+
+fn main() {
+    let a: [2]i32 = [1, 2]
+    print(a[i])
+}
+`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -1487,6 +1636,9 @@ fn main() {
 			res := compRunner.execCmd(dir, compBin, "check", "--checks", fn)
 			if err := compRunner.checkExecOK(res, 0, "check --checks", nil); err != nil {
 				t.Fatalf("%v\nprogram:\n%s", err, tc.src)
+			}
+			if res.stderr != "" {
+				t.Fatalf("check --checks stderr: %q\nprogram:\n%s", res.stderr, tc.src)
 			}
 			if err := compareChecksOutput(res.stdout, want); err != nil {
 				t.Fatalf("%v\nprogram:\n%s", err, tc.src)

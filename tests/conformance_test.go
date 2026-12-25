@@ -1275,6 +1275,18 @@ func (r testRunner) runCompiledExe(workDir, exePath string) execResult {
 	return r.execCmd(workDir, exePath)
 }
 
+// outputLate tells from the times alone, not from the moment the runner looks,
+// whether the output pipes closed too late: after the deadline of the whole run,
+// or longer than delay after the first process ended. The limit that ended first
+// counts.
+func outputLate(ioEnd, waitEnd time.Time, delay time.Duration, deadline time.Time) (timedOut, waitExpired bool) {
+	limit := waitEnd.Add(delay)
+	if deadline.Before(limit) {
+		return !ioEnd.Before(deadline), false
+	}
+	return false, ioEnd.After(limit)
+}
+
 func (r testRunner) execCmd(dir, name string, args ...string) execResult {
 	return r.execCmdEnv(dir, nil, name, args...)
 }
@@ -1326,7 +1338,7 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	env := append([]string{}, os.Environ()...)
 	env = append(env, r.env...)
 	env = append(env, extraEnv...)
-	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome)
+	cmd.Env = append(env, "XDG_CACHE_HOME="+cacheHome, "GOTRACEBACK=single")
 	cmd.Stdout, cmd.Stderr = outW, errW
 	// The pipes are read below, so this only ends a first process that is still
 	// there after cmd.Cancel, for example in another process group.
@@ -1345,6 +1357,7 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 
 	var stdout, stderr bytes.Buffer
 	var outCopyErr, errCopyErr error
+	var ioEnd time.Time
 	ioDone := make(chan struct{})
 	go func() {
 		var wg sync.WaitGroup
@@ -1358,10 +1371,12 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 			_, errCopyErr = io.Copy(&stderr, errR)
 		}()
 		wg.Wait()
+		ioEnd = time.Now()
 		close(ioDone)
 	}()
 
 	waitErr := cmd.Wait()
+	waitEnd := time.Now()
 	timedOut := errors.Is(ctx.Err(), context.DeadlineExceeded)
 	waitExpired := false
 	if !timedOut {
@@ -1378,8 +1393,9 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		}
 		timer.Stop()
 		select {
-		case <-ioDone: // the output is complete, even if the time ended too
-			waitExpired, timedOut = false, false
+		case <-ioDone:
+			deadline, _ := ctx.Deadline()
+			timedOut, waitExpired = outputLate(ioEnd, waitEnd, waitDelay, deadline)
 		default:
 		}
 	}
