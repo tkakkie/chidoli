@@ -91,6 +91,8 @@ way:
 | union, `Option[T]`, `Result[T, E]` | see below | the larger of 4 and the largest payload alignment |
 | distinct type | as the type after `distinct` | the same |
 | `Handle[T]` | 12 | 4 |
+| `f32x4`, `boolx4` | 16 | 4 |
+| `f32x8`, `boolx8` | 32 | 4 |
 
 A struct's fields are placed in declaration order; each field starts at the
 smallest offset at or after the end of the previous field that is a multiple
@@ -114,7 +116,7 @@ generation (5.17). Its size and alignment do not depend on `T`.
 bytes), or whose depth exceeds 1,000, is error **E4012**. The depth of a primitive type
 or a distinct type is 0, that of an array type one more than the depth of its element type, and
 that of a struct, a union, an `Option` or a `Result` one more than the largest depth among the types of its fields
-or payloads (1 for a union without payloads). A handle type has the depth 0 and the size 12.
+or payloads (1 for a union without payloads). A handle type has the depth 0 and the size 12; for lanes and masks see 28.1.
 A pool struct (5.9) is checked as a value type too, with each field of a pool
 type counted with the size 40, the alignment 8 and the depth 0 (5.11).
 The other types have no such limit, but the element type of a slice, list or pool does, and so do the types in a map, as
@@ -141,11 +143,11 @@ other type is one. Copying rules
 are in section 9.
 
 **5.8** Two types are the same only if they are the same declaration (structs, unions, distinct types, resources; 23.9) with the same type arguments (24.2), have the same name
-(primitives, `str`, `Arena` and the type parameters of one declaration), are both arrays with the same length and the same element
+(primitives, lanes and mask types, `str`, `Arena` and the type parameters of one declaration), are both arrays with the same length and the same element
 type, are both slices, both lists, both pools or both handles with the same element type, are both maps with the same key and value types, or are both `Option` or both `Result` with
 the same types in the brackets. There are no implicit conversions between any two types.
 
-**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), `Handle[T]`, and `Option[T]` and `Result[T, E]` with value types in the brackets, are **value
+**5.9** Kinds of types. The primitive types, structs other than pool structs, arrays, unions, distinct types, type parameters (24.2), lanes and mask types (28.1), `Handle[T]`, and `Option[T]` and `Result[T, E]` with value types in the brackets, are **value
 types**. Slices, lists, maps and `str` are **view types**: a value of one refers to
 elements stored elsewhere: in an arena (10.5), in a string literal (5.12) or, during
 a call, in an array (6.20).

@@ -12,7 +12,7 @@ error (13.2), and exits with code **101**. No further code runs.
 | R0102 | Integer division or remainder by zero | The operator token |
 | R0103 | Shift amount ≥ bit width | The operator token, or the name `wrapping_shl` |
 | R0104 | Conversion out of range, or NaN/infinity to integer | The type name of the conversion |
-| R0201 | Index out of bounds | The `[` token, or the name `handle_at` |
+| R0201 | Index out of bounds | The `[` token, or the name `handle_at`, `load4`, `load8`, `store4` or `store8` |
 | R0301 | Assertion failed | The name `assert` |
 | R0401 | Stack budget exceeded | The callee's name at the call |
 | R0501 | Negative capacity or count of elements (7.9, 10.5, 10.10, 25.4) | `arena`, or the name of the built-in |

@@ -19,7 +19,7 @@ Rejected: `var hits: List[i32]` (E4022 at `hits`), `var bodies: Pool[Body]`
 **7.2** `zeroed()`, `filled(...)` and `[]` are typed with the expected type
 they are given, required or default (6.2): `zeroed()` takes any value type
 (5.9; otherwise **E4001**),
-`filled(...)` needs an array type (10.2), and `[]` an array type of length 0
+`filled(...)` needs a type that 10.2 allows, and `[]` an array type of length 0
 (6.16). Without an expected type they have no type and cannot initialize an
 untyped declaration (**E4009**).
 
@@ -51,13 +51,13 @@ initializer, `n += 1` where `n` is a `let` declared without one, and
 Rejected (E4001, at `true`): `x = true` where `x` is a `var x: i32`.
 
 **7.4** A call statement must call a function with no result type, or `print`,
-`assert`, `append` or `clear`. Any other call statement — of a function that returns a value,
+`assert`, `append`, `clear`, `store4` or `store8`. Any other call statement — of a function that returns a value,
 a conversion (`bool(...)` included) or another built-in — is error
 **E4017**, and the call is not
 checked further, not its arguments nor their count (10.2), so `zeroed()`
 and `zeroed(4)` alone are E4017, not E4009 or E4007, and `one(unknown)` with
 `fn one() -> i32` is E4017 at `one`. Using a call to a function with no result type, `print`,
-`assert`, `append` or `clear` as a value (`let x = print(1)`, `if noop() {`) is also **E4017**.
+`assert`, `append`, `clear`, `store4` or `store8` as a value (`let x = print(1)`, `if noop() {`) is also **E4017**.
 
 Accepted:
 

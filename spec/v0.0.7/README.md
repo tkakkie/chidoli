@@ -58,6 +58,7 @@ each must do and where they must agree.
 | [25. Maps](25-maps.md) |
 | [26. Resources and moves](26-resources-and-moves.md) |
 | [27. C functions with pointers and resources](27-c-functions.md) |
+| [28. Lanes and masks](28-lanes.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |
