@@ -213,11 +213,9 @@ it.
 - Claude Code's own time and tokens, for the orchestration session and
   each subagent, from the transcripts
   (`~/.claude/projects/`), if readable.
-- In the next workflow review after #697, once: what the added reviews of
-  [new sections](#new-sections) by Antigravity found, which of these
-  findings no other reviewer named, what later reviews still found in those
-  sections, and the runs, time and tokens used. If none has run by then, it
-  says so and the next workflow review does this instead.
+- The [trials of faults](fault-trials.md): runs, share noticed, time and
+  computing time, what the faults not noticed led to, and whether they are
+  worth their cost (#905).
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
 

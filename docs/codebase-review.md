@@ -142,7 +142,8 @@ duplicates, gives it a class and lists it with its answer on the issue.
   it disagrees with the reviewer, the maintainer decides.
 - A missed goal against C without checks is only reported, with its cause, at
   the acceptance and leaves no issue open (D19), and no check is removed for speed (D20).
-- A gap in the specification takes the usual way for questions.
+- A kind of finding that comes back gets [one check](fault-trials.md).
+- A gap in the specification takes the usual way.
 - **Deferred improvements** are opened in the next version's milestone with
   the reason, as `non-blocking`, listed in the acceptance pull request, and
   recorded as [Records](#records) says once it merges.
@@ -173,7 +174,6 @@ duplicates. It is a pull request of its own, reviewed by its tier:
 
 ## How it ends
 
-- One codebase review for each version.
 - After the fixes, one re-review: the changes since the reviewed commit and
   the code they affect, by the reviewers of those parts.
 - What it finds and must be fixed is fixed, and each of these fixes is

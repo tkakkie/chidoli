@@ -355,6 +355,7 @@ maintainer.
    confirmed miss first opens or keeps a blocking `found-in-review` issue,
    and a pass clears it; then the result goes, with the run id, in an App comment on #487, open
    or closed, which marks the run done.
+   New [trials of faults](fault-trials.md) are read.
 2. **Pick the first item** that is not waiting for the maintainer, in this
    order:
    1. An open issue for a failure on `main` whose fix has not started:
