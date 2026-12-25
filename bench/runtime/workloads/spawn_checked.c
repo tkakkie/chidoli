@@ -166,7 +166,7 @@ static I64Slice alloc_zeroed_i64(Arena *a, int64_t n) {
 
 static void *bench_main(void *arg) {
     (void)arg;
-    int64_t cap_bytes = chk_add_i64(chk_mul_i64(COUNT, 56), 1024);
+    int64_t cap_bytes = COUNT * 56 + 1024;
     if (cap_bytes < 0 || cap_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
     uint8_t *buf = (uint8_t *)malloc((size_t)cap_bytes);
     if (buf == NULL) _Exit(104);
@@ -182,19 +182,19 @@ static void *bench_main(void *arg) {
     I64Slice perm = alloc_zeroed_i64(&mem, COUNT);
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < COUNT; i++) {
-        float f = (float)chk_add_i64(chk_add_i64(chk_mul_i64(i, 13) % 1000, 1), bias) * 0.04f;
+        float f = (float)((i * 13) % 1000 + 1 + bias) * 0.04f;
         Entity e;
         e.x = f;
         e.y = f * 0.5f;
-        e.vx = (float)chk_add_i64(chk_sub_i64(i % 9, 4), bias) * 0.1f;
-        e.vy = (float)chk_add_i64(chk_sub_i64(i % 7, 3), bias) * 0.1f;
-        e.hp = chk_add_i64(chk_add_i64(i % 50, 10), bias);
+        e.vx = (float)((i % 9) - 4 + bias) * 0.1f;
+        e.vy = (float)((i % 7) - 3 + bias) * 0.1f;
+        e.hp = (i % 50) + 10 + bias;
         handles.p[chk_idx(i, handles.len)] = pool_insert(&pool, e);
         perm.p[chk_idx(i, perm.len)] = i;
     }
 
-    int64_t rng = chk_add_i64(987654321, bias);
-    int64_t sh = chk_sub_i64(COUNT, 1);
+    int64_t rng = 987654321 + bias;
+    int64_t sh = COUNT - 1;
     while (sh > 0) {
         rng = chk_add_i64(chk_mul_i64(rng, 1103515245), 12345) % 2147483647;
         int64_t j = chk_rem_i64(rng, chk_add_i64(sh, 1));
@@ -209,12 +209,12 @@ static void *bench_main(void *arg) {
     int64_t total_removed = 0;
     double total_removed_pos = 0.0;
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
-        int64_t offset = chk_mul_i64(frame, batch) % COUNT;
+        int64_t offset = (frame * batch) % COUNT;
         int64_t t0 = clock_ns();
         int64_t removed_hp = 0;
         double removed_pos = 0.0;
         for (int64_t k = 0; k < batch; k++) {
-            int64_t pos = chk_add_i64(offset, k) % COUNT;
+            int64_t pos = (offset + k) % COUNT;
             int64_t idx = perm.p[chk_idx(pos, perm.len)];
             OptEntity res = pool_remove(&pool, handles.p[chk_idx(idx, handles.len)]);
             if (res.tag == 1) {
@@ -222,10 +222,10 @@ static void *bench_main(void *arg) {
                 removed_pos += (double)(res.val.x + res.val.y);
             }
         }
-        int64_t base_hp = chk_add_i64(removed_hp % 100, 10);
+        int64_t base_hp = (removed_hp % 100) + 10;
         for (int64_t k = 0; k < batch; k++) {
-            int64_t rev = chk_sub_i64(chk_sub_i64(batch, 1), k);
-            int64_t pos = chk_add_i64(offset, rev) % COUNT;
+            int64_t rev = batch - 1 - k;
+            int64_t pos = (offset + rev) % COUNT;
             int64_t idx = perm.p[chk_idx(pos, perm.len)];
             float f = (float)(chk_add_i64(idx, frame) % 1000) * 0.05f;
             Entity e;
@@ -233,7 +233,7 @@ static void *bench_main(void *arg) {
             e.y = f * 0.5f;
             e.vx = 0.25f;
             e.vy = -0.125f;
-            e.hp = chk_add_i64(base_hp, k % 17);
+            e.hp = base_hp + (k % 17);
             handles.p[chk_idx(idx, handles.len)] = pool_insert(&pool, e);
         }
         for (int64_t i = 0; i < (int64_t)pool.len; i++) {
@@ -246,7 +246,7 @@ static void *bench_main(void *arg) {
         total_removed_pos += removed_pos;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
@@ -260,7 +260,7 @@ static void *bench_main(void *arg) {
     free(buf);
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     printf("%.17g\n", sum);
     return NULL;

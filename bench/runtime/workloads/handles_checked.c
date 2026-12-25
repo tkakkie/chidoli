@@ -174,7 +174,7 @@ static double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) 
     int64_t stale = 0;
     uint64_t mix = 0;
     for (int64_t i = 0; i < order.len; i++) {
-        OptItem res = pool_get(pool, order.p[chk_idx(i, order.len)]);
+        OptItem res = pool_get(pool, order.p[i]);
         if (res.tag == 1) {
             Item item = res.val;
             acc += (double)(item.val * scale + item.weight) + (double)item.tag;
@@ -191,7 +191,7 @@ static double lookup_pass(const ItemPool *pool, HandleSlice order, float scale) 
 static void *bench_main(void *arg) {
     (void)arg;
     chd_used = COST_MAIN;
-    int64_t cap_bytes = chk_add_i64(chk_mul_i64(COUNT, 40), 1024);
+    int64_t cap_bytes = COUNT * 40 + 1024;
     if (cap_bytes < 0 || cap_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
     uint8_t *buf = (uint8_t *)malloc((size_t)cap_bytes);
     if (buf == NULL) _Exit(104);
@@ -207,9 +207,9 @@ static void *bench_main(void *arg) {
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < COUNT; i++) {
         Item it;
-        it.val = (float)chk_add_i64(chk_add_i64(chk_mul_i64(i, 17) % 1000, 1), bias) * 0.25f;
-        it.weight = (float)chk_add_i64(chk_add_i64(i % 13, 1), bias) * 0.125f;
-        it.tag = chk_add_i64(chk_add_i64(chk_mul_i64(i, 31) % 97, 1), bias);
+        it.val = (float)((i * 17) % 1000 + 1 + bias) * 0.25f;
+        it.weight = (float)((i % 13) + 1 + bias) * 0.125f;
+        it.tag = (i * 31) % 97 + 1 + bias;
         order.p[chk_idx(i, order.len)] = pool_insert(&pool, it);
     }
     for (int64_t i = 0; i < COUNT; i++) {
@@ -220,15 +220,15 @@ static void *bench_main(void *arg) {
     for (int64_t i = 0; i < COUNT; i++) {
         if (i % 8 == 0) {
             Item it;
-            it.val = (float)chk_add_i64(chk_add_i64(chk_mul_i64(i, 19) % 1000, 2), bias) * 0.5f;
-            it.weight = (float)chk_add_i64(chk_add_i64(i % 11, 1), bias) * 0.25f;
-            it.tag = chk_add_i64(chk_add_i64(chk_mul_i64(i, 29) % 89, 2), bias);
+            it.val = (float)((i * 19) % 1000 + 2 + bias) * 0.5f;
+            it.weight = (float)((i % 11) + 1 + bias) * 0.25f;
+            it.tag = (i * 29) % 89 + 2 + bias;
             (void)pool_insert(&pool, it);
         }
     }
 
-    int64_t rng = chk_add_i64(123456789, bias);
-    int64_t i = chk_sub_i64(COUNT, 1);
+    int64_t rng = 123456789 + bias;
+    int64_t i = COUNT - 1;
     while (i > 0) {
         rng = chk_add_i64(chk_mul_i64(rng, 1103515245), 12345) % 2147483647;
         int64_t j = chk_rem_i64(rng, chk_add_i64(i, 1));
@@ -247,7 +247,7 @@ static void *bench_main(void *arg) {
         chd_used -= COST_LOOKUP_PASS;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
@@ -259,7 +259,7 @@ static void *bench_main(void *arg) {
     int64_t order_digest = 0;
     for (int64_t k = 0; k < order.len; k++) {
         int64_t v = 0;
-        OptItem res = pool_get(&pool, order.p[chk_idx(k, order.len)]);
+        OptItem res = pool_get(&pool, order.p[k]);
         if (res.tag == 1) {
             v = res.val.tag;
         }
@@ -271,7 +271,7 @@ static void *bench_main(void *arg) {
     free(buf);
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     printf("%.17g\n", total);
     return NULL;

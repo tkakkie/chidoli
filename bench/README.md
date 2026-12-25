@@ -131,7 +131,8 @@ The first four workloads (`particles_aos`, `particles_soa`, `integers`,
 `collision`) are kept from v0.0.1 and use the stack only. `slices` measures
 v0.0.2 slice parameters over arena-allocated memory; `handles`, `spawn`,
 `large_structs`, and `frame_arena` measure v0.0.4 pools, handles, lists, and
-per-frame arena reuse; `particles_columns` measures v0.0.5 columns.
+per-frame arena reuse; `particles_columns` measures v0.0.5 columns;
+`particles_lanes` measures v0.0.7 lanes, masks and columns as arguments.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -145,6 +146,13 @@ per-frame arena reuse; `particles_columns` measures v0.0.5 columns.
 | `large_structs` | `get`, field updates, and `set` of 224-byte structs by handle in shuffled order | 64,000 | 1.05x | 1.50x |
 | `frame_arena` | Per-frame `arena` with three slices and a `List[f32]`, filled, appended, read, and reused | 400,000 | 1.05x | 1.50x |
 | `particles_columns` | `particles_soa` on `soa []T`: by field, element, and call | 1,000,000 | 1.05x | 1.10x |
+| `particles_lanes` | Update and bounce off two posts with `f32x8`, `f32x4`, masks, and a scalar rest, in `@noalloc` functions that take whole columns | 500,003 | 1.05x | 1.10x |
+
+The checksums weigh the components of a particle differently (1, 2, 4, 8), and
+that of `large_structs` depends on the order in which the timed loop visits the
+handles. Checksums from before v0.0.7's codebase review differ for this reason,
+and the figures of `large_structs` and against checked C cannot be compared
+with earlier ones.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
 workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
@@ -172,6 +180,26 @@ On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
 frame time near 200 µs (`integers`, `slices`, `particles_soa`) is therefore
 exact only to about 0.5%, one of `collision` (~800 µs) to about 0.12%.
 
+### Checks in the checked C
+
+The checked C leaves out a check only where 30.2 proves it needless for the same
+expression of the `.chi` source, that is, where `chidoli check --checks` does not
+list it. When a `.chi` source or section 30 changes, compare the two again. In
+the timed loops:
+
+| Workload | Checks kept | Left out, by item of 30.2 |
+| --- | --- | --- |
+| `particles_aos`, `particles_soa` | none | bounds of `[count]T` by the loop variable (6) |
+| `integers` | overflow of the sum, the product and the total | bounds (6); `% 97 + 1` (1) |
+| `collision` | overflow of the hit counters | bounds (6); `i + 1` (1) |
+| `slices` | bounds of `xs[i]` in `axpy`, all four of `smooth3` | bounds of `ys[i]` in a loop over `ys.len` (7) |
+| `handles` | overflow of `stale`; the tests of a handle | bounds of `order[i]` (7) |
+| `spawn` | bounds of `perm`, `handles` and the rows; overflow of the counters | `offset + k` (1) and its `% count` (2, 3) |
+| `large_structs` | overflow of `ticks` and `score`; the tests of a handle | bounds of `handles[i]` (7) |
+| `frame_arena` | bounds of the slices, `a[k]` included; growth of the list | bounds of `out[i]` (7); `i * 3 + 1` (1) |
+| `particles_columns` | bounds of each column access | none |
+| `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
+
 ### Differences between Chidoli and C baselines
 
 The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
@@ -182,8 +210,8 @@ sections 14.7 and 14.9 not replicated in C:
 - The flags of 14.9 for frame sizes, calls, inlining and placement are omitted.
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
-  14.7) around the timed helpers of `slices`, `handles`, and
-  `particles_columns`; other workloads call no user function when timed, and
+  14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
+  and `particles_lanes`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
   `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may

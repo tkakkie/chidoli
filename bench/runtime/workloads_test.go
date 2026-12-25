@@ -98,7 +98,7 @@ func TestCheckedCBudgetBoundaries(t *testing.T) {
 #include %q
 #undef main
 
-_Static_assert(COST_MAIN == 1184 + 16 * MEASURED_FRAMES, "COST_MAIN");
+_Static_assert(COST_MAIN == 1232 + 16 * MEASURED_FRAMES, "COST_MAIN");
 _Static_assert(COST_STEP_COLUMNS == 680, "COST_STEP_COLUMNS");
 _Static_assert(COST_STEP_ONE == 312, "COST_STEP_ONE");
 
@@ -244,6 +244,71 @@ _Static_assert(COST_SMOOTH3 == 453, "COST_SMOOTH3");
 			})
 		}
 	})
+
+	t.Run("particles_lanes/advance_axis", func(t *testing.T) {
+		// Rule 11.3: advance_axis = 1075 bytes. Return right after the first
+		// advance_axis call so bounce_lanes (3225 bytes) does not mask it.
+		const wantCost = 1075
+		base := readPatchedWorkloadC(t, "particles_lanes_checked.c", 16, 0, 1)
+		base = append(base, []byte(`
+_Static_assert(COST_MAIN == 1362 + 16 * MEASURED_FRAMES, "COST_MAIN");
+_Static_assert(COST_ADVANCE_AXIS == 1075, "COST_ADVANCE_AXIS");
+_Static_assert(COST_BOUNCE_LANES == 3225, "COST_BOUNCE_LANES");
+`)...)
+		const targetUsed = "    chd_used = COST_MAIN;\n"
+		const targetAfter = "        chd_used -= COST_ADVANCE_AXIS;\n"
+		if !bytes.Contains(base, []byte(targetUsed)) || !bytes.Contains(base, []byte(targetAfter)) {
+			t.Fatal("particles_lanes_checked.c: expected markers not found")
+		}
+		base = bytes.Replace(base, []byte(targetAfter),
+			[]byte(targetAfter+"        free(buf); return NULL;\n"), 1)
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(targetUsed),
+					[]byte(fmt.Sprintf("    chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "advance_axis_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
+
+	t.Run("particles_lanes/bounce_lanes", func(t *testing.T) {
+		// Rule 11.3: bounce_lanes = 3225 bytes. advance_axis (1075 bytes)
+		// passes first and restores chd_used, so bounce_lanes is tested at
+		// its exact boundary.
+		const wantCost = 3225
+		base := readPatchedWorkloadC(t, "particles_lanes_checked.c", 16, 0, 1)
+		const targetUsed = "    chd_used = COST_MAIN;\n"
+		if !bytes.Contains(base, []byte(targetUsed)) {
+			t.Fatalf("particles_lanes_checked.c: %q not found", targetUsed)
+		}
+		for _, tc := range []struct {
+			name     string
+			avail    int64
+			wantExit int
+		}{
+			{"exact", wantCost, 0},
+			{"one_short", wantCost - 1, 101},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				src := bytes.Replace(base, []byte(targetUsed),
+					[]byte(fmt.Sprintf("    chd_used = CHD_BUDGET - %d;\n", tc.avail)), 1)
+				bin := compileC(t, dir, "bounce_lanes_"+tc.name, src)
+				if got := runCExitCode(t, bin); got != tc.wantExit {
+					t.Fatalf("avail=%d: exit code = %d, want %d", tc.avail, got, tc.wantExit)
+				}
+			})
+		}
+	})
 }
 
 // TestParticlesColumnsDetectsColumnCorruption checks E3-4 (rules 21.3, 21.8):
@@ -335,7 +400,7 @@ func TestHandlesTimedPassDependsOnOrder(t *testing.T) {
 	origSum := runCChecksum(t, dir, "handles_order_orig", base, 5)
 
 	t.Run("reversed", func(t *testing.T) {
-		const oldGet = "        OptItem res = pool_get(pool, order.p[chk_idx(i, order.len)]);\n"
+		const oldGet = "        OptItem res = pool_get(pool, order.p[i]);\n"
 		const revGet = "        OptItem res = pool_get(pool, order.p[chk_idx(order.len - 1 - i, order.len)]);\n"
 		if !bytes.Contains(base, []byte(oldGet)) {
 			t.Fatalf("handles_checked.c: %q not found", oldGet)
@@ -424,6 +489,7 @@ func TestCheckedCCosts(t *testing.T) {
 	}
 	for name, functions := range map[string][]string{
 		"particles_columns": {"main", "step_columns", "step_one"},
+		"particles_lanes":   {"main", "advance_axis", "bounce_lanes"},
 		"handles":           {"main", "lookup_pass"},
 		"slices":            {"main", "axpy", "smooth3"},
 	} {
@@ -514,5 +580,141 @@ func TestColumnChecksInEveryVersion(t *testing.T) {
 		if got := runCExitCode(t, exe); got != 101 {
 			t.Errorf("Chidoli program with a wrong %s exited %d, want 101", c.name, got)
 		}
+	}
+}
+
+// TestLargeStructsDependsOnOrder checks E3-7 (D19): skipping the shuffle or
+// visiting handles in slot order during the timed loop must change the checksum.
+func TestLargeStructsDependsOnOrder(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "large_structs_checked.c", 64, 2, 5)
+	origSum := runCChecksum(t, dir, "ls_orig", base, 5)
+
+	t.Run("skip_shuffle", func(t *testing.T) {
+		const oldLoop = "    while (sh > 0) {\n"
+		if !bytes.Contains(base, []byte(oldLoop)) {
+			t.Fatalf("large_structs_checked.c: %q not found", oldLoop)
+		}
+		mut := bytes.Replace(base, []byte(oldLoop), []byte("    while (0) {\n"), 1)
+		mutSum := runCChecksum(t, dir, "ls_no_shuffle", mut, 5)
+		if origSum == mutSum {
+			t.Fatalf("large_structs checksum %s unchanged when shuffle is skipped", origSum)
+		}
+	})
+
+	t.Run("slot_order", func(t *testing.T) {
+		const frameLoop = "    for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {\n"
+		const getLine = "            OptAgent res = pool_get(&pool, handles.p[i]);\n"
+		const setLine = "                OptAgent prev = pool_set(&pool, handles.p[i], updated);\n"
+		const rowsLoop = "    for (int64_t r = 0; r < (int64_t)pool.len; r++) {\n"
+		if !bytes.Contains(base, []byte(frameLoop)) || !bytes.Contains(base, []byte(getLine)) ||
+			!bytes.Contains(base, []byte(setLine)) || !bytes.Contains(base, []byte(rowsLoop)) {
+			t.Fatal("large_structs_checked.c: expected markers not found")
+		}
+		prep := `    chd_handle *sorted_p = (chd_handle *)malloc((size_t)handles.len * sizeof(chd_handle));
+    if (sorted_p == NULL) _Exit(104);
+    memcpy(sorted_p, handles.p, (size_t)handles.len * sizeof(chd_handle));
+    for (int64_t a = 1; a < handles.len; a++) {
+        chd_handle key = sorted_p[a];
+        int64_t b = a - 1;
+        while (b >= 0 && sorted_p[b].slot > key.slot) {
+            sorted_p[b + 1] = sorted_p[b];
+            b--;
+        }
+        sorted_p[b + 1] = key;
+    }
+    HandleSlice timed_handles = {sorted_p, handles.len};
+` + frameLoop
+		mut := bytes.Replace(base, []byte(frameLoop), []byte(prep), 1)
+		mut = bytes.Replace(mut, []byte(getLine), []byte("            OptAgent res = pool_get(&pool, timed_handles.p[i]);\n"), 1)
+		mut = bytes.Replace(mut, []byte(setLine), []byte("                OptAgent prev = pool_set(&pool, timed_handles.p[i], updated);\n"), 1)
+		mut = bytes.Replace(mut, []byte(rowsLoop), []byte("    free(sorted_p);\n"+rowsLoop), 1)
+		mutSum := runCChecksum(t, dir, "ls_slot_order", mut, 5)
+		if origSum == mutSum {
+			t.Fatalf("large_structs checksum %s unchanged when timed loop visits handles in slot order", origSum)
+		}
+	})
+}
+
+// TestParticlesColumnsDetectsSwappedComponents checks E3-8 (rules 21.3, 21.8):
+// exchanging components when a whole element is written must change the checksum.
+func TestParticlesColumnsDetectsSwappedComponents(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "particles_columns_checked.c", 64, 2, 5)
+	origSum := runCChecksum(t, dir, "pc_swap_orig", base, 5)
+	const oldWrite = "        pos_c[w] = p.pos;\n        vel_c[w] = p.vel;\n"
+	if !bytes.Contains(base, []byte(oldWrite)) {
+		t.Fatalf("particles_columns_checked.c: %q not found", oldWrite)
+	}
+	for _, tc := range []struct {
+		name string
+		mut  string
+	}{
+		{"pos_and_vel", "        pos_c[w] = p.vel;\n        vel_c[w] = p.pos;\n"},
+		{"pos_x_and_y", "        pos_c[w] = (Vec2){p.pos.y, p.pos.x};\n        vel_c[w] = p.vel;\n"},
+		{"vel_x_and_y", "        pos_c[w] = p.pos;\n        vel_c[w] = (Vec2){p.vel.y, p.vel.x};\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mut := bytes.Replace(base, []byte(oldWrite), []byte(tc.mut), 1)
+			mutSum := runCChecksum(t, dir, "pc_swap_"+tc.name, mut, 5)
+			if origSum == mutSum {
+				t.Fatalf("particles_columns checksum %s unchanged when %s are swapped", origSum, tc.name)
+			}
+		})
+	}
+}
+
+// TestParticlesLanesDependsOnMasksAndRest checks E3-5 (D19, 28): disabling the
+// mask select or dropping the scalar rest must change the checksum.
+func TestParticlesLanesDependsOnMasksAndRest(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base85 := readPatchedWorkloadC(t, "particles_lanes_checked.c", 85, 2, 5)
+	orig85 := runCChecksum(t, dir, "pl_orig_85", base85, 5)
+
+	for _, tc := range []struct {
+		name string
+		old  string
+		mut  string
+	}{
+		{
+			"mask8",
+			"        store8_chk(vxs, i, f32x8_select(hit, f32x8_neg(vx), vx));\n",
+			"        store8_chk(vxs, i, vx);\n",
+		},
+		{
+			"mask4",
+			"        store4_chk(vxs, i, f32x4_select(hit, f32x4_neg(vx), vx));\n",
+			"        store4_chk(vxs, i, vx);\n",
+		},
+		{
+			"scalar_rest_advance",
+			"    while (i < pos.len) {\n",
+			"    while (0) {\n",
+		},
+		{
+			"scalar_rest_bounce",
+			"    while (i < xs.len) {\n",
+			"    while (0) {\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if !bytes.Contains(base85, []byte(tc.old)) {
+				t.Fatalf("particles_lanes_checked.c: %q not found", tc.old)
+			}
+			mut := bytes.Replace(base85, []byte(tc.old), []byte(tc.mut), 1)
+			mutSum := runCChecksum(t, dir, "pl_mut_"+tc.name, mut, 5)
+			if orig85 == mutSum {
+				t.Fatalf("particles_lanes count=85 checksum %s unchanged for mutation %s", orig85, tc.name)
+			}
+		})
 	}
 }

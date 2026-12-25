@@ -112,14 +112,14 @@ static inline void list_append_f32(F32List *l, float v) {
 
 static void *bench_main(void *arg) {
     (void)arg;
-    int64_t cap_bytes = chk_add_i64(chk_mul_i64(COUNT, 20), 1024);
+    int64_t cap_bytes = COUNT * 20 + 1024;
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     int64_t times[MEASURED_FRAMES];
     memset(times, 0, sizeof(times));
     double total = 0.0;
 
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
-        float base = (float)chk_add_i64(chk_add_i64(frame % 100, 1), bias) * 0.1f;
+        float base = (float)((frame % 100) + 1 + bias) * 0.1f;
         int64_t t0 = clock_ns();
         if (cap_bytes < 0 || cap_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
         ensure_region();
@@ -137,13 +137,13 @@ static void *bench_main(void *arg) {
         for (int64_t i = 0; i < COUNT; i++) {
             float v = b.p[chk_idx(i, b.len)] + (float)(i % 256) * 0.01f;
             a.p[chk_idx(i, a.len)] += v;
-            idx.p[chk_idx(i, idx.len)] = chk_add_i64(chk_mul_i64(i, 3), 1) % COUNT;
+            idx.p[chk_idx(i, idx.len)] = (i * 3 + 1) % COUNT;
             list_append_f32(&out, v);
         }
         double frame_sum = 0.0;
         for (int64_t i = 0; i < out.len; i++) {
             int64_t k = idx.p[chk_idx(i, idx.len)];
-            frame_sum += (double)(out.p[chk_idx(i, out.len)] + a.p[chk_idx(k, a.len)]);
+            frame_sum += (double)(out.p[i] + a.p[chk_idx(k, a.len)]);
         }
         total += frame_sum;
 
@@ -151,12 +151,12 @@ static void *bench_main(void *arg) {
         chd_top = saved_top;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     printf("%.17g\n", total);
     return NULL;
