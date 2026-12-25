@@ -1271,3 +1271,116 @@ func TestReplayExternSkipsSingleLevels(t *testing.T) {
 		}
 	}
 }
+
+// TestReplayExternWrongDigits checks 18.4 and 27.4 on the reader alone: each
+// byte of a mut []u8 word after `=` must be two lower-case hexadecimal digits.
+// Changing one byte in any of four ways (first digit wrong, second digit wrong,
+// one wrong character for both digits, or one right digit for both digits)
+// must stop with R0601 and write nothing to the argument, both at every byte of
+// a short buffered word and at three bytes of a word longer than recordBufSize.
+// The check before the run, which refuses most of these lines, is not used here.
+func TestReplayExternWrongDigits(t *testing.T) {
+	t.Parallel()
+	ext := &ExternDecl{
+		CName:      "f",
+		Name:       "f",
+		Params:     []Param{{Name: "s", Mode: ModeMut}},
+		ParamTypes: []*Type{NewSliceType(TypeU8)},
+	}
+	badChars := []byte{'/', ':', '`', 'g', 'A', 'F', 'x', ' '}
+
+	for _, tc := range []struct {
+		name string
+		n    int
+		pos  []int
+	}{
+		{"short", 4, []int{0, 1, 2, 3}},
+		{"long", recordBufSize, []int{0, recordBufSize / 2, recordBufSize - 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := make([]byte, tc.n)
+			want := make([]byte, tc.n)
+			for i := range in {
+				in[i] = byte((i*13 + 0x11) & 0xff)
+				want[i] = byte((i*37 + 0x5a) & 0xff)
+			}
+			inHex := hex.EncodeToString(in)
+			wantHex := hex.EncodeToString(want)
+			pfx := testHead + "call f x" + inHex + " = x"
+
+			buf := make([]byte, tc.n)
+			run := func(line string) *StopError {
+				copy(buf, in)
+				slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: int64(tc.n)}}}
+				rec, err := newRecord(strings.NewReader(line), testHash, nil, DefaultRecordVersion)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return catchStop(func() {
+					rec.call(Pos{Line: 1, Col: 1}, ext, nil, slots)
+				})
+			}
+
+			if stop := run(pfx + wantHex + "\n"); stop != nil {
+				t.Fatalf("valid line stopped with %+v, want nil", stop)
+			}
+			if !bytes.Equal(buf, want) {
+				t.Fatalf("valid line did not write every byte")
+			}
+
+			checkBad := func(pos int, way string, mutatedHex string) {
+				stop := run(pfx + mutatedHex + "\n")
+				if stop == nil || stop.Code != "R0601" {
+					t.Fatalf("byte %d (%s): got stop %+v, want R0601", pos, way, stop)
+				}
+				if !bytes.Equal(buf, in) {
+					t.Fatalf("byte %d (%s): mut argument was modified on R0601", pos, way)
+				}
+			}
+
+			for _, pos := range tc.pos {
+				off := 2 * pos
+				hi := wantHex[off]
+				lo := wantHex[off+1]
+				before := wantHex[:off]
+				after := wantHex[off+2:]
+				for _, bad := range badChars {
+					checkBad(pos, fmt.Sprintf("first digit %q", bad), before+string([]byte{bad, lo})+after)
+					checkBad(pos, fmt.Sprintf("second digit %q", bad), before+string([]byte{hi, bad})+after)
+					checkBad(pos, fmt.Sprintf("single wrong %q", bad), before+string([]byte{bad})+after)
+				}
+				checkBad(pos, fmt.Sprintf("single right %q", hi), before+string([]byte{hi})+after)
+			}
+		})
+	}
+}
+
+// TestReplayExternSplitWord checks 18.4 and 27.4: a line whose mut word is
+// split by a space passes the check before the run, since both parts are
+// values, but stops with R0601 at the call, which has one word there. A space
+// stands in place of a whole byte or of its first digit; in place of a second
+// digit it leaves an odd number of digits, which the check refuses.
+func TestReplayExternSplitWord(t *testing.T) {
+	t.Parallel()
+	const src = `extern "f" fn f(a: mut [2]u8)
+
+fn main() {
+    var a: [2]u8 = [1, 2]
+    f(mut a)
+    print(a[0])
+    print(a[1])
+}
+`
+	out, stop := replaySrc(t, src, recordOf(src, "call f x0102 = x0304\n"))
+	if out != "3\n4\n" || stop != nil {
+		t.Fatalf("valid line: output %q, stop %q, want \"3\\n4\\n\", nil", out, place(stop))
+	}
+
+	for _, words := range []string{"x 10", "x 304", "x03 4"} {
+		out, stop := replaySrc(t, src, recordOf(src, "call f x0102 = "+words+"\n"))
+		if out != "" || place(stop) != "R0601 5:5" {
+			t.Errorf("%q: output %q, stop %q, want \"\", \"R0601 5:5\"", words, out, place(stop))
+		}
+	}
+}
