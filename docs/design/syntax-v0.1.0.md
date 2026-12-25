@@ -3,7 +3,7 @@
 v0.1.0 brings a top-down 2D action game that spawns, deletes, updates and draws
 ([`roadmap.md`](roadmap.md)). Features come only from code that real samples
 repeat (D14), so the game was written first, in v0.0.7. This page says what that
-showed and proposes **one new form, the byte literal**. Error codes belong to the
+showed and proposes **one new form, the byte literal**. The game does not need it. Error codes belong to the
 specification.
 
 ## What the trial showed
@@ -19,12 +19,16 @@ specification:
 
 | Shape | In the game | In earlier samples |
 | --- | ---: | --- |
+| A result that is named and not used, such as `let gone = remove(mut p, h)` | 6 | 5 in the level sample, 3 in the bodies sample |
 | A byte written as its number, such as `if b == 35 {` | 5 | 5 in the room sample, 2 in the level sample |
-| A result that is named and not used, such as `let gone = remove(mut p, h)` | 6 | 5 in the level sample |
-| A `match` that only asks for one case | 3 | none |
+| A `match` that asks for one case and uses no payload | 3 | 3 in the bodies sample |
 
-The first one gets a form. Why the other two do not is said
-[below](#not-in-v010).
+D14 asks two things of a new form: that code repeats, and that the form replaces
+an old one or takes away what is repeated. Only the second shape gets a form
+here. What repeats there is the way from a character to its number and
+back, for whoever writes, reads or checks the line. It does not
+replace numbers, though, so whether this is enough for D14 is the maintainer's
+decision. Why the other two shapes get none is said [below](#not-in-v010).
 
 ## The byte literal in one program
 
@@ -77,7 +81,7 @@ fn append_number(out: mut List[u8], number: i64) {
     }
 }
 
-// Reads the digits at the end of the text.
+// Reads the number from all digits in the text.
 fn read_number(text: ref []u8) -> i64 {
     var number: i64 = 0
     for i in 0..text.len {
@@ -111,23 +115,28 @@ fn main() {
 ## The form
 
 `'#'` is the byte of one character: the `u8` 35. It says what `text[i]` is
-compared with, where a number has to be looked up in a table.
+compared with, where a number has to be looked up in a table. In v0.0.7 the only
+other way is to index a string, `"#"[0]`.
 
 | Written as | Value |
 | --- | --- |
-| `'A'`, `'0'`, `' '`, `'"'` | The byte of a printable ASCII character |
-| `'\n'`, `'\t'`, `'\\'`, `'\''` | Line feed, tab, `\` and `'` |
+| `'A'`, `'0'`, `' '`, `'"'` | The byte of the character: any from 0x20 to 0x7E except `'` and `\` |
+| `'\n'`, `'\t'`, `'\\'`, `'\''` | Line feed, tab, `\` and `'`; there are no other escapes |
 
-- **It holds exactly one byte.** `''`, `'ab'` and `'é'` are errors; the last one
-  has two bytes in UTF-8, and the help says to write a string. There is no
+- **It is one token** and holds exactly one byte; the closing `'` stands on the same
+  line. Inside it, no character has another meaning: `';'` and `'#'` are fine. `''`, `'ab'` and `'é'` are errors; the last one
+  has two bytes in UTF-8, and the help says to write a string (it is an error in
+  v0.0.7 too, for the character itself). There is no
   type for a character: text stays UTF-8 bytes (D17).
 - **Its type is always `u8`.** It takes no other type from its place, as a number
   does. So `let n: i64 = '0'` is an error, `i64(b - '0')` is the value of a
-  digit, and with `type Key = distinct u8` one writes `Key('w')`.
+  digit, and with `type Key = distinct u8` one writes `Key('w')`. In a call of a
+  generic function it counts as an argument with a type of its own, not as an
+  open one (24.4 of v0.0.7): `value_or(Some(1), 'A')` gives a `u8`.
 - Otherwise it is a value as any other `u8`: `print('A')` prints `65`, sums are
   checked for overflow, `'0'..'9'` leaves out the `9`, and it may be used in a
   global constant such as `let wall = '#'`.
-- **Each byte has one form.** `'"'` has no `\`, and `'\"'` is an error. There is no
+- **Each byte literal has one spelling.** `'"'` has no `\`, and `'\"'` is an error. There is no
   `\u{...}`: a byte without a character, such as 0 or 200, stays a number.
 - A number remains right for a `u8` that is no character, such as a color. The
   compiler cannot tell the two apart, so it does not object to `b == 35`.
@@ -144,12 +153,15 @@ taken.
   an ordinary function of 16 lines. A built-in would have to settle signs,
   fractions and widths, which one sample does not show. Asked again when more samples
   write that function.
-- **Dropping a result without a name.** `let gone = remove(mut p, h)` is one line
-  and says what is dropped. A word for it would not make it shorter, and
-  dropping it silently would hide a stale handle.
-- **`==` on unions.** `if tile == Tile.Wall` would be shorter than a `match` with
-  three arms. But the `match` is what makes the compiler ask, when a kind of tile
-  is added, whether one can walk through it.
+- **Dropping a result without a name**, the most frequent shape. A call whose
+  result is not used is an error, so the program binds it. `let gone = remove(mut p, h)` is one line and
+  says what is dropped. A word for it, such as `drop remove(mut p, h)`, would
+  save the name but no line, and a bare call would hide a stale handle.
+- **A short question for one case**, such as `if tile == Tile.Wall` or
+  `is_none(body.parent)`. It would save five lines or more each time. But the `match` is
+  what makes the compiler ask, when a kind of tile is added, whether one can
+  walk through it. For `Option`, which never gets a case, that reason does not hold; three
+  places in one sample are few, and a function such as `is_root` gives the question a name.
 - **A global constant of the type `str`.** The trial wanted one, for the room. It
   is written as an argument instead.
 - **Bytes from values** ([`roadmap.md`](roadmap.md) says "around v0.1.0"), such as
@@ -165,6 +177,7 @@ taken.
 
 | Form | Alternative | Why not |
 | --- | --- | --- |
+| `'#'` | `"#"[0]`, as today | No constant expression, so no global constant; `"é"[0]` silently gives half of a character, and `""[0]` stops at run time |
 | `'#'` | `byte("#")` | A call that takes only a literal of one character; a new kind of argument |
 | `'#'` | A string of one byte where a `u8` is expected, `b == "#"` | The type of a string would depend on its place, and `==` on strings means something else to a reader |
 | `'#'` | Names in the program, `let wall: u8 = 35` | Works today, and still needs the table to write and to check |
