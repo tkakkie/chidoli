@@ -72,9 +72,10 @@ type checksGen struct {
 	probes              []checkProbe
 }
 
-// The forms of a number: a literal (a negative one has a folded sign, 6.3),
-// one in parentheses and a global constant are known numbers of 12.10; a local
-// is not, nor a global constant of a distinct type (dglobal, 5.15).
+// The forms of a number under rule 30.1: a literal (with folded sign, 6.3),
+// one in parentheses, a global constant (including a distinct integer type,
+// 5.15), and an initialized `let` local all have a known single-value range;
+// a `var` local has only the range of its type.
 type form int
 
 const (
@@ -83,10 +84,13 @@ const (
 	fGlobal
 	fLocal
 	fDGlobal
+	fVar
 )
 
+func knownForm(f form) bool { return f != fVar }
+
 var (
-	formNames  = []string{"lit", "paren", "global", "local", "dglobal"}
+	formNames  = []string{"lit", "paren", "global", "local", "dglobal", "var"}
 	knownForms = []form{fLit, fParen, fGlobal}
 	ctxNames   = []string{"main", "fn", "inner", "defer"}
 	divOps     = []string{"/", "%", "/=", "%="}
@@ -234,6 +238,29 @@ func buildCheckCases() (stops []checkCase, quiet []makeProbe) {
 	q(func(g *checksGen) probeCode { return g.probeColIndex(true, 3, 2, fLit, false) })
 	q(func(g *checksGen) probeCode { return g.probeColLoop(false, 3, 0, fLit, eSelf, 3, fLit) })
 	q(func(g *checksGen) probeCode { return g.probeColLoop(true, 3, 0, fLit, eSelf, 3, fLit) })
+	// Section 30.1, 30.2: ranges of +, -, *, unary -, conversions, select, and nested expressions.
+	s("30/range", func(g *checksGen) probeCode { return g.probeArithRange("+", 100, 28, "30/add/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeArithRange("-", -100, 29, "30/sub/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeArithRange("*", 11, 12, "30/mul/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeUnaryNegRange(-128, "30/neg/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeConvRange(256, "30/conv/hi/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeConvRange(-1, "30/conv/lo/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeSelectRange(4, "30/select/stop", true) })
+	s("30/range", func(g *checksGen) probeCode { return g.probeNestedRange("30/nested/stop", true) })
+	q(func(g *checksGen) probeCode { return g.probeArithRange("+", 100, 27, "30/add/omit", false) })
+	q(func(g *checksGen) probeCode { return g.probeArithRange("-", -100, 28, "30/sub/omit", false) })
+	q(func(g *checksGen) probeCode { return g.probeArithRange("*", 11, 11, "30/mul/omit", false) })
+	q(func(g *checksGen) probeCode { return g.probeUnaryNegRange(-127, "30/neg/omit", false) })
+	q(func(g *checksGen) probeCode { return g.probeConvRange(255, "30/conv/omit", false) })
+	q(func(g *checksGen) probeCode { return g.probeSelectRange(3, "30/select/omit", false) })
+	q(func(g *checksGen) probeCode { return g.probeNestedRange("30/nested/omit", false) })
+	// Section 21.9: two column slices with different lengths in one loop.
+	s("21.9/two-soa", func(g *checksGen) probeCode { return g.probeColTwoSlices(2, 4, true, "21.9/two-soa/short-first/stop") })
+	s("21.9/two-soa", func(g *checksGen) probeCode { return g.probeColTwoSlices(4, 2, false, "21.9/two-soa/long-first/stop") })
+	q(func(g *checksGen) probeCode {
+		return g.probeColTwoSlices(2, 4, false, "21.9/two-soa/short-first/quiet")
+	})
+	q(func(g *checksGen) probeCode { return g.probeColTwoSlices(4, 2, true, "21.9/two-soa/long-first/quiet") })
 	for _, group := range groups {
 		ms := byGroup[group]
 		n := len(ctxNames)
@@ -348,7 +375,7 @@ func (g *checksGen) name(prefix string) string { return fmt.Sprintf("%s_%d", pre
 func (g *checksGen) pick(xs ...string) string  { return xs[g.rng.intn(len(xs))] }
 
 func (g *checksGen) randForm() form {
-	return []form{fLit, fLit, fLit, fParen, fGlobal, fGlobal, fLocal, fLocal}[g.rng.intn(8)]
+	return []form{fLit, fLit, fLit, fParen, fGlobal, fGlobal, fLocal, fVar}[g.rng.intn(8)]
 }
 
 // number writes v in form f; typ is the type of a global, localTyp that of a local.
@@ -361,6 +388,10 @@ func (g *checksGen) number(v int, typ, localTyp string, f form, pre *[]string) s
 	case fGlobal, fDGlobal:
 		n := fmt.Sprintf("g_%d_%d", g.seq, len(g.globals))
 		g.globals = append(g.globals, fmt.Sprintf("let %s: %s = %d", n, typ, v))
+		return n
+	case fVar:
+		n := fmt.Sprintf("%s_%d", g.name("v"), len(*pre))
+		*pre = append(*pre, fmt.Sprintf("var %s: %s = %d", n, localTyp, v))
 		return n
 	default:
 		n := fmt.Sprintf("%s_%d", g.name("k"), len(*pre))
@@ -503,7 +534,7 @@ func (g *checksGen) probeConstIndex(n, k int, f form, assign bool) probeCode {
 	} else {
 		p.expr = fmt.Sprintf("%s[%s]", a, idx)
 	}
-	p.probe = boundsProbe("1", fmt.Sprintf("1/%s/%s", relLabel(k, n), formNames[f]), f < fLocal && k >= 0 && k < n, k < 0 || k >= n)
+	p.probe = boundsProbe("1", fmt.Sprintf("1/%s/%s", relLabel(k, n), formNames[f]), knownForm(f) && k >= 0 && k < n, k < 0 || k >= n)
 	if p.probe.stop == "" {
 		if assign {
 			p.probe.out = []string{"7"}
@@ -639,7 +670,7 @@ func (g *checksGen) probeColIndex(isSlice bool, n, k int, f form, store bool) pr
 		p.opInPre = true
 		p.expr = fmt.Sprintf("%s[%s].b", c.name, idx)
 	}
-	leftOut := !isSlice && f < fLocal && k >= 0 && k < n
+	leftOut := !isSlice && knownForm(f) && k >= 0 && k < n
 	stops := k < 0 || k >= n
 	p.probe = boundsProbe(item, fmt.Sprintf("%s/%s/%s/%s", item, mode, relLabel(k, n), formNames[f]), leftOut, stops)
 	if !stops {
@@ -689,12 +720,12 @@ func (g *checksGen) probeColLoop(isSlice bool, n, kv int, kf form, mode, ev int,
 		e, ev, eLabel = fmt.Sprintf("(%s.len + 1)", c.name), n+1, "len+1"
 	default:
 		e, eLabel = g.number(ev, "i64", "i64", ef, &p.pre), relLabel(ev, n)
-		eOK = ef < fLocal && !isSlice && ev <= n
+		eOK = knownForm(ef) && !isSlice && ev <= n
 	}
 	i := g.name("i")
 	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    print(%s[%s].a)\n    print(%s[%s].b)\n}", i, k, e, c.name, i, c.name, i))
 	p.probe = boundsProbe("2-soa", fmt.Sprintf("2-soa/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
-		kf < fLocal && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
+		knownForm(kf) && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
 	if p.probe.stop == "" {
 		for idx := kv; idx < ev; idx++ {
 			p.probe.out = append(p.probe.out, colElemAStr(kind, idx), seqElemStr(kind, n, idx))
@@ -768,7 +799,7 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 		e, ev, eLabel = fmt.Sprintf("(%s.len + 1)", a.name), n+1, "len+1"
 	default:
 		e, eLabel = g.number(ev, "i64", "i64", ef, &p.pre), relLabel(ev, n)
-		eOK = ef < fLocal && kind == "a" && ev <= n
+		eOK = knownForm(ef) && kind == "a" && ev <= n
 	}
 	i := g.name("i")
 	access := fmt.Sprintf("print(%s[%s])", a.name, i)
@@ -777,7 +808,7 @@ func (g *checksGen) probeLoop(kind string, n, kv int, kf form, mode, ev int, ef 
 	}
 	p.pre = append(p.pre, fmt.Sprintf("for %s in %s..%s {\n    %s\n}", i, k, e, access))
 	p.probe = boundsProbe("2", fmt.Sprintf("2/%s/k%d/%s/%s/%s", kind, kv, formNames[kf], eLabel, formNames[ef]),
-		kf < fLocal && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
+		knownForm(kf) && kv >= 0 && eOK, kv < ev && (kv < 0 || ev > n))
 	if p.probe.stop == "" {
 		for idx := kv; idx < ev; idx++ {
 			p.probe.out = append(p.probe.out, seqElemStr(kind, n, idx))
@@ -920,9 +951,13 @@ func (g *checksGen) probeDiv(pi primInfo, distinct bool, x string, kv int, f for
 	}
 	xl := map[bool]string{false: "x", true: "min"}[pi.signed && x == pi.minLit]
 	p.probe = checkProbe{item: "3", key: fmt.Sprintf("3/%s/%s/%d/%s/%s", typ, op, kv, xl, formNames[f])}
-	known := f < fLocal
+	known := knownForm(f)
+	// Rule 30.1: left operand of op= is a place (range of its type); initialized `let` has [x, x].
+	// Rule 30.2 item 3: R0101 left out if al > typeMin or -1 is not in [bl, bh].
+	isAssign := strings.HasSuffix(op, "=")
+	xMayBeMin := isAssign || (pi.signed && x == pi.minLit)
 	if pi.signed {
-		p.probe.code("R0101", known && kv != -1)
+		p.probe.code("R0101", !xMayBeMin || (known && kv != -1))
 	}
 	p.probe.code("R0102", known && kv != 0)
 	if kv == 0 {
@@ -971,9 +1006,20 @@ func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeC
 	p.probe = checkProbe{item: "4", key: fmt.Sprintf("4/%s/%s/%s/%s", pi.name, op, aLabel, formNames[f])}
 	shl := strings.HasPrefix(op, "<<")
 	if shl {
-		p.probe.code("R0101", false)
+		// Rule 30.2 item 1: R0101 of << left out if bh < bits, bl >= 0, and
+		// al*2^bl, al*2^bh, ah*2^bl, ah*2^bh all lie in the type range.
+		isAssign := strings.HasSuffix(op, "=")
+		r0101Omit := false
+		if knownForm(f) && av >= 0 && av < w {
+			if isAssign {
+				r0101Omit = !shiftOverflows(pi.minLit, av, pi) && !shiftOverflows(pi.maxLit, av, pi)
+			} else {
+				r0101Omit = !shiftOverflows(x, av, pi)
+			}
+		}
+		p.probe.code("R0101", r0101Omit)
 	}
-	p.probe.code("R0103", f < fLocal && av < w)
+	p.probe.code("R0103", knownForm(f) && av < w)
 	if av >= w {
 		p.probe.stop = "R0103"
 	} else if shl && shiftOverflows(x, av, pi) {
@@ -988,6 +1034,149 @@ func (g *checksGen) probeShift(pi primInfo, av int, x, op string, f form) probeC
 		} else {
 			p.probe.stopExpr = v + " " + op + " " + amt
 		}
+	}
+	return p
+}
+
+// probeArithRange: rules 30.1 and 30.2 item 1 for +, -, * on i8 just inside and
+// just past [-128, 127].
+func (g *checksGen) probeArithRange(op string, av, bv int, key string, stops bool) probeCode {
+	var p probeCode
+	a, b := g.name("a"), g.name("b")
+	p.pre = append(p.pre,
+		fmt.Sprintf("let %s: i8 = %d", a, av),
+		fmt.Sprintf("let %s: i8 = %d", b, bv),
+	)
+	p.expr = fmt.Sprintf("%s %s %s", a, op, b)
+	p.probe = checkProbe{item: "30-range", key: key}
+	p.probe.code("R0101", !stops)
+	if stops {
+		p.probe.stop = "R0101"
+		p.probe.stopExpr, p.probe.stopTok = p.expr, op
+	} else {
+		var res int
+		switch op {
+		case "+":
+			res = av + bv
+		case "-":
+			res = av - bv
+		case "*":
+			res = av * bv
+		}
+		p.probe.out = []string{fmt.Sprint(res)}
+	}
+	return p
+}
+
+// probeUnaryNegRange: rules 30.1 and 30.2 item 1 for unary - on i8 (-127 vs -128).
+func (g *checksGen) probeUnaryNegRange(av int, key string, stops bool) probeCode {
+	var p probeCode
+	a := g.name("a")
+	p.pre = append(p.pre, fmt.Sprintf("let %s: i8 = %d", a, av))
+	p.expr = "-" + a
+	p.probe = checkProbe{item: "30-range", key: key}
+	p.probe.code("R0101", !stops)
+	if stops {
+		p.probe.stop = "R0101"
+		p.probe.stopExpr, p.probe.stopTok = p.expr, "-"
+	} else {
+		p.probe.out = []string{fmt.Sprint(-av)}
+	}
+	return p
+}
+
+// probeConvRange: rules 30.1 and 30.2 item 5 for u8(x) on i32 (255 vs 256 / -1).
+func (g *checksGen) probeConvRange(val int, key string, stops bool) probeCode {
+	var p probeCode
+	x := g.name("x")
+	p.pre = append(p.pre, fmt.Sprintf("let %s: i32 = %d", x, val))
+	p.expr = fmt.Sprintf("u8(%s)", x)
+	p.probe = checkProbe{item: "30-range", key: key}
+	p.probe.code("R0104", !stops)
+	if stops {
+		p.probe.stop = "R0104"
+		p.probe.stopExpr, p.probe.stopTok = p.expr, "u8"
+	} else {
+		p.probe.out = []string{fmt.Sprint(val)}
+	}
+	return p
+}
+
+// probeSelectRange: rules 30.1 and 30.2 item 6 for select(c, 0, hi) indexing [4]i32.
+func (g *checksGen) probeSelectRange(hi int, key string, stops bool) probeCode {
+	var p probeCode
+	a, c, k := g.name("a"), g.name("c"), g.name("k")
+	p.pre = append(p.pre,
+		fmt.Sprintf("let %s: [4]i32 = [10, 20, 30, 40]", a),
+		fmt.Sprintf("var %s: bool = false", c),
+		fmt.Sprintf("let %s: i64 = select(%s, 0, %d)", k, c, hi),
+	)
+	p.expr = fmt.Sprintf("%s[%s]", a, k)
+	p.probe = boundsProbe("30-range", key, !stops, stops)
+	if stops {
+		p.probe.stopExpr, p.probe.stopTok = p.expr, "["
+	} else {
+		p.probe.out = []string{fmt.Sprint(10 * (hi + 1))}
+	}
+	return p
+}
+
+// probeNestedRange: rules 30.1 and 30.2 nesting loop variable, conversion, *, +,
+// unary -, select and u8() just inside [0, 255] vs -1.
+func (g *checksGen) probeNestedRange(key string, stops bool) probeCode {
+	var p probeCode
+	c, i, x := g.name("c"), g.name("i"), g.name("x")
+	bias := 3
+	if stops {
+		bias = 2
+	}
+	p.pre = append(p.pre,
+		fmt.Sprintf("var %s: bool = false", c),
+		fmt.Sprintf("for %s in 0..4 {\n    let %s: i32 = select(%s, i32(%s) * 2 + 1, -i32(%s) + %d)\n    print(u8(%s))\n}", i, x, c, i, i, bias, x),
+	)
+	p.probe = checkProbe{item: "30-range", key: key}
+	p.probe.code("R0104", !stops)
+	if stops {
+		p.probe.stop = "R0104"
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("u8(%s)", x), "u8"
+		p.probe.out = []string{"2", "1", "0"}
+	} else {
+		p.probe.out = []string{"3", "2", "1", "0"}
+	}
+	return p
+}
+
+// probeColTwoSlices: rule 21.9, two column slices of different lengths (n1 != n2)
+// indexed in one loop. When the loop end is the shorter slice's .len, the fast
+// copy runs cleanly; when it is the longer slice's .len, the second copy stops
+// with R0201 at the shorter slice's index.
+func (g *checksGen) probeColTwoSlices(n1, n2 int, useSecondLen bool, key string) probeCode {
+	var p probeCode
+	c1 := g.colSeqOf(true, n1, false, &p)
+	c2 := g.colSeqOf(true, n2, false, &p)
+	endName, ev := c1.name+".len", n1
+	if useSecondLen {
+		endName, ev = c2.name+".len", n2
+	}
+	i := g.name("i")
+	p.pre = append(p.pre, fmt.Sprintf("for %s in 0..%s {\n    print(%s[%s].a)\n    print(%s[%s].b)\n}", i, endName, c1.name, i, c2.name, i))
+	stops := ev > n1 || ev > n2
+	p.probe = boundsProbe("21.9", key, false, stops)
+	if !stops {
+		for idx := 0; idx < ev; idx++ {
+			p.probe.out = append(p.probe.out, colElemAStr("cs", idx), seqElemStr("cs", n2, idx))
+		}
+	} else if n1 < n2 {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s].a)", c1.name, i), "["
+		for idx := 0; idx < n1; idx++ {
+			p.probe.out = append(p.probe.out, colElemAStr("cs", idx), seqElemStr("cs", n2, idx))
+		}
+	} else {
+		p.probe.stopExpr, p.probe.stopTok = fmt.Sprintf("print(%s[%s].b)", c2.name, i), "["
+		for idx := 0; idx < n2; idx++ {
+			p.probe.out = append(p.probe.out, colElemAStr("cs", idx), seqElemStr("cs", n2, idx))
+		}
+		p.probe.out = append(p.probe.out, colElemAStr("cs", n2))
 	}
 	return p
 }
@@ -1106,10 +1295,16 @@ func checksRequiredKeys() (stops, quiet []string) {
 		"1-soa/read/N/lit", "1-soa/store/-1/global", "1-soa/store/N/local",
 		"1-soa-slice/read/N/lit", "1-soa-slice/store/N/global", "1-soa-slice/store/-1/paren",
 		"2-soa/ca/k0/lit/N+1/lit", "2-soa/ca/k-1/global/len/lit",
-		"2-soa/cs/k0/lit/len+1/lit", "2-soa/cs/k0/lit/other>/lit")
+		"2-soa/cs/k0/lit/len+1/lit", "2-soa/cs/k0/lit/other>/lit",
+		"30/add/stop", "30/sub/stop", "30/mul/stop", "30/neg/stop",
+		"30/conv/hi/stop", "30/conv/lo/stop", "30/select/stop", "30/nested/stop",
+		"21.9/two-soa/short-first/stop", "21.9/two-soa/long-first/stop")
 	quiet = append(quiet, "2-other/a/false", "2-other/s/false", "2-list/other", "3/Dv///-1/x/lit",
 		"1-soa/store/N-1/lit", "1-soa/read/N-1/global", "1-soa-slice/read/N-1/lit",
-		"2-soa/ca/k0/lit/len/lit", "2-soa/cs/k0/lit/len/lit")
+		"2-soa/ca/k0/lit/len/lit", "2-soa/cs/k0/lit/len/lit",
+		"30/add/omit", "30/sub/omit", "30/mul/omit", "30/neg/omit",
+		"30/conv/omit", "30/select/omit", "30/nested/omit",
+		"21.9/two-soa/short-first/quiet", "21.9/two-soa/long-first/quiet")
 	for _, kind := range []string{"a", "s", "t"} {
 		stops = append(stops, "2/"+kind+"/k0/lit/other>/lit", "2/"+kind+"/k-1/lit/len/lit", "2d/"+kind+"/+1", "2d/"+kind+"/-1")
 		quiet = append(quiet, "2/"+kind+"/k0/lit/len/paren", "2/"+kind+"/k1/global/len/lit")
@@ -1214,6 +1409,8 @@ func TestChecksGeneratorModel(t *testing.T) {
 		{"1/soa-array", allCtxs},
 		{"1/soa-slice", allCtxs},
 		{"2/soa-loop", allCtxs},
+		{"30/range", allCtxs},
+		{"21.9/two-soa", allCtxs},
 	}
 	for _, want := range wantGroupCtxs {
 		for _, ctx := range want.ctxs {
@@ -1255,6 +1452,22 @@ func TestChecksGeneratorModel(t *testing.T) {
 			fmtRes := compRunner.execCmd(dir, compRunner.bin, "fmt", "--check", fn)
 			if err := checkCleanSuccess(compRunner, fmtRes, "fmt --check"); err != nil {
 				t.Fatalf("index %d: non-canonical layout: %v\nprogram:\n%s", i, err, srcs[i])
+			}
+			// Rules 12.10, 30.1, 30.2: compare `chidoli check --checks` place by place
+			// against the spec-derived model.
+			wantChecks, err := predictChecks(srcs[i], fn)
+			if err != nil {
+				t.Fatalf("index %d: predictChecks: %v\nprogram:\n%s", i, err, srcs[i])
+			}
+			chkRes := compRunner.execCmd(dir, compRunner.bin, "check", "--checks", fn)
+			if err := compRunner.checkExecOK(chkRes, 0, "check --checks", nil); err != nil {
+				t.Fatalf("index %d: %v\nprogram:\n%s", i, err, srcs[i])
+			}
+			if chkRes.stderr != "" {
+				t.Fatalf("index %d: check --checks stderr: %q\nprogram:\n%s", i, chkRes.stderr, srcs[i])
+			}
+			if err := compareChecksOutput(chkRes.stdout, wantChecks); err != nil {
+				t.Fatalf("index %d: %v\nprogram:\n%s", i, err, srcs[i])
 			}
 			res := runner.execCmd(dir, runner.bin, fn, "--virtual-clock")
 			code, err := validateRandomRun("interp", res, fn)

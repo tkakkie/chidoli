@@ -1041,6 +1041,7 @@ func (g *structGen) emitTopLevel() {
 		g.emitPoolHelpers()
 	}
 	g.emitVecHelper()
+	g.emitLanesHelper()
 	if g.hasSoa {
 		g.emitSoaHelpers()
 	}
@@ -1063,6 +1064,7 @@ func (g *structGen) emitTopLevel() {
 	nStmts := 4 + g.rng.intn(5)
 	scope = g.emitBlockStmts(scope, 1, nStmts/2, false, genType{})
 	g.emitVecMain(scope)
+	g.emitLanesMain()
 	if g.hasRecFin {
 		g.emitRecFinCall()
 	}
@@ -2455,7 +2457,8 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.cov[covPoolGet]++
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[0])", pst, hst), stT, ind)
 	g.cov[covPoolSet]++
-	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, g.genExpr(scope, stT, 1, true).code), stT, ind)
+	nvSt := g.distinctExpr(pst+".rows[1]", stT, scope, ind)
+	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, nvSt), stT, ind)
 
 	g.cov[covPoolRowsIter]++
 	g.emitPrintAll(pst+".rows", stT, ind)
@@ -2885,6 +2888,7 @@ func (g *structGen) emitSoaHelpers() {
 	g.wf("    }\n")
 	g.wf("}\n\n")
 
+	g.wf("@noalloc\n")
 	g.wf("fn soa_sum_len(cols: ref soa []%s) -> i64 {\n", eName)
 	g.wf("    var total: i64 = cols.len\n")
 	g.wf("    for i in 0..cols.len {\n")
@@ -2920,6 +2924,63 @@ func (g *structGen) emitSoaHelpers() {
 	g.wf("        dst[0] = %s\n", elemT.placeAsValue("src[src.len - 1]", g.structs, g.unions...))
 	g.wf("    }\n")
 	g.wf("}\n\n")
+
+	g.wf("@noalloc\n")
+	g.wf("fn soa_col_touch(xs: mut []%s) {\n", g.typeName(f0.typ))
+	g.wf("    for i in 0..xs.len {\n")
+	g.emitMutFieldBody("xs[i]", f0.typ, "        ")
+	g.wf("    }\n")
+	g.wf("}\n\n")
+
+	g.wf("@noalloc\n")
+	g.wf("fn soa_col_read(xs: ref []%s) -> i64 {\n", g.typeName(f0.typ))
+	g.wf("    for i in 0..xs.len {\n")
+	g.emitPrintFields("xs[i]", f0.typ, "        ")
+	g.wf("    }\n")
+	g.wf("    return xs.len\n")
+	g.wf("}\n\n")
+}
+
+// emitLanesHelper emits a @noalloc helper exercising f32x4, f32x8, boolx4,
+// boolx8, load4/8, store4/8, mask ops, any_of/all_of/count_of, and select (28, 29).
+func (g *structGen) emitLanesHelper() {
+	g.wf("@noalloc\n")
+	g.wf("fn lanes_step(xs: mut []f32, ys: ref []f32, scale: f32) -> i64 {\n")
+	g.wf("    let a4: f32x4 = load4(xs, 0)\n")
+	g.wf("    let b4: f32x4 = load4(ys, 0)\n")
+	g.wf("    let s4: f32x4 = filled(scale)\n")
+	g.wf("    let z4: f32x4 = zeroed()\n")
+	g.wf("    var r4: f32x4 = a4 * s4 + b4\n")
+	g.wf("    r4 -= filled(0.25)\n")
+	g.wf("    let m4: boolx4 = r4 > b4\n")
+	g.wf("    let n4: boolx4 = (a4 >= z4) & ~m4\n")
+	g.wf("    let c4: f32x4 = select(m4 | n4, sqrt(select(r4 > z4, r4, -r4)), b4)\n")
+	g.wf("    store4(mut xs, 0, c4)\n")
+	g.wf("    let a8: f32x8 = load8(xs, 0)\n")
+	g.wf("    let b8: f32x8 = load8(ys, 0)\n")
+	g.wf("    var m8: boolx8 = a8 < b8\n")
+	g.wf("    m8 |= filled(false)\n")
+	g.wf("    let c8: f32x8 = select(m8, a8 + b8, a8 - b8)\n")
+	g.wf("    store8(mut xs, 0, c8)\n")
+	g.wf("    print(any_of(m4))\n")
+	g.wf("    print(all_of(m8))\n")
+	g.wf("    print(c4[0])\n")
+	g.wf("    print(m8[7])\n")
+	g.wf("    return count_of(m4) + count_of(m8)\n")
+	g.wf("}\n\n")
+}
+
+func (g *structGen) emitLanesMain() {
+	lv := g.freshVar()
+	g.wf("    var %s: soa [8]Vec2 = filled(Vec2{x: 1.5, y: 2.0})\n", lv)
+	g.wf("    for i in 0..%s.len {\n", lv)
+	g.wf("        %s[i].x = f32(i) - 2.5\n", lv)
+	g.wf("        %s[i].y = f32(i) * 0.5 + 1.0\n", lv)
+	g.wf("    }\n")
+	g.wf("    print(lanes_step(mut %s.x, %s.y, 1.25))\n", lv, lv)
+	g.wf("    for i in 0..%s.len {\n", lv)
+	g.wf("        print(%s[i].x)\n", lv)
+	g.wf("    }\n")
 }
 
 func (g *structGen) emitSoaMain(scope []rVar) {
@@ -2967,12 +3028,15 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 		g.wf("    soa_borrow_pair(mut %s[0].%s, %s[0].%s)\n", ca, f0.name, ca, f1.name)
 		g.wf("    soa_borrow_pair(mut %s[%d].%s, %s[%d].%s)\n", ca, caMid, f0.name, ca, caLast, f1.name)
 	}
+	g.wf("    soa_col_touch(mut %s.%s)\n", ca, f0.name)
+	g.wf("    print(soa_col_read(%s.%s))\n", ca, f0.name)
 	g.emitPrintAll(ca, elemT, "    ")
 
 	// Whole element read, write, and self-copy (21.3, 9.3).
 	w0 := g.freshVar()
 	g.wf("    let %s: %s = %s\n", w0, eName, elemT.placeAsValue(fmt.Sprintf("%s[%d]", ca, caMid), g.structs, g.unions...))
 	g.emitMutFieldBody(fmt.Sprintf("%s[%d].%s", ca, caMid, f0.name), f0.typ, "    ")
+	g.emitPrintFields(fmt.Sprintf("%s[%d].%s", ca, caMid, f0.name), f0.typ, "    ")
 	g.emitPrintFields(w0, elemT, "    ")
 	g.wf("    %s[%d] = %s\n", ca, caLast, elemT.placeAsValue(w0, g.structs, g.unions...))
 	g.wf("    %s[0] = %s\n", ca, elemT.placeAsValue(ca+"[0]", g.structs, g.unions...))
@@ -3037,9 +3101,11 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	g.emitPrintAll(ca, elemT, "        ")
 	g.emitPrintAll(cs1, elemT, "        ")
 
-	g.wf("        soa_copy_between(mut %s, %s)\n", cs0, ca)
 	g.wf("        soa_step(mut %s, %s)\n", ca, g.genExpr(scope, elemT, 1, true).code)
+	g.wf("        soa_copy_between(mut %s, %s)\n", cs0, ca)
 	g.wf("        soa_step(mut %s, %s)\n", cs1, g.genExpr(scope, elemT, 1, true).code)
+	g.wf("        soa_col_touch(mut %s.%s)\n", cs0, f0.name)
+	g.wf("        print(soa_col_read(%s.%s))\n", cs0, f0.name)
 	g.wf("        print(soa_sum_len(%s))\n", cs0)
 	g.wf("        print(soa_sum_len(%s))\n", cs1)
 	g.emitPrintAll(ca, elemT, "        ")

@@ -360,6 +360,27 @@ func compareLayoutOutput(fileName, stdout string, wantLines []string) error {
 	return nil
 }
 
+// layoutIndices returns the structured program indices that TestRandomLayout
+// checks for cfg (rule 12.11). When !cfg.hasOnly and cfg.count is 1 or 2, the
+// first structured index (2) is included so the test never passes with 0 programs.
+func layoutIndices(cfg randomConfig) (indices []int, skip bool) {
+	if cfg.hasOnly {
+		if cfg.only%2 != 0 || cfg.only%8 == 0 {
+			return nil, true
+		}
+		return []int{cfg.only}, false
+	}
+	for i := 0; i < cfg.count; i++ {
+		if i%2 == 0 && i%8 != 0 {
+			indices = append(indices, i)
+		}
+	}
+	if len(indices) == 0 {
+		indices = []int{2}
+	}
+	return indices, false
+}
+
 // TestRandomLayout checks rule 12.11 (and 5.5, 5.11, 21.2) by running
 // `chidoli check --layout` on structured random programs and comparing the
 // output against the layout computed from the generator's own declarations.
@@ -378,18 +399,9 @@ func TestRandomLayout(t *testing.T) {
 	compBin := buildImpl(t, compilerDir, "chidoli")
 	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
 
-	var indices []int
-	if cfg.hasOnly {
-		if cfg.only%2 != 0 || cfg.only%8 == 0 {
-			t.Skipf("index %d is not a structured random program", cfg.only)
-		}
-		indices = []int{cfg.only}
-	} else {
-		for i := 0; i < cfg.count; i++ {
-			if i%2 == 0 && i%8 != 0 {
-				indices = append(indices, i)
-			}
-		}
+	indices, skip := layoutIndices(cfg)
+	if skip {
+		t.Skipf("index %d is not a structured random program", cfg.only)
 	}
 
 	var totCov layoutCoverage
@@ -412,16 +424,14 @@ func TestRandomLayout(t *testing.T) {
 		totCov.add(cov)
 	}
 
-	if len(indices) > 0 {
-		// Rule 12.11: never pass silently without comparing enough programs.
-		minCompared := 1
-		if !cfg.hasOnly && cfg.count >= defaultRandomCount {
-			minCompared = 5
-		}
-		if withLines < minCompared {
-			t.Fatalf("structured programs with layout lines = %d, want >= %d (seed=%d, count=%d)",
-				withLines, minCompared, cfg.seed, cfg.count)
-		}
+	// Rule 12.11: never pass silently without comparing enough programs.
+	minCompared := 1
+	if !cfg.hasOnly && cfg.count >= defaultRandomCount {
+		minCompared = 5
+	}
+	if len(indices) == 0 || withLines < minCompared {
+		t.Fatalf("structured programs with layout lines = %d (indices=%d), want >= %d (seed=%d, count=%d)",
+			withLines, len(indices), minCompared, cfg.seed, cfg.count)
 	}
 
 	t.Run("compare", func(t *testing.T) {
@@ -590,5 +600,20 @@ fn main() {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestRandomLayoutSmallCount(t *testing.T) {
+	t.Parallel()
+	for _, count := range []int{1, 2, 3, 20} {
+		indices, skip := layoutIndices(randomConfig{seed: defaultRandomSeed, count: count})
+		if skip || len(indices) == 0 {
+			t.Errorf("count=%d: got indices=%v skip=%v, want at least 1 structured index", count, indices, skip)
+		}
+		for _, idx := range indices {
+			if idx%2 != 0 || idx%8 == 0 {
+				t.Errorf("count=%d: index %d is not a structured program", count, idx)
+			}
+		}
 	}
 }
