@@ -192,7 +192,7 @@ Rejected, also with `b: Vec2`: `a * -b`, `a * (b + b)` and `a * sqrt(b)` (E4001 
   one typed second (6.2), and two of one type that is no vector type are E4001 at the left one.
 - `a` and `b` of `cross` expect `Vec3`.
 - `x` of `sqrt` gets the expected type of the whole, and with none it is typed as 6.1 says. If `x` is then
-  neither an `f32` nor an `f64`, also if it is of a distinct type (5.15), that is E4001 at `x`.
+  neither an `f32` nor an `f64`, nor of a lanes type (28.5), also if it is of a distinct type (5.15), that is E4001 at `x`.
 - As for the other built-ins, a wrong number of arguments is E4007, an unused result
   E4017 (7.4), and a call in a constant expression E7002 (6.9).
 

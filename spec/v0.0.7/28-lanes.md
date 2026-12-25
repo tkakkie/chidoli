@@ -45,7 +45,7 @@ value is read as a whole before any lane is written. The operators are allowed i
 
 The operands are typed as 6.2 says, or 22.4 beside a vector, with no exception for a single number: they are a pair, and the expected type of the whole
 is expected for both, but not for a comparison. Every other operator follows 6.4 as it stands: two operands of a pair with different types are E4001. Its table has no lanes and no
-masks: `%`, `^`, the operators of the first two rows on masks, those of the last two on lanes, and `and`, `or` and `not` on
+masks: `%` and `^` on either, arithmetic and comparisons on masks, `&`, `|` and `~` on lanes, and `and`, `or` and `not` on
 either are **E4002**. So is a shift, `<<=` and `>>=` included, whose left operand is of such a type; as its right operand, that type is E4015. A mask is no condition (E4003, 7.5).
 
 Accepted, prints `5`, `-1.5` and `inf`:

@@ -59,3 +59,13 @@ fn main() {
 
 `y * width + x` is at most 7 * 16 + 15, the last index. `k` lies from -127 to 127, so `tiles[k]` keeps its check, and `k & 127` lies from 0 to 127.
 With `let k = clock_ns()` the list is the same: `k & 127` never is negative or above 127, whatever `k` is.
+
+Every other check stays, and stops as sections 6 and 11 and their examples say. Stops (R0201 at the `[` in line 4), since a `var` has the range of its type:
+
+```text
+fn main() {
+    let a: [4]i32 = zeroed()
+    var i = 4
+    print(a[i])
+}
+```
