@@ -804,6 +804,9 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 	defer func() { g.live = live }()
 	info := g.body.Expression(e)
 	at := e.Position()
+	if info.Place == checker.ColumnPlace {
+		return g.borrowColumn(at, checker.Ungroup(e).(*ast.Field), info.Member, mode, want)
+	}
 	if info.Place == checker.RowsPlace {
 		rows := g.access(e, mode)
 		data, length := rows.rowsView()
