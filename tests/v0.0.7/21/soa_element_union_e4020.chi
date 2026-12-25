@@ -1,0 +1,10 @@
+// rule: 21.1
+// expect: compile-error E4020 line 9 column 19
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    var a: soa [4]Shape = zeroed()
+}

@@ -1,0 +1,20 @@
+// rule: 26.6, 26.5
+// expect: compile-error E5015 line 10 column 5
+resource Block
+
+fn drop_block(b: move Block) {
+    for {}
+}
+
+fn f(b: move Block, c: bool) {
+    for {
+        if c {
+            defer drop_block(move b)
+            continue
+        }
+        drop_block(move b)
+        break
+    }
+}
+
+fn main() {}

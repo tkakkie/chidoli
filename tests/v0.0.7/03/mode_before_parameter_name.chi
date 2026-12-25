@@ -1,0 +1,5 @@
+// rule: 3.14, 13.5
+// expect: compile-error E2010 line 3 column 9
+fn take(ref x: i32) {}
+
+fn main() {}

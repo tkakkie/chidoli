@@ -956,12 +956,19 @@ func TestMultiModuleHelperProcess(t *testing.T) {
 		}
 		end(code, os.Getenv("CHIDOLI_FAKE_RUN_STDOUT"), os.Getenv("CHIDOLI_FAKE_RUN_STDERR"))
 	default:
-		// Interpreter invocation: main.chi [--virtual-clock | --replay <file>]
+		// Interpreter invocation: [--record-version <version>] main.chi [--virtual-clock | --replay <file>]
+		recVer := currentVersion()
+		if len(args) > 2 && args[0] == "--record-version" {
+			recVer, args = args[1], args[2:]
+		}
 		if _, err := os.Stat(args[0]); err != nil {
 			end(2, "", fmt.Sprintf("missing source %s\n", args[0]))
 		}
 		for i := 1; i+1 < len(args); i++ {
 			if args[i] == "--replay" {
+				if raw, err := os.ReadFile(args[i+1]); err != nil || !strings.HasPrefix(string(raw), "chidoli-record "+recVer+"\n") {
+					end(2, "", fmt.Sprintf("%s is no record of %s (%v)\n", args[i+1], recVer, err))
+				}
 				switch args[i+1] {
 				case recordName:
 					end(0, os.Getenv("CHIDOLI_FAKE_RUN_STDOUT"), "")

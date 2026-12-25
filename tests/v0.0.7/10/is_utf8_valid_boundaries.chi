@@ -1,0 +1,63 @@
+// rule: 10.7, 5.12
+// expect: run
+// stdout:
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// end
+fn main() {
+    let empty: [0]u8 = []
+    print(is_utf8(empty))
+    let r1a: [1]u8 = [0]
+    let r1b: [1]u8 = [127]
+    print(is_utf8(r1a))
+    print(is_utf8(r1b))
+    let r2a: [2]u8 = [194, 128]
+    let r2b: [2]u8 = [223, 191]
+    print(is_utf8(r2a))
+    print(is_utf8(r2b))
+    let r3a: [3]u8 = [224, 160, 128]
+    let r3b: [3]u8 = [224, 191, 191]
+    print(is_utf8(r3a))
+    print(is_utf8(r3b))
+    let r4a: [3]u8 = [225, 128, 128]
+    let r4b: [3]u8 = [236, 191, 191]
+    let r4c: [3]u8 = [238, 128, 128]
+    let r4d: [3]u8 = [239, 191, 191]
+    print(is_utf8(r4a))
+    print(is_utf8(r4b))
+    print(is_utf8(r4c))
+    print(is_utf8(r4d))
+    let r5a: [3]u8 = [237, 128, 128]
+    let r5b: [3]u8 = [237, 159, 191]
+    print(is_utf8(r5a))
+    print(is_utf8(r5b))
+    let r6a: [4]u8 = [240, 144, 128, 128]
+    let r6b: [4]u8 = [240, 191, 191, 191]
+    print(is_utf8(r6a))
+    print(is_utf8(r6b))
+    let r7a: [4]u8 = [241, 128, 128, 128]
+    let r7b: [4]u8 = [243, 191, 191, 191]
+    print(is_utf8(r7a))
+    print(is_utf8(r7b))
+    let r8a: [4]u8 = [244, 128, 128, 128]
+    let r8b: [4]u8 = [244, 143, 191, 191]
+    print(is_utf8(r8a))
+    print(is_utf8(r8b))
+}

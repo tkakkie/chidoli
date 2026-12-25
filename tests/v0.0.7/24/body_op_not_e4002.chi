@@ -1,0 +1,7 @@
+// rule: 24.3, 6.4
+// expect: compile-error E4002 line 4 column 13
+fn f[T](a: T) {
+    let b = not a
+}
+
+fn main() {}

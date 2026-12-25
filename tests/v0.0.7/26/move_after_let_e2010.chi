@@ -1,0 +1,12 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 8 column 9
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn keep(file: move File) {
+    let move other = move file
+    close_file(move other)
+}
+
+fn main() {}

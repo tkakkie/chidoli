@@ -1,0 +1,14 @@
+// rule: 9.6, 13.3
+// expect: compile-error E4007 line 12 column 9
+struct Body {
+    life: i64
+}
+
+fn take(x: i32) {}
+
+fn main() {
+    arena storage(1024) {
+        var bodies: Pool[Body] = alloc_pool(mut storage, 4)
+        take(bodies, 0)
+    }
+}

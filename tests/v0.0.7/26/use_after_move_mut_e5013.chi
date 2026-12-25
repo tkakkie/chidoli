@@ -1,0 +1,15 @@
+// rule: 26.5
+// expect: compile-error E5013 line 12 column 15
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn touch(file: mut File) {}
+
+fn work(file: move File) {
+    var own = move file
+    close_file(move own)
+    touch(mut own)
+}
+
+fn main() {}

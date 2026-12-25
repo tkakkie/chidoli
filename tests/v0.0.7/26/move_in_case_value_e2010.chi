@@ -1,0 +1,10 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 9 column 24
+union Shape {
+    Item(i64)
+}
+
+fn main() {
+    let n: i64 = 1
+    let s = Shape.Item(move n)
+}

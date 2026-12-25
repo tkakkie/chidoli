@@ -383,6 +383,12 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"",
 		},
+		{
+			"at_without_help_from_v007",
+			"v0.0.7/02/disallowed_at.chi", atSrc, atHdr,
+			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
+			"missing required help line",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

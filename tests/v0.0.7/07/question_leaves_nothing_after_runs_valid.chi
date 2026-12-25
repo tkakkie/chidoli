@@ -1,0 +1,43 @@
+// rule: 7.11, 6.17
+// expect: run
+// stdout:
+// first
+// second
+// none
+// end
+fn first() -> i64 {
+    print("first")
+    return 1
+}
+
+fn second() -> Option[i64] {
+    print("second")
+    return None
+}
+
+fn third() -> i64 {
+    print("third")
+    return 3
+}
+
+fn add3(a: i64, b: i64, c: i64) -> i64 {
+    print("add3")
+    return a + b + c
+}
+
+fn all() -> Option[i64] {
+    let n = add3(first(), second()?, third())
+    print("after")
+    return Some(n)
+}
+
+fn main() {
+    match all() {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}

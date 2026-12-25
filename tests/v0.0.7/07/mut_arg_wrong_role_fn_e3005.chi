@@ -1,0 +1,9 @@
+// rule: 7.3, 4.6, 6.20
+// expect: compile-error E3005 line 8 column 11
+fn f(x: mut i32) {}
+
+fn other_fn() {}
+
+fn main() {
+    f(mut other_fn)
+}

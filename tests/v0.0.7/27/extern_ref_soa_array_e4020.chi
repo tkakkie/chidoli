@@ -1,0 +1,9 @@
+// rule: 27.1
+// expect: compile-error E4020 line 7 column 25
+struct Body {
+    x: i64
+}
+
+extern "f" fn f(xs: ref soa [4]Body)
+
+fn main() {}

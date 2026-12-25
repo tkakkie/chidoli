@@ -1,0 +1,6 @@
+// rule: 7.10, 9.3
+// expect: compile-error E4023 line 5 column 11
+fn main() {
+    let a: [2]i32 = [1, 2]
+    match a {}
+}

@@ -1,0 +1,7 @@
+// rule: 26.1, 5.15
+// expect: compile-error E4020 line 5 column 24
+resource File
+
+type MyFile = distinct File
+
+fn main() {}

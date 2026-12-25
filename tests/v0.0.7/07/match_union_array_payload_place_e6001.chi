@@ -1,0 +1,15 @@
+// rule: 7.10, 9.3
+// expect: compile-error E6001 line 9 column 11
+union Grid {
+    Cells([2]i32)
+    Blank
+}
+
+fn show(g: Grid) {
+    match g {
+        Grid.Cells(cells) {}
+        Grid.Blank {}
+    }
+}
+
+fn main() {}

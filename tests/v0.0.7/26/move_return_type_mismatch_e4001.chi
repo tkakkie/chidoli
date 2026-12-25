@@ -1,0 +1,11 @@
+// rule: 26.8, 7.8
+// expect: compile-error E4001 line 8 column 17
+resource File
+
+resource Socket
+
+fn bad(file: move File) -> Socket {
+    return move file
+}
+
+fn main() {}

@@ -1,0 +1,12 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 9 column 13
+struct Mixed[A, B] {
+    data: [2]A
+    other: B
+}
+
+fn length[T](m: ref Mixed[[9000000]u8, T]) {
+    let o = Some(copy(m.data))
+}
+
+fn main() {}

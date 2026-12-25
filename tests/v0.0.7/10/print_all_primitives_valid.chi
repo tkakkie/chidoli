@@ -1,0 +1,61 @@
+// rule: 10.1, 12.4
+// expect: run
+// stdout:
+// -128
+// -32768
+// -2147483648
+// -9223372036854775808
+// 255
+// 65535
+// 4294967295
+// 18446744073709551615
+// 1.5
+// -0
+// inf
+// -inf
+// nan
+// 2.25
+// -0
+// inf
+// -inf
+// nan
+// true
+// false
+// end
+fn main() {
+    let a: i8 = -128
+    let b: i16 = -32768
+    let c: i32 = -2147483648
+    let d: i64 = -9223372036854775808
+    let e: u8 = 255
+    let f: u16 = 65535
+    let g: u32 = 4294967295
+    let h: u64 = 18446744073709551615
+    let f32_val: f32 = 1.5
+    let f32_zero: f32 = 0.0
+    let f32_neg_zero: f32 = -0.0
+    let f64_val: f64 = 2.25
+    let f64_zero: f64 = 0.0
+    let f64_neg_zero: f64 = -0.0
+
+    print(a)
+    print(b)
+    print(c)
+    print(d)
+    print(e)
+    print(f)
+    print(g)
+    print(h)
+    print(f32_val)
+    print(f32_neg_zero)
+    print(1.0 / f32_zero)
+    print(-1.0 / f32_zero)
+    print(f32_zero / f32_zero)
+    print(f64_val)
+    print(f64_neg_zero)
+    print(1.0 / f64_zero)
+    print(-1.0 / f64_zero)
+    print(f64_zero / f64_zero)
+    print(true)
+    print(false)
+}

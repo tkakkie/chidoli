@@ -1,0 +1,9 @@
+// rule: 24.5, 24.4
+// expect: compile-error E4009 line 8 column 24
+struct Wrap[T] {
+    item: Option[T]
+}
+
+fn main() {
+    let w = Wrap{item: None}
+}

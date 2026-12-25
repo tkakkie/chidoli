@@ -1,0 +1,1 @@
+extern "game_step" fn step_b(x: mut i32) -> i32

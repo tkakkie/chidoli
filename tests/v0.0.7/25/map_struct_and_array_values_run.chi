@@ -1,0 +1,51 @@
+// rule: 25.1, 25.2, 25.3
+// expect: run
+// stdout:
+// 3
+// 15
+// 4
+// 5
+// 99
+// 8
+// 7
+// end
+struct Item {
+    tag: u8
+    count: i64
+}
+
+fn main() {
+    arena a(512) {
+        var ms: Map[u8, Item] = alloc_map(mut a, 4)
+        let r1 = put(mut ms, 1, Item{tag: 3, count: 10})
+        ms.values[0].count += 5
+        match get(ms, 1) {
+            Some(it) {
+                print(it.tag)
+                print(it.count)
+            }
+            None {}
+        }
+
+        var ma: Map[u8, [2]i32] = alloc_map(mut a, 4)
+        let r2 = put(mut ma, 1, [4, 5])
+        let arr: [2]i32 = [7, 8]
+        let r3 = put(mut ma, 2, copy(arr))
+        ma.values[1][0] = 99
+        match get(ma, 1) {
+            Some(v) {
+                print(v[0])
+                print(v[1])
+            }
+            None {}
+        }
+        match get(ma, 2) {
+            Some(v) {
+                print(v[0])
+                print(v[1])
+            }
+            None {}
+        }
+        print(arr[0])
+    }
+}

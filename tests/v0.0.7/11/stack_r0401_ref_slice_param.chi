@@ -1,0 +1,20 @@
+// rule: 11.2, 11.3, 11.4
+// expect: stop R0401 line 13 column 9
+// stdout:
+// 5
+// 4
+// 3
+// 2
+// end
+fn dive(s: ref []u8, n: i64) {
+    var pad: [13421372]u8
+    print(n)
+    if n > 1 {
+        dive(s, n - 1)
+    }
+}
+
+fn main() {
+    let a: [1]u8 = [0]
+    dive(a, 5)
+}

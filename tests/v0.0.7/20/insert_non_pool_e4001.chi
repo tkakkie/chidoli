@@ -1,0 +1,6 @@
+// rule: 20.3, 10.10, 13.3
+// expect: compile-error E4001 line 5 column 24
+fn main() {
+    var n: i64 = 1
+    let h = insert(mut n, zeroed())
+}

@@ -1,0 +1,16 @@
+// rule: 8.1
+// expect: run
+// stdout:
+// 0
+// 2
+// end
+fn main() {
+    for i in 0..3 {
+        var x: i64
+        if i == 1 {
+            continue
+        }
+        x = i
+        print(x)
+    }
+}

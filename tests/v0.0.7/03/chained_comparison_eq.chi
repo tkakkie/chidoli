@@ -1,0 +1,11 @@
+// rule: 3.5
+// expect: compile-error E2005 line 7 column 23
+fn main() {
+    let x = 1
+    let y = 1
+    let z = 1
+    let same = x == y == z
+    if same {
+        print(1)
+    }
+}

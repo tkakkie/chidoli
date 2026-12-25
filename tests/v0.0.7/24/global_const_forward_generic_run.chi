@@ -1,0 +1,29 @@
+// rule: 24.5, 5.14, 6.16, 6.10, 5.16
+// expect: run
+// stdout:
+// 5
+// 9
+// end
+struct Box[T] {
+    v: T
+}
+
+let a = Some(b)
+let b = Box{v: 5}
+let c = [d]
+let d = Some(Box{v: 9})
+
+fn main() {
+    match a {
+        Some(x) {
+            print(x.v)
+        }
+        None {}
+    }
+    match c[0] {
+        Some(x) {
+            print(x.v)
+        }
+        None {}
+    }
+}

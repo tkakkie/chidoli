@@ -1,0 +1,14 @@
+// rule: 26.5
+// expect: compile-error E5014 line 9 column 21
+resource File
+
+extern "level_open" fn open_file(path: ref str) -> Option[File]
+
+fn work() {
+    match open_file("a") {
+        Some(file) {}
+        None {}
+    }
+}
+
+fn main() {}

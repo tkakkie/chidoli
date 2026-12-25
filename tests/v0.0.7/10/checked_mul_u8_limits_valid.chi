@@ -1,0 +1,37 @@
+// rule: 10.8, 6.5, 15.5
+// expect: run
+// stdout:
+// 255
+// 0
+// none
+// 254
+// none
+// 0
+// 0
+// 0
+// 0
+// end
+fn show(result: Option[u8]) {
+    match result {
+        Some(value) {
+            print(value)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    let high: u8 = 255
+    let low: u8 = 0
+    show(checked_mul(high, 1))
+    show(checked_mul(high, low))
+    show(checked_mul(high, 2))
+    show(checked_mul(127, 2))
+    show(checked_mul(128, 2))
+    show(checked_mul(low, 1))
+    show(checked_mul(low, low))
+    show(checked_mul(low, 2))
+    show(checked_mul(low, high))
+}

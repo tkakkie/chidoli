@@ -1,0 +1,49 @@
+// rule: 7.5
+// expect: run
+// stdout:
+// 1
+// 10
+// 2
+// 3
+// 21
+// 4
+// 5
+// 32
+// end
+fn check(tag: i32, res: bool) -> bool {
+    print(tag)
+    return res
+}
+
+fn never_called() -> bool {
+    assert(false)
+    return true
+}
+
+fn main() {
+    if check(1, true) {
+        print(10)
+    } else if never_called() {
+        print(11)
+    } else {
+        print(12)
+    }
+
+    if check(2, false) {
+        print(20)
+    } else if check(3, true) {
+        print(21)
+    } else if never_called() {
+        print(22)
+    } else {
+        print(23)
+    }
+
+    if check(4, false) {
+        print(30)
+    } else if check(5, false) {
+        print(31)
+    } else {
+        print(32)
+    }
+}

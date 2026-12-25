@@ -1,0 +1,1 @@
+extern "game_step" fn step_a(x: ref i32) -> i32

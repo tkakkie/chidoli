@@ -1,0 +1,9 @@
+// rule: 17.2
+// expect: compile-error E4001 line 3 column 14
+let b: Box = 1
+
+struct Box {
+    x: b
+}
+
+fn main() {}

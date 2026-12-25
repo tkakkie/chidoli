@@ -1,0 +1,25 @@
+// rule: 7.10, 7.7
+// expect: run
+// stdout:
+// 1
+// 3
+// 5
+// end
+fn even(i: i64) -> Option[i64] {
+    if i % 2 == 0 {
+        return Some(i)
+    }
+    return None
+}
+
+fn main() {
+    for i in 0..6 {
+        match even(i) {
+            Some(v) {
+                continue
+            }
+            None {}
+        }
+        print(i)
+    }
+}

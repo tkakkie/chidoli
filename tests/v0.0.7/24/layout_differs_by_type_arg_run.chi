@@ -1,0 +1,43 @@
+// rule: 24.2, 5.5, 10.5
+// expect: run
+// stdout:
+// 2
+// 99
+// 5
+// 3.5
+// end
+struct Boxed[T] {
+    tag: u8
+    val: T
+}
+
+union Choice[T] {
+    Empty
+    Hold(T)
+}
+
+fn main() {
+    arena a(40) {
+        let s1: []Boxed[u8] = alloc_filled(mut a, 3, Boxed{tag: 1, val: 2})
+        let s2: []Boxed[i64] = alloc_filled(mut a, 2, Boxed{tag: 1, val: 99})
+        print(s1[2].val)
+        print(s2[1].val)
+    }
+    arena b(24) {
+        let u: u8 = 5
+        let c1: []Choice[u8] = alloc_filled(mut b, 1, Choice.Hold(u))
+        let c2: []Choice[f64] = alloc_filled(mut b, 1, Choice.Hold(3.5))
+        match c1[0] {
+            Choice.Empty {}
+            Choice.Hold(v) {
+                print(v)
+            }
+        }
+        match c2[0] {
+            Choice.Empty {}
+            Choice.Hold(v) {
+                print(v)
+            }
+        }
+    }
+}

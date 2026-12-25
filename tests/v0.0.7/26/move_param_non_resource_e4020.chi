@@ -1,0 +1,5 @@
+// rule: 26.1
+// expect: compile-error E4020 line 3 column 17
+fn take(n: move i64) {}
+
+fn main() {}

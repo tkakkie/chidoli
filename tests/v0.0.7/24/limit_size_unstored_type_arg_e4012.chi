@@ -1,0 +1,14 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 12 column 16
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+struct Tag[T] {
+    n: i64
+}
+
+fn take(t: Tag[Pair[[9000000]u8, [9000000]u8]]) {}
+
+fn main() {}

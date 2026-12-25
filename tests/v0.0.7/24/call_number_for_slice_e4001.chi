@@ -1,0 +1,9 @@
+// rule: 24.4, 6.20
+// expect: compile-error E4001 line 8 column 17
+fn count[T](xs: ref []T) -> i64 {
+    return xs.len
+}
+
+fn main() {
+    print(count(1))
+}

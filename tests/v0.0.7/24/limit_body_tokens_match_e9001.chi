@@ -1,0 +1,331 @@
+// rule: 24.6, 13.3, 17.1
+// expect: compile-error E9001 line 312 column 5
+// expect: compile-error E4026 line 323 column 5
+// 200 * 5000 + 5000 = 1005000
+union UBig[T] {
+    Val(u8)
+    Pad(Handle[[0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0]u8])
+    Empty
+}
+
+fn fill[T](v: ref T) {
+    let k0: UBig[[0]T] = UBig.Empty
+    let k1: UBig[[1]T] = UBig.Empty
+    let k2: UBig[[2]T] = UBig.Empty
+    let k3: UBig[[3]T] = UBig.Empty
+    let k4: UBig[[4]T] = UBig.Empty
+    let k5: UBig[[5]T] = UBig.Empty
+    let k6: UBig[[6]T] = UBig.Empty
+    let k7: UBig[[7]T] = UBig.Empty
+    let k8: UBig[[8]T] = UBig.Empty
+    let k9: UBig[[9]T] = UBig.Empty
+    let k10: UBig[[10]T] = UBig.Empty
+    let k11: UBig[[11]T] = UBig.Empty
+    let k12: UBig[[12]T] = UBig.Empty
+    let k13: UBig[[13]T] = UBig.Empty
+    let k14: UBig[[14]T] = UBig.Empty
+    let k15: UBig[[15]T] = UBig.Empty
+    let k16: UBig[[16]T] = UBig.Empty
+    let k17: UBig[[17]T] = UBig.Empty
+    let k18: UBig[[18]T] = UBig.Empty
+    let k19: UBig[[19]T] = UBig.Empty
+    let k20: UBig[[20]T] = UBig.Empty
+    let k21: UBig[[21]T] = UBig.Empty
+    let k22: UBig[[22]T] = UBig.Empty
+    let k23: UBig[[23]T] = UBig.Empty
+    let k24: UBig[[24]T] = UBig.Empty
+    let k25: UBig[[25]T] = UBig.Empty
+    let k26: UBig[[26]T] = UBig.Empty
+    let k27: UBig[[27]T] = UBig.Empty
+    let k28: UBig[[28]T] = UBig.Empty
+    let k29: UBig[[29]T] = UBig.Empty
+    let k30: UBig[[30]T] = UBig.Empty
+    let k31: UBig[[31]T] = UBig.Empty
+    let k32: UBig[[32]T] = UBig.Empty
+    let k33: UBig[[33]T] = UBig.Empty
+    let k34: UBig[[34]T] = UBig.Empty
+    let k35: UBig[[35]T] = UBig.Empty
+    let k36: UBig[[36]T] = UBig.Empty
+    let k37: UBig[[37]T] = UBig.Empty
+    let k38: UBig[[38]T] = UBig.Empty
+    let k39: UBig[[39]T] = UBig.Empty
+    let k40: UBig[[40]T] = UBig.Empty
+    let k41: UBig[[41]T] = UBig.Empty
+    let k42: UBig[[42]T] = UBig.Empty
+    let k43: UBig[[43]T] = UBig.Empty
+    let k44: UBig[[44]T] = UBig.Empty
+    let k45: UBig[[45]T] = UBig.Empty
+    let k46: UBig[[46]T] = UBig.Empty
+    let k47: UBig[[47]T] = UBig.Empty
+    let k48: UBig[[48]T] = UBig.Empty
+    let k49: UBig[[49]T] = UBig.Empty
+    let k50: UBig[[50]T] = UBig.Empty
+    let k51: UBig[[51]T] = UBig.Empty
+    let k52: UBig[[52]T] = UBig.Empty
+    let k53: UBig[[53]T] = UBig.Empty
+    let k54: UBig[[54]T] = UBig.Empty
+    let k55: UBig[[55]T] = UBig.Empty
+    let k56: UBig[[56]T] = UBig.Empty
+    let k57: UBig[[57]T] = UBig.Empty
+    let k58: UBig[[58]T] = UBig.Empty
+    let k59: UBig[[59]T] = UBig.Empty
+    let k60: UBig[[60]T] = UBig.Empty
+    let k61: UBig[[61]T] = UBig.Empty
+    let k62: UBig[[62]T] = UBig.Empty
+    let k63: UBig[[63]T] = UBig.Empty
+    let k64: UBig[[64]T] = UBig.Empty
+    let k65: UBig[[65]T] = UBig.Empty
+    let k66: UBig[[66]T] = UBig.Empty
+    let k67: UBig[[67]T] = UBig.Empty
+    let k68: UBig[[68]T] = UBig.Empty
+    let k69: UBig[[69]T] = UBig.Empty
+    let k70: UBig[[70]T] = UBig.Empty
+    let k71: UBig[[71]T] = UBig.Empty
+    let k72: UBig[[72]T] = UBig.Empty
+    let k73: UBig[[73]T] = UBig.Empty
+    let k74: UBig[[74]T] = UBig.Empty
+    let k75: UBig[[75]T] = UBig.Empty
+    let k76: UBig[[76]T] = UBig.Empty
+    let k77: UBig[[77]T] = UBig.Empty
+    let k78: UBig[[78]T] = UBig.Empty
+    let k79: UBig[[79]T] = UBig.Empty
+    let k80: UBig[[80]T] = UBig.Empty
+    let k81: UBig[[81]T] = UBig.Empty
+    let k82: UBig[[82]T] = UBig.Empty
+    let k83: UBig[[83]T] = UBig.Empty
+    let k84: UBig[[84]T] = UBig.Empty
+    let k85: UBig[[85]T] = UBig.Empty
+    let k86: UBig[[86]T] = UBig.Empty
+    let k87: UBig[[87]T] = UBig.Empty
+    let k88: UBig[[88]T] = UBig.Empty
+    let k89: UBig[[89]T] = UBig.Empty
+    let k90: UBig[[90]T] = UBig.Empty
+    let k91: UBig[[91]T] = UBig.Empty
+    let k92: UBig[[92]T] = UBig.Empty
+    let k93: UBig[[93]T] = UBig.Empty
+    let k94: UBig[[94]T] = UBig.Empty
+    let k95: UBig[[95]T] = UBig.Empty
+    let k96: UBig[[96]T] = UBig.Empty
+    let k97: UBig[[97]T] = UBig.Empty
+    let k98: UBig[[98]T] = UBig.Empty
+    let k99: UBig[[99]T] = UBig.Empty
+    let k100: UBig[[100]T] = UBig.Empty
+    let k101: UBig[[101]T] = UBig.Empty
+    let k102: UBig[[102]T] = UBig.Empty
+    let k103: UBig[[103]T] = UBig.Empty
+    let k104: UBig[[104]T] = UBig.Empty
+    let k105: UBig[[105]T] = UBig.Empty
+    let k106: UBig[[106]T] = UBig.Empty
+    let k107: UBig[[107]T] = UBig.Empty
+    let k108: UBig[[108]T] = UBig.Empty
+    let k109: UBig[[109]T] = UBig.Empty
+    let k110: UBig[[110]T] = UBig.Empty
+    let k111: UBig[[111]T] = UBig.Empty
+    let k112: UBig[[112]T] = UBig.Empty
+    let k113: UBig[[113]T] = UBig.Empty
+    let k114: UBig[[114]T] = UBig.Empty
+    let k115: UBig[[115]T] = UBig.Empty
+    let k116: UBig[[116]T] = UBig.Empty
+    let k117: UBig[[117]T] = UBig.Empty
+    let k118: UBig[[118]T] = UBig.Empty
+    let k119: UBig[[119]T] = UBig.Empty
+    let k120: UBig[[120]T] = UBig.Empty
+    let k121: UBig[[121]T] = UBig.Empty
+    let k122: UBig[[122]T] = UBig.Empty
+    let k123: UBig[[123]T] = UBig.Empty
+    let k124: UBig[[124]T] = UBig.Empty
+    let k125: UBig[[125]T] = UBig.Empty
+    let k126: UBig[[126]T] = UBig.Empty
+    let k127: UBig[[127]T] = UBig.Empty
+    let k128: UBig[[128]T] = UBig.Empty
+    let k129: UBig[[129]T] = UBig.Empty
+    let k130: UBig[[130]T] = UBig.Empty
+    let k131: UBig[[131]T] = UBig.Empty
+    let k132: UBig[[132]T] = UBig.Empty
+    let k133: UBig[[133]T] = UBig.Empty
+    let k134: UBig[[134]T] = UBig.Empty
+    let k135: UBig[[135]T] = UBig.Empty
+    let k136: UBig[[136]T] = UBig.Empty
+    let k137: UBig[[137]T] = UBig.Empty
+    let k138: UBig[[138]T] = UBig.Empty
+    let k139: UBig[[139]T] = UBig.Empty
+    let k140: UBig[[140]T] = UBig.Empty
+    let k141: UBig[[141]T] = UBig.Empty
+    let k142: UBig[[142]T] = UBig.Empty
+    let k143: UBig[[143]T] = UBig.Empty
+    let k144: UBig[[144]T] = UBig.Empty
+    let k145: UBig[[145]T] = UBig.Empty
+    let k146: UBig[[146]T] = UBig.Empty
+    let k147: UBig[[147]T] = UBig.Empty
+    let k148: UBig[[148]T] = UBig.Empty
+    let k149: UBig[[149]T] = UBig.Empty
+    let k150: UBig[[150]T] = UBig.Empty
+    let k151: UBig[[151]T] = UBig.Empty
+    let k152: UBig[[152]T] = UBig.Empty
+    let k153: UBig[[153]T] = UBig.Empty
+    let k154: UBig[[154]T] = UBig.Empty
+    let k155: UBig[[155]T] = UBig.Empty
+    let k156: UBig[[156]T] = UBig.Empty
+    let k157: UBig[[157]T] = UBig.Empty
+    let k158: UBig[[158]T] = UBig.Empty
+    let k159: UBig[[159]T] = UBig.Empty
+    let k160: UBig[[160]T] = UBig.Empty
+    let k161: UBig[[161]T] = UBig.Empty
+    let k162: UBig[[162]T] = UBig.Empty
+    let k163: UBig[[163]T] = UBig.Empty
+    let k164: UBig[[164]T] = UBig.Empty
+    let k165: UBig[[165]T] = UBig.Empty
+    let k166: UBig[[166]T] = UBig.Empty
+    let k167: UBig[[167]T] = UBig.Empty
+    let k168: UBig[[168]T] = UBig.Empty
+    let k169: UBig[[169]T] = UBig.Empty
+    let k170: UBig[[170]T] = UBig.Empty
+    let k171: UBig[[171]T] = UBig.Empty
+    let k172: UBig[[172]T] = UBig.Empty
+    let k173: UBig[[173]T] = UBig.Empty
+    let k174: UBig[[174]T] = UBig.Empty
+    let k175: UBig[[175]T] = UBig.Empty
+    let k176: UBig[[176]T] = UBig.Empty
+    let k177: UBig[[177]T] = UBig.Empty
+    let k178: UBig[[178]T] = UBig.Empty
+    let k179: UBig[[179]T] = UBig.Empty
+    let k180: UBig[[180]T] = UBig.Empty
+    let k181: UBig[[181]T] = UBig.Empty
+    let k182: UBig[[182]T] = UBig.Empty
+    let k183: UBig[[183]T] = UBig.Empty
+    let k184: UBig[[184]T] = UBig.Empty
+    let k185: UBig[[185]T] = UBig.Empty
+    let k186: UBig[[186]T] = UBig.Empty
+    let k187: UBig[[187]T] = UBig.Empty
+    let k188: UBig[[188]T] = UBig.Empty
+    let k189: UBig[[189]T] = UBig.Empty
+    let k190: UBig[[190]T] = UBig.Empty
+    let k191: UBig[[191]T] = UBig.Empty
+    let k192: UBig[[192]T] = UBig.Empty
+    let k193: UBig[[193]T] = UBig.Empty
+    let k194: UBig[[194]T] = UBig.Empty
+    let k195: UBig[[195]T] = UBig.Empty
+    let k196: UBig[[196]T] = UBig.Empty
+    let k197: UBig[[197]T] = UBig.Empty
+    let k198: UBig[[198]T] = UBig.Empty
+    let k199: UBig[[199]T] = UBig.Empty
+    let k200: UBig[[200]T] = zeroed()
+    match k200 {
+        UBig.Val(x) {
+            let bad: bool = x + 1
+        }
+        UBig.Pad(p) {}
+        UBig.Empty {}
+    }
+}
+
+fn missing_case[T](v: ref T) {
+    let u: UBig[T] = zeroed()
+    match u {
+        UBig.Val(x) {
+            let bad: bool = x + 1
+        }
+        UBig.Pad(p) {}
+    }
+}
+
+fn main() {}

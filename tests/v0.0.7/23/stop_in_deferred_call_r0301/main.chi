@@ -1,0 +1,11 @@
+// rule: 23.12, 23.15, 7.12, 11.2
+// expect: stop R0301 a.chi line 2 column 5
+// stdout:
+// 1
+// end
+import a
+
+fn main() {
+    defer a.fail()
+    print(1)
+}

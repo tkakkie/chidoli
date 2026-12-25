@@ -1,0 +1,14 @@
+// rule: 22.6
+// expect: run
+// stdout:
+// 2
+// 1
+// 3
+// end
+fn main() {
+    let v = Vec3{x: 1.0, y: 2.0, z: 3.0}
+    let w = v.yx
+    print(w.x)
+    print(w.y)
+    print(v.zzz.y)
+}

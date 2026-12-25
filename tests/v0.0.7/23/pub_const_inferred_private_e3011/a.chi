@@ -1,0 +1,6 @@
+struct Cursor {
+    at: i64
+}
+
+let hidden = Cursor{at: 0}
+pub let start = Some(hidden)

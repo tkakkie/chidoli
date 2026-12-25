@@ -1,0 +1,13 @@
+// rule: 23.4, 25.5
+// expect: compile-error E5011 line 10 column 23
+import lib
+
+fn main() {
+    arena a(256) {
+        var m: Map[u8, i64] = alloc_map(mut a, 4)
+        let r = put(mut m, 1, 10)
+        for i in 0..m.keys.len {
+            lib.touch(mut m)
+        }
+    }
+}

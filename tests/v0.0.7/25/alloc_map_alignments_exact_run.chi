@@ -1,0 +1,29 @@
+// rule: 25.4
+// expect: run
+// stdout:
+// 3
+// 7
+// 8
+// 9
+// end
+fn main() {
+    arena a(67) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        var m: Map[i64, u8] = alloc_map(mut a, 3)
+        let x = put(mut m, 1, 5)
+        let y = put(mut m, 2, 6)
+        let z = put(mut m, 3, 7)
+        print(m.keys[2])
+        print(m.values[2])
+    }
+    arena b(12) {
+        var m: Map[u8, u16] = alloc_map(mut b, 1)
+        let x = put(mut m, 1, 8)
+        print(m.values[0])
+    }
+    arena c(16) {
+        var m: Map[u8, i32] = alloc_map(mut c, 1)
+        let x = put(mut m, 1, 9)
+        print(m.values[0])
+    }
+}

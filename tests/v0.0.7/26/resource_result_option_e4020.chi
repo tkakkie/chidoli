@@ -1,0 +1,9 @@
+// rule: 26.1
+// expect: compile-error E4020 line 5 column 21
+resource File
+
+fn load() -> Result[Option[File], i64] {
+    return Ok(None)
+}
+
+fn main() {}

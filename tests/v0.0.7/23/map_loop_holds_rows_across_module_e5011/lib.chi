@@ -1,0 +1,3 @@
+pub fn touch(m: mut Map[u8, i64]) {
+    clear(mut m)
+}

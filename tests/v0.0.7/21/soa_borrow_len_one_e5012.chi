@@ -1,0 +1,13 @@
+// rule: 21.4
+// expect: compile-error E5012 line 12 column 10
+struct Particle {
+    x: f32
+    y: f32
+}
+
+fn show(p: ref Particle) {}
+
+fn main() {
+    var ps: soa [1]Particle = zeroed()
+    show(ps[0])
+}

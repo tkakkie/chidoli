@@ -1,0 +1,30 @@
+// rule: 5.14, 5.16, 15.5
+// expect: run
+// stdout:
+// 255
+// 0
+// -1
+// end
+fn show(o: Option[Option[u8]]) {
+    match o {
+        Some(inner) {
+            match inner {
+                Some(v) {
+                    print(v)
+                }
+                None {
+                    print(0)
+                }
+            }
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    show(Some(Some(255)))
+    show(Some(None))
+    show(None)
+}

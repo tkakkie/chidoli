@@ -1,0 +1,12 @@
+// rule: 24.4, 21.4
+// expect: compile-error E5012 line 11 column 10
+struct Cell {
+    x: f32
+}
+
+fn read[T](x: ref T) {}
+
+fn main() {
+    var cs: soa [2]Cell = zeroed()
+    read(cs[0])
+}

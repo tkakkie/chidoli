@@ -1,0 +1,16 @@
+// rule: 7.12, 7.8
+// expect: run
+// stdout:
+// 1
+// 2
+// 7
+// end
+fn f() -> i64 {
+    defer print(2)
+    print(1)
+    return 7
+}
+
+fn main() {
+    print(f())
+}

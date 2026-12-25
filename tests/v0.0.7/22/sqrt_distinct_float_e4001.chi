@@ -1,0 +1,8 @@
+// rule: 22.5, 5.15
+// expect: compile-error E4001 line 7 column 18
+type Dist = distinct f64
+
+fn main() {
+    let d: Dist = 4.0
+    let r = sqrt(d)
+}

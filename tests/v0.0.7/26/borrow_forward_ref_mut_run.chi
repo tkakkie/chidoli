@@ -1,0 +1,48 @@
+// rule: 26.3, 26.2
+// expect: run
+// stdout:
+// none
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn peek_leaf(block: ref Block) {
+    print("peek leaf")
+}
+
+fn touch_leaf(block: mut Block) {
+    print("touch leaf")
+}
+
+fn forward_ref(block: ref Block) {
+    peek_leaf(block)
+}
+
+fn forward_mut(block: mut Block) {
+    touch_leaf(mut block)
+    peek_leaf(block)
+    forward_ref(block)
+}
+
+fn exercise(block: move Block) {
+    var own = move block
+    forward_mut(mut own)
+    forward_ref(own)
+    drop_block(move own)
+}
+
+fn main() {
+    let opt: Option[Block] = None
+    match move opt {
+        Some(block) {
+            exercise(move block)
+        }
+        None {
+            print("none")
+        }
+    }
+}

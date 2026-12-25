@@ -1,0 +1,8 @@
+// rule: 24.3, 7.11
+// expect: compile-error E4027 line 4 column 14
+fn f[T](a: T) -> Option[T] {
+    let v = a?
+    return None
+}
+
+fn main() {}

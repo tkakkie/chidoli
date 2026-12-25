@@ -1,0 +1,526 @@
+// rule: 24.6, 13.3, 17.1
+// expect: compile-error E3001 line 512 column 10
+// expect: compile-error E3001 line 517 column 10
+// expect: compile-error E9001 line 523 column 5
+// 198 * 5000 + 5000 + 5000 + 5000 = 1005000
+fn take[T](
+    v: ref T,
+    w: Handle[[0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0]u8],
+) {}
+
+fn fill[T](v: ref T) {
+    let w: Handle[[0]u8] = zeroed()
+    let a0: Handle[[0]T] = zeroed()
+    take(a0, w)
+    let a1: Handle[[1]T] = zeroed()
+    take(a1, w)
+    let a2: Handle[[2]T] = zeroed()
+    take(a2, w)
+    let a3: Handle[[3]T] = zeroed()
+    take(a3, w)
+    let a4: Handle[[4]T] = zeroed()
+    take(a4, w)
+    let a5: Handle[[5]T] = zeroed()
+    take(a5, w)
+    let a6: Handle[[6]T] = zeroed()
+    take(a6, w)
+    let a7: Handle[[7]T] = zeroed()
+    take(a7, w)
+    let a8: Handle[[8]T] = zeroed()
+    take(a8, w)
+    let a9: Handle[[9]T] = zeroed()
+    take(a9, w)
+    let a10: Handle[[10]T] = zeroed()
+    take(a10, w)
+    let a11: Handle[[11]T] = zeroed()
+    take(a11, w)
+    let a12: Handle[[12]T] = zeroed()
+    take(a12, w)
+    let a13: Handle[[13]T] = zeroed()
+    take(a13, w)
+    let a14: Handle[[14]T] = zeroed()
+    take(a14, w)
+    let a15: Handle[[15]T] = zeroed()
+    take(a15, w)
+    let a16: Handle[[16]T] = zeroed()
+    take(a16, w)
+    let a17: Handle[[17]T] = zeroed()
+    take(a17, w)
+    let a18: Handle[[18]T] = zeroed()
+    take(a18, w)
+    let a19: Handle[[19]T] = zeroed()
+    take(a19, w)
+    let a20: Handle[[20]T] = zeroed()
+    take(a20, w)
+    let a21: Handle[[21]T] = zeroed()
+    take(a21, w)
+    let a22: Handle[[22]T] = zeroed()
+    take(a22, w)
+    let a23: Handle[[23]T] = zeroed()
+    take(a23, w)
+    let a24: Handle[[24]T] = zeroed()
+    take(a24, w)
+    let a25: Handle[[25]T] = zeroed()
+    take(a25, w)
+    let a26: Handle[[26]T] = zeroed()
+    take(a26, w)
+    let a27: Handle[[27]T] = zeroed()
+    take(a27, w)
+    let a28: Handle[[28]T] = zeroed()
+    take(a28, w)
+    let a29: Handle[[29]T] = zeroed()
+    take(a29, w)
+    let a30: Handle[[30]T] = zeroed()
+    take(a30, w)
+    let a31: Handle[[31]T] = zeroed()
+    take(a31, w)
+    let a32: Handle[[32]T] = zeroed()
+    take(a32, w)
+    let a33: Handle[[33]T] = zeroed()
+    take(a33, w)
+    let a34: Handle[[34]T] = zeroed()
+    take(a34, w)
+    let a35: Handle[[35]T] = zeroed()
+    take(a35, w)
+    let a36: Handle[[36]T] = zeroed()
+    take(a36, w)
+    let a37: Handle[[37]T] = zeroed()
+    take(a37, w)
+    let a38: Handle[[38]T] = zeroed()
+    take(a38, w)
+    let a39: Handle[[39]T] = zeroed()
+    take(a39, w)
+    let a40: Handle[[40]T] = zeroed()
+    take(a40, w)
+    let a41: Handle[[41]T] = zeroed()
+    take(a41, w)
+    let a42: Handle[[42]T] = zeroed()
+    take(a42, w)
+    let a43: Handle[[43]T] = zeroed()
+    take(a43, w)
+    let a44: Handle[[44]T] = zeroed()
+    take(a44, w)
+    let a45: Handle[[45]T] = zeroed()
+    take(a45, w)
+    let a46: Handle[[46]T] = zeroed()
+    take(a46, w)
+    let a47: Handle[[47]T] = zeroed()
+    take(a47, w)
+    let a48: Handle[[48]T] = zeroed()
+    take(a48, w)
+    let a49: Handle[[49]T] = zeroed()
+    take(a49, w)
+    let a50: Handle[[50]T] = zeroed()
+    take(a50, w)
+    let a51: Handle[[51]T] = zeroed()
+    take(a51, w)
+    let a52: Handle[[52]T] = zeroed()
+    take(a52, w)
+    let a53: Handle[[53]T] = zeroed()
+    take(a53, w)
+    let a54: Handle[[54]T] = zeroed()
+    take(a54, w)
+    let a55: Handle[[55]T] = zeroed()
+    take(a55, w)
+    let a56: Handle[[56]T] = zeroed()
+    take(a56, w)
+    let a57: Handle[[57]T] = zeroed()
+    take(a57, w)
+    let a58: Handle[[58]T] = zeroed()
+    take(a58, w)
+    let a59: Handle[[59]T] = zeroed()
+    take(a59, w)
+    let a60: Handle[[60]T] = zeroed()
+    take(a60, w)
+    let a61: Handle[[61]T] = zeroed()
+    take(a61, w)
+    let a62: Handle[[62]T] = zeroed()
+    take(a62, w)
+    let a63: Handle[[63]T] = zeroed()
+    take(a63, w)
+    let a64: Handle[[64]T] = zeroed()
+    take(a64, w)
+    let a65: Handle[[65]T] = zeroed()
+    take(a65, w)
+    let a66: Handle[[66]T] = zeroed()
+    take(a66, w)
+    let a67: Handle[[67]T] = zeroed()
+    take(a67, w)
+    let a68: Handle[[68]T] = zeroed()
+    take(a68, w)
+    let a69: Handle[[69]T] = zeroed()
+    take(a69, w)
+    let a70: Handle[[70]T] = zeroed()
+    take(a70, w)
+    let a71: Handle[[71]T] = zeroed()
+    take(a71, w)
+    let a72: Handle[[72]T] = zeroed()
+    take(a72, w)
+    let a73: Handle[[73]T] = zeroed()
+    take(a73, w)
+    let a74: Handle[[74]T] = zeroed()
+    take(a74, w)
+    let a75: Handle[[75]T] = zeroed()
+    take(a75, w)
+    let a76: Handle[[76]T] = zeroed()
+    take(a76, w)
+    let a77: Handle[[77]T] = zeroed()
+    take(a77, w)
+    let a78: Handle[[78]T] = zeroed()
+    take(a78, w)
+    let a79: Handle[[79]T] = zeroed()
+    take(a79, w)
+    let a80: Handle[[80]T] = zeroed()
+    take(a80, w)
+    let a81: Handle[[81]T] = zeroed()
+    take(a81, w)
+    let a82: Handle[[82]T] = zeroed()
+    take(a82, w)
+    let a83: Handle[[83]T] = zeroed()
+    take(a83, w)
+    let a84: Handle[[84]T] = zeroed()
+    take(a84, w)
+    let a85: Handle[[85]T] = zeroed()
+    take(a85, w)
+    let a86: Handle[[86]T] = zeroed()
+    take(a86, w)
+    let a87: Handle[[87]T] = zeroed()
+    take(a87, w)
+    let a88: Handle[[88]T] = zeroed()
+    take(a88, w)
+    let a89: Handle[[89]T] = zeroed()
+    take(a89, w)
+    let a90: Handle[[90]T] = zeroed()
+    take(a90, w)
+    let a91: Handle[[91]T] = zeroed()
+    take(a91, w)
+    let a92: Handle[[92]T] = zeroed()
+    take(a92, w)
+    let a93: Handle[[93]T] = zeroed()
+    take(a93, w)
+    let a94: Handle[[94]T] = zeroed()
+    take(a94, w)
+    let a95: Handle[[95]T] = zeroed()
+    take(a95, w)
+    let a96: Handle[[96]T] = zeroed()
+    take(a96, w)
+    let a97: Handle[[97]T] = zeroed()
+    take(a97, w)
+    let a98: Handle[[98]T] = zeroed()
+    take(a98, w)
+    let a99: Handle[[99]T] = zeroed()
+    take(a99, w)
+    let a100: Handle[[100]T] = zeroed()
+    take(a100, w)
+    let a101: Handle[[101]T] = zeroed()
+    take(a101, w)
+    let a102: Handle[[102]T] = zeroed()
+    take(a102, w)
+    let a103: Handle[[103]T] = zeroed()
+    take(a103, w)
+    let a104: Handle[[104]T] = zeroed()
+    take(a104, w)
+    let a105: Handle[[105]T] = zeroed()
+    take(a105, w)
+    let a106: Handle[[106]T] = zeroed()
+    take(a106, w)
+    let a107: Handle[[107]T] = zeroed()
+    take(a107, w)
+    let a108: Handle[[108]T] = zeroed()
+    take(a108, w)
+    let a109: Handle[[109]T] = zeroed()
+    take(a109, w)
+    let a110: Handle[[110]T] = zeroed()
+    take(a110, w)
+    let a111: Handle[[111]T] = zeroed()
+    take(a111, w)
+    let a112: Handle[[112]T] = zeroed()
+    take(a112, w)
+    let a113: Handle[[113]T] = zeroed()
+    take(a113, w)
+    let a114: Handle[[114]T] = zeroed()
+    take(a114, w)
+    let a115: Handle[[115]T] = zeroed()
+    take(a115, w)
+    let a116: Handle[[116]T] = zeroed()
+    take(a116, w)
+    let a117: Handle[[117]T] = zeroed()
+    take(a117, w)
+    let a118: Handle[[118]T] = zeroed()
+    take(a118, w)
+    let a119: Handle[[119]T] = zeroed()
+    take(a119, w)
+    let a120: Handle[[120]T] = zeroed()
+    take(a120, w)
+    let a121: Handle[[121]T] = zeroed()
+    take(a121, w)
+    let a122: Handle[[122]T] = zeroed()
+    take(a122, w)
+    let a123: Handle[[123]T] = zeroed()
+    take(a123, w)
+    let a124: Handle[[124]T] = zeroed()
+    take(a124, w)
+    let a125: Handle[[125]T] = zeroed()
+    take(a125, w)
+    let a126: Handle[[126]T] = zeroed()
+    take(a126, w)
+    let a127: Handle[[127]T] = zeroed()
+    take(a127, w)
+    let a128: Handle[[128]T] = zeroed()
+    take(a128, w)
+    let a129: Handle[[129]T] = zeroed()
+    take(a129, w)
+    let a130: Handle[[130]T] = zeroed()
+    take(a130, w)
+    let a131: Handle[[131]T] = zeroed()
+    take(a131, w)
+    let a132: Handle[[132]T] = zeroed()
+    take(a132, w)
+    let a133: Handle[[133]T] = zeroed()
+    take(a133, w)
+    let a134: Handle[[134]T] = zeroed()
+    take(a134, w)
+    let a135: Handle[[135]T] = zeroed()
+    take(a135, w)
+    let a136: Handle[[136]T] = zeroed()
+    take(a136, w)
+    let a137: Handle[[137]T] = zeroed()
+    take(a137, w)
+    let a138: Handle[[138]T] = zeroed()
+    take(a138, w)
+    let a139: Handle[[139]T] = zeroed()
+    take(a139, w)
+    let a140: Handle[[140]T] = zeroed()
+    take(a140, w)
+    let a141: Handle[[141]T] = zeroed()
+    take(a141, w)
+    let a142: Handle[[142]T] = zeroed()
+    take(a142, w)
+    let a143: Handle[[143]T] = zeroed()
+    take(a143, w)
+    let a144: Handle[[144]T] = zeroed()
+    take(a144, w)
+    let a145: Handle[[145]T] = zeroed()
+    take(a145, w)
+    let a146: Handle[[146]T] = zeroed()
+    take(a146, w)
+    let a147: Handle[[147]T] = zeroed()
+    take(a147, w)
+    let a148: Handle[[148]T] = zeroed()
+    take(a148, w)
+    let a149: Handle[[149]T] = zeroed()
+    take(a149, w)
+    let a150: Handle[[150]T] = zeroed()
+    take(a150, w)
+    let a151: Handle[[151]T] = zeroed()
+    take(a151, w)
+    let a152: Handle[[152]T] = zeroed()
+    take(a152, w)
+    let a153: Handle[[153]T] = zeroed()
+    take(a153, w)
+    let a154: Handle[[154]T] = zeroed()
+    take(a154, w)
+    let a155: Handle[[155]T] = zeroed()
+    take(a155, w)
+    let a156: Handle[[156]T] = zeroed()
+    take(a156, w)
+    let a157: Handle[[157]T] = zeroed()
+    take(a157, w)
+    let a158: Handle[[158]T] = zeroed()
+    take(a158, w)
+    let a159: Handle[[159]T] = zeroed()
+    take(a159, w)
+    let a160: Handle[[160]T] = zeroed()
+    take(a160, w)
+    let a161: Handle[[161]T] = zeroed()
+    take(a161, w)
+    let a162: Handle[[162]T] = zeroed()
+    take(a162, w)
+    let a163: Handle[[163]T] = zeroed()
+    take(a163, w)
+    let a164: Handle[[164]T] = zeroed()
+    take(a164, w)
+    let a165: Handle[[165]T] = zeroed()
+    take(a165, w)
+    let a166: Handle[[166]T] = zeroed()
+    take(a166, w)
+    let a167: Handle[[167]T] = zeroed()
+    take(a167, w)
+    let a168: Handle[[168]T] = zeroed()
+    take(a168, w)
+    let a169: Handle[[169]T] = zeroed()
+    take(a169, w)
+    let a170: Handle[[170]T] = zeroed()
+    take(a170, w)
+    let a171: Handle[[171]T] = zeroed()
+    take(a171, w)
+    let a172: Handle[[172]T] = zeroed()
+    take(a172, w)
+    let a173: Handle[[173]T] = zeroed()
+    take(a173, w)
+    let a174: Handle[[174]T] = zeroed()
+    take(a174, w)
+    let a175: Handle[[175]T] = zeroed()
+    take(a175, w)
+    let a176: Handle[[176]T] = zeroed()
+    take(a176, w)
+    let a177: Handle[[177]T] = zeroed()
+    take(a177, w)
+    let a178: Handle[[178]T] = zeroed()
+    take(a178, w)
+    let a179: Handle[[179]T] = zeroed()
+    take(a179, w)
+    let a180: Handle[[180]T] = zeroed()
+    take(a180, w)
+    let a181: Handle[[181]T] = zeroed()
+    take(a181, w)
+    let a182: Handle[[182]T] = zeroed()
+    take(a182, w)
+    let a183: Handle[[183]T] = zeroed()
+    take(a183, w)
+    let a184: Handle[[184]T] = zeroed()
+    take(a184, w)
+    let a185: Handle[[185]T] = zeroed()
+    take(a185, w)
+    let a186: Handle[[186]T] = zeroed()
+    take(a186, w)
+    let a187: Handle[[187]T] = zeroed()
+    take(a187, w)
+    let a188: Handle[[188]T] = zeroed()
+    take(a188, w)
+    let a189: Handle[[189]T] = zeroed()
+    take(a189, w)
+    let a190: Handle[[190]T] = zeroed()
+    take(a190, w)
+    let a191: Handle[[191]T] = zeroed()
+    take(a191, w)
+    let a192: Handle[[192]T] = zeroed()
+    take(a192, w)
+    let a193: Handle[[193]T] = zeroed()
+    take(a193, w)
+    let a194: Handle[[194]T] = zeroed()
+    take(a194, w)
+    let a195: Handle[[195]T] = zeroed()
+    take(a195, w)
+    let a196: Handle[[196]T] = zeroed()
+    take(a196, w)
+    let a197: Handle[[197]T] = zeroed()
+    take(a197, w)
+}
+
+fn u1() {
+    let w: Handle[[0]u8] = zeroed()
+    take(missing_a, w)
+}
+
+fn u2() {
+    let w: Handle[[0]u8] = zeroed()
+    take(missing_b, w)
+}
+
+fn u3() {
+    let w: Handle[[0]u8] = zeroed()
+    let b: u8 = 0
+    take(b, w)
+}
+
+fn main() {}

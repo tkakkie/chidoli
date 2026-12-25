@@ -1,0 +1,22 @@
+// rule: 10.9
+// expect: run
+// stdout:
+// -1
+// -1
+// -1
+// -1
+// end
+// No file has the descriptor -1, so both functions change nothing and give -1.
+extern "lseek" fn seek(file: i32, offset: i64, whence: i32) -> i64
+
+extern "ftruncate" fn set_size(file: i32, size: i64) -> i32
+
+fn main() {
+    let least: i64 = -9223372036854775808
+    let greatest: i64 = 9223372036854775807
+    print(seek(-1, least, 0))
+    let result: i64 = seek(-1, greatest, 1)
+    print(result)
+    print(set_size(-1, greatest))
+    print(set_size(-1, least))
+}

@@ -1,0 +1,39 @@
+// rule: 7.11, 7.5
+// expect: run
+// stdout:
+// big
+// small
+// none
+// end
+fn half(n: i64) -> Option[i64] {
+    if n % 2 != 0 {
+        return None
+    }
+    return Some(n / 2)
+}
+
+fn classify(n: i64) -> Option[i64] {
+    if half(n)? > 4 {
+        print("big")
+    } else {
+        print("small")
+    }
+    return Some(n)
+}
+
+fn main() {
+    match classify(20) {
+        Some(v) {}
+        None {}
+    }
+    match classify(2) {
+        Some(v) {}
+        None {}
+    }
+    match classify(3) {
+        Some(v) {}
+        None {
+            print("none")
+        }
+    }
+}

@@ -1,0 +1,27 @@
+// rule: 6.5
+// expect: run
+// stdout:
+// 0
+// 0
+// 4294967295
+// 0
+// 4294967295
+// 0
+// 4294967295
+// 0
+// end
+fn main() {
+    let zero: u32 = 0
+    let one: u32 = 1
+    let max_v: u32 = 4294967295
+    let f1: u32 = 65535
+    let f2: u32 = 65537
+    print(zero + zero)
+    print(max_v - max_v)
+    print(max_v - zero)
+    print(zero * max_v)
+    print(f1 * f2)
+    print(zero / max_v)
+    print(max_v / one)
+    print(max_v % max_v)
+}

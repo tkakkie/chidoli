@@ -1,0 +1,5 @@
+// rule: 7.2, 6.2, 10.2
+// expect: compile-error E4001 line 4 column 8
+fn main() {
+    if filled(true) {}
+}

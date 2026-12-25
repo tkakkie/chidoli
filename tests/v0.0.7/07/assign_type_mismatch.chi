@@ -1,0 +1,6 @@
+// rule: 7.3
+// expect: compile-error E4001 line 5 column 9
+fn main() {
+    var x: i32 = 0
+    x = true
+}

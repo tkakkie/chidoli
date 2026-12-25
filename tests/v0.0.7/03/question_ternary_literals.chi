@@ -1,0 +1,6 @@
+// rule: 3.20, 3.1, 15.5
+// expect: compile-error E2001 line 5 column 17
+fn main() {
+    let c = true
+    let n = c ? 1 : 2
+}

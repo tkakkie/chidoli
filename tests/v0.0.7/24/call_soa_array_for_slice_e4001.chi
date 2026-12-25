@@ -1,0 +1,14 @@
+// rule: 24.4, 21.5
+// expect: compile-error E4001 line 13 column 17
+struct Cell {
+    x: f32
+}
+
+fn count[T](xs: ref []T) -> i64 {
+    return xs.len
+}
+
+fn main() {
+    var cs: soa [2]Cell = zeroed()
+    print(count(cs))
+}

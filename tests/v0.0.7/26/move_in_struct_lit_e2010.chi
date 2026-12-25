@@ -1,0 +1,11 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 9 column 23
+struct Box {
+    item: i64
+}
+
+fn main() {
+    let x: i64 = 1
+    let b = Box{item: move x}
+    print(b.item)
+}

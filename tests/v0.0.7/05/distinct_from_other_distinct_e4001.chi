@@ -1,0 +1,10 @@
+// rule: 5.15, 15.5
+// expect: compile-error E4001 line 9 column 20
+type Meters = distinct f32
+
+type Pixels = distinct f32
+
+fn main() {
+    let p: Pixels = 2.5
+    let m = Meters(p)
+}

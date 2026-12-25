@@ -1,0 +1,12 @@
+// rule: 24.3, 7.2, 5.9
+// expect: compile-error E4001 line 9 column 21
+struct Bag[T] {
+    pool: Pool[i32]
+    item: T
+}
+
+fn f[T](v: ref T) {
+    var b: Bag[T] = zeroed()
+}
+
+fn main() {}

@@ -1,0 +1,9 @@
+// rule: 24.4
+// expect: compile-error E4001 line 6 column 12
+// a settles the callee's T to the caller's T; n (i32) does not match it.
+fn rec[T](a: ref T, b: ref T) {
+    let n: i32 = 1
+    rec(a, n)
+}
+
+fn main() {}

@@ -1,0 +1,11 @@
+// rule: 23.4, 3.23, 23.12, 8.3
+// expect: compile-error E5003 line 10 column 14
+import a
+
+fn bump(n: mut i64) {
+    n += 1
+}
+
+fn main() {
+    bump(mut a.limit)
+}

@@ -1,0 +1,7 @@
+// rule: 27.1
+// expect: compile-error E4020 line 5 column 24
+type Flag = distinct bool
+
+extern "f" fn f(b: mut Flag)
+
+fn main() {}

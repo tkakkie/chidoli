@@ -1,0 +1,32 @@
+// rule: 4.6, 15.5
+// expect: run
+// stdout:
+// 1.5
+// 2.5
+// 3
+// end
+type Meters = distinct f32
+
+union Shape {
+    Circle(f32)
+    Nothing
+}
+
+fn main() {
+    let m = Meters(1.5)
+    print(f32(m))
+    let s = Shape.Circle(2.5)
+    match s {
+        Shape.Circle(r) {
+            print(r)
+        }
+        Shape.Nothing {}
+    }
+    let o: Option[i64] = Some(3)
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {}
+    }
+}

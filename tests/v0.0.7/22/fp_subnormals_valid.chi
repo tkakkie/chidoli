@@ -1,0 +1,56 @@
+// rule: 22.1, 6.9
+// expect: run
+// stdout:
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// -0
+// true
+// true
+// true
+// true
+// true
+// true
+// true
+// -0
+// end
+// Smallest subnormals: 2^-149 (f32) and 2^-1074 (f64).
+// Dividing by 2 ties to even 0; (3*s)/2 = 1.5*s ties to even 2*s.
+let c_s32: f32 = 1.401298464324817e-45
+let c_s32_ok: bool = c_s32 != 0.0 and c_s32 + c_s32 != c_s32 and (c_s32 + c_s32) - c_s32 == c_s32
+let c_s32_tie0: bool = c_s32 / 2.0 == 0.0
+let c_s32_tie2: bool = (c_s32 * 3.0) / 2.0 == c_s32 * 2.0
+let c_s64: f64 = 4.9406564584124654e-324
+let c_s64_ok: bool = c_s64 != 0.0 and c_s64 + c_s64 != c_s64 and (c_s64 + c_s64) - c_s64 == c_s64
+let c_s64_tie0: bool = c_s64 / 2.0 == 0.0
+let c_s64_tie2: bool = (c_s64 * 3.0) / 2.0 == c_s64 * 2.0
+
+fn main() {
+    let tick = clock_ns() + 1
+    let one32 = f32(tick)
+    let one64 = f64(tick)
+
+    let s32: f32 = 1.401298464324817e-45 * one32
+    print(s32 != 0.0)
+    print(s32 + s32 != s32 and (s32 + s32) - s32 == s32)
+    print(s32 * 2.0 == s32 + s32 and (s32 * 2.0) / 2.0 == s32)
+    print(s32 / 2.0 == 0.0)
+    print((s32 * 3.0) / 2.0 == s32 * 2.0)
+    print(c_s32_ok)
+    print(c_s32_tie0 and c_s32_tie2)
+    print(-s32 / 2.0)
+
+    let s64: f64 = 4.9406564584124654e-324 * one64
+    print(s64 != 0.0)
+    print(s64 + s64 != s64 and (s64 + s64) - s64 == s64)
+    print(s64 * 2.0 == s64 + s64 and (s64 * 2.0) / 2.0 == s64)
+    print(s64 / 2.0 == 0.0)
+    print((s64 * 3.0) / 2.0 == s64 * 2.0)
+    print(c_s64_ok)
+    print(c_s64_tie0 and c_s64_tie2)
+    print(-s64 / 2.0)
+}

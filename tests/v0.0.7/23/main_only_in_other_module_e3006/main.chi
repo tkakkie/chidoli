@@ -1,0 +1,4 @@
+// rule: 23.8, 4.7, 17.1
+// expect: compile-error E3006 line 1 column 1
+// expect: compile-error E3006 a.chi line 1 column 4
+import a

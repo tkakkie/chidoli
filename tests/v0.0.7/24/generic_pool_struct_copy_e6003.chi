@@ -1,0 +1,11 @@
+// rule: 24.2, 9.6
+// expect: compile-error E6003 line 8 column 14
+struct World[T] {
+    items: Pool[T]
+}
+
+fn bad[T](w: ref World[T]) {
+    let w2 = w
+}
+
+fn main() {}

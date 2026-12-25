@@ -1,0 +1,16 @@
+// rule: 8.2
+// expect: run
+// stdout:
+// 1
+// end
+struct Point {
+    x: f32
+    y: f32
+}
+
+fn main() {
+    var p: Point
+    p = Point{x: 0.0, y: 0.0}
+    p.x = 1.0
+    print(p.x)
+}

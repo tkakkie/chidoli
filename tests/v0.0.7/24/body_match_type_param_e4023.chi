@@ -1,0 +1,7 @@
+// rule: 24.3, 7.10
+// expect: compile-error E4023 line 4 column 11
+fn f[T](a: T) {
+    match a {}
+}
+
+fn main() {}

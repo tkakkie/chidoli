@@ -1,0 +1,22 @@
+// rule: 8.1, 7.10
+// expect: compile-error E5001 line 21 column 11
+union Light {
+    Red
+    Amber(i32)
+    Green(bool)
+}
+
+fn main() {
+    let light = Light.Amber(2)
+    var code: i32
+    match light {
+        Light.Red {
+            code = 1
+        }
+        Light.Amber(n) {}
+        Light.Green(on) {
+            code = 3
+        }
+    }
+    print(code)
+}

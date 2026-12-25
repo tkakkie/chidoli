@@ -1,0 +1,1 @@
+extern "game_pair" fn pair_a(x: i32, y: i32) -> i32

@@ -1,0 +1,176 @@
+// rule: 21.2, 21.3
+// expect: run
+// stdout:
+// -5
+// 10000000000
+// true
+// 2.5
+// 200
+// 30000
+// -40000
+// 400000
+// 50000000000
+// 3.25
+// 7
+// 1.5
+// 9
+// 22
+// 42
+// 77
+// 88
+// 99
+// 0
+// false
+// 0
+// -5
+// 10000000000
+// true
+// 42
+// 99
+// 0
+// end
+type Tag = distinct u16
+
+struct Inner {
+    a: u8
+    b: i32
+}
+
+struct Item {
+    id: i32
+}
+
+union Kind {
+    Empty
+    Score(i32)
+}
+
+// Fields are ordered to leave alignment gaps between columns.
+struct Record {
+    f_i8: i8
+    f_i64: i64
+    f_bool: bool
+    f_f32: f32
+    f_u8: u8
+    f_i16: i16
+    f_i32: i32
+    f_u32: u32
+    f_u64: u64
+    f_f64: f64
+    f_tag: Tag
+    f_vec: Vec2
+    f_inner: Inner
+    f_arr: [2]u16
+    f_union: Kind
+    f_opt: Option[i32]
+    f_res: Result[u16, u8]
+    f_handle: Handle[Item]
+}
+
+fn show_union(k: Kind) {
+    match k {
+        Kind.Empty {
+            print(0)
+        }
+        Kind.Score(v) {
+            print(v)
+        }
+    }
+}
+
+fn show_opt(o: Option[i32]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn show_res(r: Result[u16, u8]) {
+    match r {
+        Ok(v) {
+            print(v)
+        }
+        Err(e) {
+            print(e)
+        }
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var pool: Pool[Item] = alloc_pool(mut a, 4)
+        let h0 = insert(mut pool, Item{id: 99})
+        let idx: i64 = clock_ns() + 1
+
+        var recs: soa [3]Record = zeroed()
+        recs[idx].f_i8 = -5
+        recs[idx].f_i64 = 10000000000
+        recs[idx].f_bool = true
+        recs[idx].f_f32 = 2.5
+        recs[idx].f_u8 = 200
+        recs[idx].f_i16 = 30000
+        recs[idx].f_i32 = -40000
+        recs[idx].f_u32 = 400000
+        recs[idx].f_u64 = 50000000000
+        recs[idx].f_f64 = 3.25
+        recs[idx].f_tag = Tag(7)
+        recs[idx].f_vec = Vec2{x: 1.5, y: 2.5}
+        recs[idx].f_inner = Inner{a: 9, b: 10}
+        recs[idx].f_arr = [11, 22]
+        recs[idx].f_union = Kind.Score(42)
+        recs[idx].f_opt = Some(77)
+        recs[idx].f_res = Ok(88)
+        recs[idx].f_handle = h0
+
+        print(recs[1].f_i8)
+        print(recs[1].f_i64)
+        print(recs[1].f_bool)
+        print(recs[1].f_f32)
+        print(recs[1].f_u8)
+        print(recs[1].f_i16)
+        print(recs[1].f_i32)
+        print(recs[1].f_u32)
+        print(recs[1].f_u64)
+        print(recs[1].f_f64)
+        print(u16(recs[1].f_tag))
+        print(recs[1].f_vec.x)
+        print(recs[1].f_inner.a)
+        print(recs[1].f_arr[1])
+        show_union(recs[1].f_union)
+        show_opt(recs[1].f_opt)
+        show_res(recs[1].f_res)
+        match get(pool, recs[1].f_handle) {
+            Some(it) {
+                print(it.id)
+            }
+            None {
+                print(-1)
+            }
+        }
+        // Adjacent elements in the same columns remain zeroed.
+        print(recs[0].f_i64)
+        print(recs[2].f_bool)
+        print(recs[2].f_arr[1])
+
+        // Same element type in an arena-allocated column slice.
+        var srecs: soa []Record = alloc_zeroed(mut a, 3)
+        srecs[idx] = copy(recs[idx])
+        print(srecs[1].f_i8)
+        print(srecs[1].f_i64)
+        print(srecs[1].f_bool)
+        show_union(srecs[1].f_union)
+        match get(pool, srecs[1].f_handle) {
+            Some(it) {
+                print(it.id)
+            }
+            None {
+                print(-1)
+            }
+        }
+        print(srecs[0].f_i8)
+    }
+}

@@ -1,0 +1,7 @@
+// rule: 24.4, 24.10, 3.2
+// expect: compile-error E2001 line 6 column 11
+fn f[T](x: ref T) {}
+
+fn main() {
+    f[i32](1)
+}

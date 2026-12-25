@@ -1,0 +1,8 @@
+// rule: 9.3
+// expect: compile-error E6001 line 6 column 55
+fn main() {
+    arena frame(64) {
+        let row: [2]i32 = [1, 2]
+        let xs: [][2]i32 = alloc_filled(mut frame, 2, row)
+    }
+}

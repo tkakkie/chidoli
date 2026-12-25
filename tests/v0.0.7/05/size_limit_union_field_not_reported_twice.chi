@@ -1,0 +1,12 @@
+// rule: 5.6, 15.5
+// expect: compile-error E4012 line 3 column 7
+union OverUnion {
+    Data([16777213]u8)
+    Empty
+}
+
+struct Holder {
+    value: OverUnion
+}
+
+fn main() {}

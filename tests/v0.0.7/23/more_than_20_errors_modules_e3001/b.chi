@@ -1,0 +1,23 @@
+fn b1() {
+    print(missing)
+}
+
+fn b2() {
+    print(missing)
+}
+
+fn b3() {
+    print(missing)
+}
+
+fn b4() {
+    print(missing)
+}
+
+fn b5() {
+    print(missing)
+}
+
+fn b6() {
+    print(missing)
+}

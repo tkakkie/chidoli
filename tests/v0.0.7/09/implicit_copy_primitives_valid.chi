@@ -1,0 +1,50 @@
+// rule: 9.1
+// expect: run
+// stdout:
+// 10
+// 99
+// 10
+// 20
+// 1.5
+// 2.5
+// true
+// false
+// 7
+// 8
+// end
+fn bump(x: i32) -> i32 {
+    var local = x
+    local += 10
+    return local
+}
+
+fn main() {
+    var a: i32 = 10
+    var b: i32 = a
+    b = 99
+    print(a)
+    print(b)
+
+    let r = bump(a)
+    print(a)
+    print(r)
+
+    var f1: f64 = 1.5
+    var f2: f64 = 0.0
+    f2 = f1
+    f2 += 1.0
+    print(f1)
+    print(f2)
+
+    var flag1 = true
+    var flag2 = flag1
+    flag2 = false
+    print(flag1)
+    print(flag2)
+
+    var u1: u8 = 7
+    var u2: u8 = u1
+    u2 += 1
+    print(u1)
+    print(u2)
+}

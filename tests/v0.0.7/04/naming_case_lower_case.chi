@@ -1,0 +1,7 @@
+// rule: 4.1, 15.5
+// expect: compile-error E3004 line 4 column 5
+union Maybe {
+    none
+}
+
+fn main() {}

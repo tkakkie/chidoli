@@ -1,0 +1,9 @@
+// rule: 3.15, 24.2
+// expect: compile-error E4032 line 7 column 9
+struct Player {
+    hp: i32
+}
+
+fn f(p: Player[i32]) {}
+
+fn main() {}

@@ -1,0 +1,69 @@
+// rule: 26.5
+// expect: run
+// stdout:
+// break 1
+// after breaks
+// break 2
+// after breaks
+// 0
+// return early
+// 0
+// 1
+// 2
+// after loop
+// end
+resource Block
+
+// Ends a block without C: no path leaves it (26.5). Not called in this run.
+fn drop_block(block: move Block) {
+    for {}
+}
+
+fn consume(opt: move Option[Block]) {
+    match move opt {
+        Some(block) {
+            drop_block(move block)
+        }
+        None {}
+    }
+}
+
+fn two_breaks(first: bool) {
+    let outer: Option[Block] = None
+    var step: i64 = 0
+    for {
+        if first and step == 0 {
+            consume(move outer)
+            print("break 1")
+            break
+        }
+        if step == 1 {
+            consume(move outer)
+            print("break 2")
+            break
+        }
+        step += 1
+    }
+    print("after breaks")
+}
+
+fn return_in_loop(stop_at: i64) {
+    let outer: Option[Block] = None
+    for i in 0..3 {
+        if i == stop_at {
+            consume(move outer)
+            print("return early")
+            return
+        }
+        print(i)
+    }
+    consume(move outer)
+    print("after loop")
+}
+
+fn main() {
+    two_breaks(true)
+    two_breaks(false)
+    return_in_loop(1)
+    return_in_loop(5)
+}

@@ -1,0 +1,13 @@
+// rule: 26.3, 26.2, 5.14
+// expect: compile-error E4020 line 9 column 13
+resource File
+
+extern "level_close" fn close_file(file: move File)
+
+fn make(file: move File) {
+    // E4020 at ok_or takes precedence over E6004 on file.
+    let r = ok_or(Some(1), file)
+    close_file(move file)
+}
+
+fn main() {}

@@ -1,0 +1,514 @@
+// rule: 24.6
+// expect: compile-error E9001 line 511 column 16
+// 200 * 5000 + 5000 = 1005000
+union UBig[T] {
+    Val(T)
+    Pad(Handle[[0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 +
+        0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0 + 0]u8])
+    Empty
+}
+
+fn fill[T](v: ref T) {
+    let h0: Handle[[0]T] = zeroed()
+    let k0 = UBig.Val(h0)
+    let h1: Handle[[1]T] = zeroed()
+    let k1 = UBig.Val(h1)
+    let h2: Handle[[2]T] = zeroed()
+    let k2 = UBig.Val(h2)
+    let h3: Handle[[3]T] = zeroed()
+    let k3 = UBig.Val(h3)
+    let h4: Handle[[4]T] = zeroed()
+    let k4 = UBig.Val(h4)
+    let h5: Handle[[5]T] = zeroed()
+    let k5 = UBig.Val(h5)
+    let h6: Handle[[6]T] = zeroed()
+    let k6 = UBig.Val(h6)
+    let h7: Handle[[7]T] = zeroed()
+    let k7 = UBig.Val(h7)
+    let h8: Handle[[8]T] = zeroed()
+    let k8 = UBig.Val(h8)
+    let h9: Handle[[9]T] = zeroed()
+    let k9 = UBig.Val(h9)
+    let h10: Handle[[10]T] = zeroed()
+    let k10 = UBig.Val(h10)
+    let h11: Handle[[11]T] = zeroed()
+    let k11 = UBig.Val(h11)
+    let h12: Handle[[12]T] = zeroed()
+    let k12 = UBig.Val(h12)
+    let h13: Handle[[13]T] = zeroed()
+    let k13 = UBig.Val(h13)
+    let h14: Handle[[14]T] = zeroed()
+    let k14 = UBig.Val(h14)
+    let h15: Handle[[15]T] = zeroed()
+    let k15 = UBig.Val(h15)
+    let h16: Handle[[16]T] = zeroed()
+    let k16 = UBig.Val(h16)
+    let h17: Handle[[17]T] = zeroed()
+    let k17 = UBig.Val(h17)
+    let h18: Handle[[18]T] = zeroed()
+    let k18 = UBig.Val(h18)
+    let h19: Handle[[19]T] = zeroed()
+    let k19 = UBig.Val(h19)
+    let h20: Handle[[20]T] = zeroed()
+    let k20 = UBig.Val(h20)
+    let h21: Handle[[21]T] = zeroed()
+    let k21 = UBig.Val(h21)
+    let h22: Handle[[22]T] = zeroed()
+    let k22 = UBig.Val(h22)
+    let h23: Handle[[23]T] = zeroed()
+    let k23 = UBig.Val(h23)
+    let h24: Handle[[24]T] = zeroed()
+    let k24 = UBig.Val(h24)
+    let h25: Handle[[25]T] = zeroed()
+    let k25 = UBig.Val(h25)
+    let h26: Handle[[26]T] = zeroed()
+    let k26 = UBig.Val(h26)
+    let h27: Handle[[27]T] = zeroed()
+    let k27 = UBig.Val(h27)
+    let h28: Handle[[28]T] = zeroed()
+    let k28 = UBig.Val(h28)
+    let h29: Handle[[29]T] = zeroed()
+    let k29 = UBig.Val(h29)
+    let h30: Handle[[30]T] = zeroed()
+    let k30 = UBig.Val(h30)
+    let h31: Handle[[31]T] = zeroed()
+    let k31 = UBig.Val(h31)
+    let h32: Handle[[32]T] = zeroed()
+    let k32 = UBig.Val(h32)
+    let h33: Handle[[33]T] = zeroed()
+    let k33 = UBig.Val(h33)
+    let h34: Handle[[34]T] = zeroed()
+    let k34 = UBig.Val(h34)
+    let h35: Handle[[35]T] = zeroed()
+    let k35 = UBig.Val(h35)
+    let h36: Handle[[36]T] = zeroed()
+    let k36 = UBig.Val(h36)
+    let h37: Handle[[37]T] = zeroed()
+    let k37 = UBig.Val(h37)
+    let h38: Handle[[38]T] = zeroed()
+    let k38 = UBig.Val(h38)
+    let h39: Handle[[39]T] = zeroed()
+    let k39 = UBig.Val(h39)
+    let h40: Handle[[40]T] = zeroed()
+    let k40 = UBig.Val(h40)
+    let h41: Handle[[41]T] = zeroed()
+    let k41 = UBig.Val(h41)
+    let h42: Handle[[42]T] = zeroed()
+    let k42 = UBig.Val(h42)
+    let h43: Handle[[43]T] = zeroed()
+    let k43 = UBig.Val(h43)
+    let h44: Handle[[44]T] = zeroed()
+    let k44 = UBig.Val(h44)
+    let h45: Handle[[45]T] = zeroed()
+    let k45 = UBig.Val(h45)
+    let h46: Handle[[46]T] = zeroed()
+    let k46 = UBig.Val(h46)
+    let h47: Handle[[47]T] = zeroed()
+    let k47 = UBig.Val(h47)
+    let h48: Handle[[48]T] = zeroed()
+    let k48 = UBig.Val(h48)
+    let h49: Handle[[49]T] = zeroed()
+    let k49 = UBig.Val(h49)
+    let h50: Handle[[50]T] = zeroed()
+    let k50 = UBig.Val(h50)
+    let h51: Handle[[51]T] = zeroed()
+    let k51 = UBig.Val(h51)
+    let h52: Handle[[52]T] = zeroed()
+    let k52 = UBig.Val(h52)
+    let h53: Handle[[53]T] = zeroed()
+    let k53 = UBig.Val(h53)
+    let h54: Handle[[54]T] = zeroed()
+    let k54 = UBig.Val(h54)
+    let h55: Handle[[55]T] = zeroed()
+    let k55 = UBig.Val(h55)
+    let h56: Handle[[56]T] = zeroed()
+    let k56 = UBig.Val(h56)
+    let h57: Handle[[57]T] = zeroed()
+    let k57 = UBig.Val(h57)
+    let h58: Handle[[58]T] = zeroed()
+    let k58 = UBig.Val(h58)
+    let h59: Handle[[59]T] = zeroed()
+    let k59 = UBig.Val(h59)
+    let h60: Handle[[60]T] = zeroed()
+    let k60 = UBig.Val(h60)
+    let h61: Handle[[61]T] = zeroed()
+    let k61 = UBig.Val(h61)
+    let h62: Handle[[62]T] = zeroed()
+    let k62 = UBig.Val(h62)
+    let h63: Handle[[63]T] = zeroed()
+    let k63 = UBig.Val(h63)
+    let h64: Handle[[64]T] = zeroed()
+    let k64 = UBig.Val(h64)
+    let h65: Handle[[65]T] = zeroed()
+    let k65 = UBig.Val(h65)
+    let h66: Handle[[66]T] = zeroed()
+    let k66 = UBig.Val(h66)
+    let h67: Handle[[67]T] = zeroed()
+    let k67 = UBig.Val(h67)
+    let h68: Handle[[68]T] = zeroed()
+    let k68 = UBig.Val(h68)
+    let h69: Handle[[69]T] = zeroed()
+    let k69 = UBig.Val(h69)
+    let h70: Handle[[70]T] = zeroed()
+    let k70 = UBig.Val(h70)
+    let h71: Handle[[71]T] = zeroed()
+    let k71 = UBig.Val(h71)
+    let h72: Handle[[72]T] = zeroed()
+    let k72 = UBig.Val(h72)
+    let h73: Handle[[73]T] = zeroed()
+    let k73 = UBig.Val(h73)
+    let h74: Handle[[74]T] = zeroed()
+    let k74 = UBig.Val(h74)
+    let h75: Handle[[75]T] = zeroed()
+    let k75 = UBig.Val(h75)
+    let h76: Handle[[76]T] = zeroed()
+    let k76 = UBig.Val(h76)
+    let h77: Handle[[77]T] = zeroed()
+    let k77 = UBig.Val(h77)
+    let h78: Handle[[78]T] = zeroed()
+    let k78 = UBig.Val(h78)
+    let h79: Handle[[79]T] = zeroed()
+    let k79 = UBig.Val(h79)
+    let h80: Handle[[80]T] = zeroed()
+    let k80 = UBig.Val(h80)
+    let h81: Handle[[81]T] = zeroed()
+    let k81 = UBig.Val(h81)
+    let h82: Handle[[82]T] = zeroed()
+    let k82 = UBig.Val(h82)
+    let h83: Handle[[83]T] = zeroed()
+    let k83 = UBig.Val(h83)
+    let h84: Handle[[84]T] = zeroed()
+    let k84 = UBig.Val(h84)
+    let h85: Handle[[85]T] = zeroed()
+    let k85 = UBig.Val(h85)
+    let h86: Handle[[86]T] = zeroed()
+    let k86 = UBig.Val(h86)
+    let h87: Handle[[87]T] = zeroed()
+    let k87 = UBig.Val(h87)
+    let h88: Handle[[88]T] = zeroed()
+    let k88 = UBig.Val(h88)
+    let h89: Handle[[89]T] = zeroed()
+    let k89 = UBig.Val(h89)
+    let h90: Handle[[90]T] = zeroed()
+    let k90 = UBig.Val(h90)
+    let h91: Handle[[91]T] = zeroed()
+    let k91 = UBig.Val(h91)
+    let h92: Handle[[92]T] = zeroed()
+    let k92 = UBig.Val(h92)
+    let h93: Handle[[93]T] = zeroed()
+    let k93 = UBig.Val(h93)
+    let h94: Handle[[94]T] = zeroed()
+    let k94 = UBig.Val(h94)
+    let h95: Handle[[95]T] = zeroed()
+    let k95 = UBig.Val(h95)
+    let h96: Handle[[96]T] = zeroed()
+    let k96 = UBig.Val(h96)
+    let h97: Handle[[97]T] = zeroed()
+    let k97 = UBig.Val(h97)
+    let h98: Handle[[98]T] = zeroed()
+    let k98 = UBig.Val(h98)
+    let h99: Handle[[99]T] = zeroed()
+    let k99 = UBig.Val(h99)
+    let h100: Handle[[100]T] = zeroed()
+    let k100 = UBig.Val(h100)
+    let h101: Handle[[101]T] = zeroed()
+    let k101 = UBig.Val(h101)
+    let h102: Handle[[102]T] = zeroed()
+    let k102 = UBig.Val(h102)
+    let h103: Handle[[103]T] = zeroed()
+    let k103 = UBig.Val(h103)
+    let h104: Handle[[104]T] = zeroed()
+    let k104 = UBig.Val(h104)
+    let h105: Handle[[105]T] = zeroed()
+    let k105 = UBig.Val(h105)
+    let h106: Handle[[106]T] = zeroed()
+    let k106 = UBig.Val(h106)
+    let h107: Handle[[107]T] = zeroed()
+    let k107 = UBig.Val(h107)
+    let h108: Handle[[108]T] = zeroed()
+    let k108 = UBig.Val(h108)
+    let h109: Handle[[109]T] = zeroed()
+    let k109 = UBig.Val(h109)
+    let h110: Handle[[110]T] = zeroed()
+    let k110 = UBig.Val(h110)
+    let h111: Handle[[111]T] = zeroed()
+    let k111 = UBig.Val(h111)
+    let h112: Handle[[112]T] = zeroed()
+    let k112 = UBig.Val(h112)
+    let h113: Handle[[113]T] = zeroed()
+    let k113 = UBig.Val(h113)
+    let h114: Handle[[114]T] = zeroed()
+    let k114 = UBig.Val(h114)
+    let h115: Handle[[115]T] = zeroed()
+    let k115 = UBig.Val(h115)
+    let h116: Handle[[116]T] = zeroed()
+    let k116 = UBig.Val(h116)
+    let h117: Handle[[117]T] = zeroed()
+    let k117 = UBig.Val(h117)
+    let h118: Handle[[118]T] = zeroed()
+    let k118 = UBig.Val(h118)
+    let h119: Handle[[119]T] = zeroed()
+    let k119 = UBig.Val(h119)
+    let h120: Handle[[120]T] = zeroed()
+    let k120 = UBig.Val(h120)
+    let h121: Handle[[121]T] = zeroed()
+    let k121 = UBig.Val(h121)
+    let h122: Handle[[122]T] = zeroed()
+    let k122 = UBig.Val(h122)
+    let h123: Handle[[123]T] = zeroed()
+    let k123 = UBig.Val(h123)
+    let h124: Handle[[124]T] = zeroed()
+    let k124 = UBig.Val(h124)
+    let h125: Handle[[125]T] = zeroed()
+    let k125 = UBig.Val(h125)
+    let h126: Handle[[126]T] = zeroed()
+    let k126 = UBig.Val(h126)
+    let h127: Handle[[127]T] = zeroed()
+    let k127 = UBig.Val(h127)
+    let h128: Handle[[128]T] = zeroed()
+    let k128 = UBig.Val(h128)
+    let h129: Handle[[129]T] = zeroed()
+    let k129 = UBig.Val(h129)
+    let h130: Handle[[130]T] = zeroed()
+    let k130 = UBig.Val(h130)
+    let h131: Handle[[131]T] = zeroed()
+    let k131 = UBig.Val(h131)
+    let h132: Handle[[132]T] = zeroed()
+    let k132 = UBig.Val(h132)
+    let h133: Handle[[133]T] = zeroed()
+    let k133 = UBig.Val(h133)
+    let h134: Handle[[134]T] = zeroed()
+    let k134 = UBig.Val(h134)
+    let h135: Handle[[135]T] = zeroed()
+    let k135 = UBig.Val(h135)
+    let h136: Handle[[136]T] = zeroed()
+    let k136 = UBig.Val(h136)
+    let h137: Handle[[137]T] = zeroed()
+    let k137 = UBig.Val(h137)
+    let h138: Handle[[138]T] = zeroed()
+    let k138 = UBig.Val(h138)
+    let h139: Handle[[139]T] = zeroed()
+    let k139 = UBig.Val(h139)
+    let h140: Handle[[140]T] = zeroed()
+    let k140 = UBig.Val(h140)
+    let h141: Handle[[141]T] = zeroed()
+    let k141 = UBig.Val(h141)
+    let h142: Handle[[142]T] = zeroed()
+    let k142 = UBig.Val(h142)
+    let h143: Handle[[143]T] = zeroed()
+    let k143 = UBig.Val(h143)
+    let h144: Handle[[144]T] = zeroed()
+    let k144 = UBig.Val(h144)
+    let h145: Handle[[145]T] = zeroed()
+    let k145 = UBig.Val(h145)
+    let h146: Handle[[146]T] = zeroed()
+    let k146 = UBig.Val(h146)
+    let h147: Handle[[147]T] = zeroed()
+    let k147 = UBig.Val(h147)
+    let h148: Handle[[148]T] = zeroed()
+    let k148 = UBig.Val(h148)
+    let h149: Handle[[149]T] = zeroed()
+    let k149 = UBig.Val(h149)
+    let h150: Handle[[150]T] = zeroed()
+    let k150 = UBig.Val(h150)
+    let h151: Handle[[151]T] = zeroed()
+    let k151 = UBig.Val(h151)
+    let h152: Handle[[152]T] = zeroed()
+    let k152 = UBig.Val(h152)
+    let h153: Handle[[153]T] = zeroed()
+    let k153 = UBig.Val(h153)
+    let h154: Handle[[154]T] = zeroed()
+    let k154 = UBig.Val(h154)
+    let h155: Handle[[155]T] = zeroed()
+    let k155 = UBig.Val(h155)
+    let h156: Handle[[156]T] = zeroed()
+    let k156 = UBig.Val(h156)
+    let h157: Handle[[157]T] = zeroed()
+    let k157 = UBig.Val(h157)
+    let h158: Handle[[158]T] = zeroed()
+    let k158 = UBig.Val(h158)
+    let h159: Handle[[159]T] = zeroed()
+    let k159 = UBig.Val(h159)
+    let h160: Handle[[160]T] = zeroed()
+    let k160 = UBig.Val(h160)
+    let h161: Handle[[161]T] = zeroed()
+    let k161 = UBig.Val(h161)
+    let h162: Handle[[162]T] = zeroed()
+    let k162 = UBig.Val(h162)
+    let h163: Handle[[163]T] = zeroed()
+    let k163 = UBig.Val(h163)
+    let h164: Handle[[164]T] = zeroed()
+    let k164 = UBig.Val(h164)
+    let h165: Handle[[165]T] = zeroed()
+    let k165 = UBig.Val(h165)
+    let h166: Handle[[166]T] = zeroed()
+    let k166 = UBig.Val(h166)
+    let h167: Handle[[167]T] = zeroed()
+    let k167 = UBig.Val(h167)
+    let h168: Handle[[168]T] = zeroed()
+    let k168 = UBig.Val(h168)
+    let h169: Handle[[169]T] = zeroed()
+    let k169 = UBig.Val(h169)
+    let h170: Handle[[170]T] = zeroed()
+    let k170 = UBig.Val(h170)
+    let h171: Handle[[171]T] = zeroed()
+    let k171 = UBig.Val(h171)
+    let h172: Handle[[172]T] = zeroed()
+    let k172 = UBig.Val(h172)
+    let h173: Handle[[173]T] = zeroed()
+    let k173 = UBig.Val(h173)
+    let h174: Handle[[174]T] = zeroed()
+    let k174 = UBig.Val(h174)
+    let h175: Handle[[175]T] = zeroed()
+    let k175 = UBig.Val(h175)
+    let h176: Handle[[176]T] = zeroed()
+    let k176 = UBig.Val(h176)
+    let h177: Handle[[177]T] = zeroed()
+    let k177 = UBig.Val(h177)
+    let h178: Handle[[178]T] = zeroed()
+    let k178 = UBig.Val(h178)
+    let h179: Handle[[179]T] = zeroed()
+    let k179 = UBig.Val(h179)
+    let h180: Handle[[180]T] = zeroed()
+    let k180 = UBig.Val(h180)
+    let h181: Handle[[181]T] = zeroed()
+    let k181 = UBig.Val(h181)
+    let h182: Handle[[182]T] = zeroed()
+    let k182 = UBig.Val(h182)
+    let h183: Handle[[183]T] = zeroed()
+    let k183 = UBig.Val(h183)
+    let h184: Handle[[184]T] = zeroed()
+    let k184 = UBig.Val(h184)
+    let h185: Handle[[185]T] = zeroed()
+    let k185 = UBig.Val(h185)
+    let h186: Handle[[186]T] = zeroed()
+    let k186 = UBig.Val(h186)
+    let h187: Handle[[187]T] = zeroed()
+    let k187 = UBig.Val(h187)
+    let h188: Handle[[188]T] = zeroed()
+    let k188 = UBig.Val(h188)
+    let h189: Handle[[189]T] = zeroed()
+    let k189 = UBig.Val(h189)
+    let h190: Handle[[190]T] = zeroed()
+    let k190 = UBig.Val(h190)
+    let h191: Handle[[191]T] = zeroed()
+    let k191 = UBig.Val(h191)
+    let h192: Handle[[192]T] = zeroed()
+    let k192 = UBig.Val(h192)
+    let h193: Handle[[193]T] = zeroed()
+    let k193 = UBig.Val(h193)
+    let h194: Handle[[194]T] = zeroed()
+    let k194 = UBig.Val(h194)
+    let h195: Handle[[195]T] = zeroed()
+    let k195 = UBig.Val(h195)
+    let h196: Handle[[196]T] = zeroed()
+    let k196 = UBig.Val(h196)
+    let h197: Handle[[197]T] = zeroed()
+    let k197 = UBig.Val(h197)
+    let h198: Handle[[198]T] = zeroed()
+    let k198 = UBig.Val(h198)
+    let h199: Handle[[199]T] = zeroed()
+    let k199 = UBig.Val(h199)
+    let h200: Handle[[200]T] = zeroed()
+    let k200 = UBig.Val(h200)
+}
+
+fn main() {}

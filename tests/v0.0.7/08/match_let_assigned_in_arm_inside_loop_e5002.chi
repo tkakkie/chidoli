@@ -1,0 +1,13 @@
+// rule: 8.4, 7.10
+// expect: compile-error E5002 line 8 column 17
+fn main() {
+    let x: i64
+    for i in 0..1 {
+        match Some(i) {
+            Some(v) {
+                x = v
+            }
+            None {}
+        }
+    }
+}

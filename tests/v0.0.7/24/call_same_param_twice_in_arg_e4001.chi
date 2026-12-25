@@ -1,0 +1,14 @@
+// rule: 24.4
+// expect: compile-error E4001 line 13 column 10
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn diag[T](p: ref Pair[T, T]) {}
+
+fn main() {
+    let x: i32 = 1
+    let y: i64 = 2
+    diag(Pair{first: x, second: y})
+}

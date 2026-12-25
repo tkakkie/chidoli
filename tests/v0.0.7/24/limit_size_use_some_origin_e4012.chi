@@ -1,0 +1,10 @@
+// rule: 24.6, 5.6
+// expect: compile-error E4012 line 9 column 5
+fn wrap[T](v: ref T) {
+    let o = Some(copy(v))
+}
+
+fn main() {
+    var big: [16777216]u8 = zeroed()
+    wrap(big)
+}

@@ -1,0 +1,25 @@
+// rule: 6.5
+// expect: run
+// stdout:
+// 0
+// 255
+// 0
+// 255
+// 0
+// 255
+// 0
+// end
+fn main() {
+    let zero: u8 = 0
+    let one: u8 = 1
+    let max_v: u8 = 255
+    let f1: u8 = 15
+    let f2: u8 = 17
+    print(zero + zero)
+    print(max_v - zero)
+    print(zero * max_v)
+    print(f1 * f2)
+    print(zero / max_v)
+    print(max_v / one)
+    print(max_v % max_v)
+}

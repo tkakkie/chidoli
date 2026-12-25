@@ -1,0 +1,6 @@
+// rule: 26.2, 3.14
+// expect: compile-error E2010 line 5 column 8
+fn main() {
+    let ok: bool = true
+    if move ok {}
+}

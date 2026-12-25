@@ -1,0 +1,11 @@
+// rule: 21.4, 5.10
+// expect: compile-error E4020 line 8 column 11
+struct Tile {
+    x: f32
+}
+
+union Holder {
+    Tiles(soa []Tile)
+}
+
+fn main() {}

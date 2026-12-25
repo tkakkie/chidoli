@@ -1,0 +1,6 @@
+// rule: 5.8, 15.5
+// expect: compile-error E4001 line 5 column 32
+fn main() {
+    let a: Result[i64, bool] = Ok(1)
+    let b: Result[bool, i64] = a
+}

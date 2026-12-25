@@ -1,0 +1,15 @@
+// rule: 24.7
+// expect: compile-error E4033 line 3 column 4
+fn first[T](v: ref T, n: i64) {
+    if n > 0 {
+        second(Some(copy(v)), n - 1)
+    }
+}
+
+fn second[U](v: U, n: i64) {
+    if n > 0 {
+        first(v, n - 1)
+    }
+}
+
+fn main() {}

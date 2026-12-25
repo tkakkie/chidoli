@@ -1,0 +1,7 @@
+// rule: 23.4, 23.12, 6.9
+// expect: compile-error E7002 line 5 column 11
+import a
+
+let n = a.missing(1)
+
+fn main() {}

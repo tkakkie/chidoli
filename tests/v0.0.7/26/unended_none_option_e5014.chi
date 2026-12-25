@@ -1,0 +1,10 @@
+// rule: 26.5
+// expect: compile-error E5014 line 8 column 1
+resource File
+
+fn work() {
+    // 26.5 tracks the variable alone, even when its value is None.
+    let found: Option[File] = None
+}
+
+fn main() {}
