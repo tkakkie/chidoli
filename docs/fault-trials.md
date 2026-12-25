@@ -47,4 +47,8 @@ runs of `trials` on `main`, passed or failed, that no comment of the App on
 Then the comment on #905 names the run, its figures and what followed from
 each fault.
 
-Each workflow review judges whether the runs are worth their cost.
+Each workflow review reports for the runs since the last one: the share of
+faults noticed, how many were tried, the time and computing time they took,
+and whether fewer issues labeled `found-in-review` come back with a kind of
+finding that is known already. From this it judges whether both ideas are
+worth their cost.
