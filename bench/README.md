@@ -182,10 +182,11 @@ exact only to about 0.5%, one of `collision` (~800 µs) to about 0.12%.
 
 ### Checks in the checked C
 
-The checked C leaves out a check only where 30.2 proves it needless for the same
-expression of the `.chi` source, that is, where `chidoli check --checks` does not
-list it. When a `.chi` source or section 30 changes, compare the two again. In
-the timed loops:
+In the timed loops, the checked C leaves out a check only where 30.2 proves it
+needless for the same expression of the `.chi` source, that is, where
+`chidoli check --checks` does not list it. Outside of them, a row that one sum
+reads several times is checked once. When a `.chi` source or section 30 changes,
+compare the two again:
 
 | Workload | Checks kept | Left out, by item of 30.2 |
 | --- | --- | --- |
