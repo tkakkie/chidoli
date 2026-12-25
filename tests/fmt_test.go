@@ -70,7 +70,8 @@ var fmtExtraModuleErrors = map[string]expectedError{
 	"23/order_phase3_first_module_e2001/c.chi":   {code: "E2001", line: 1, column: 7},
 }
 
-var e9001ImportRe = regexp.MustCompile(`^import ([A-Za-z_]\w*)`)
+// The name stands in the line of the keyword (3.23).
+var e9001ImportRe = regexp.MustCompile(`^[ \t]*import[ \t]+([A-Za-z_]\w*)`)
 
 func anchorLine(src []byte, line, col int) (string, error) {
 	if line < 1 || col < 1 {
@@ -296,85 +297,143 @@ path:
 	return false, fmt.Errorf("E5008 anchor at line %d column %d is a target path without .len, swizzle, or index", line, col)
 }
 
-// isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
-// (line, col) in src is the phase 4 global constant size limit (12.6, 13.3):
-// a top-level let declaration whose name is within the limit and whose file
-// does not itself exceed phase 1 size or token limits.
-func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
-	startOff, err := lineColByteOffset(src, line, col)
-	if err != nil {
-		return false, err
-	}
-	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
-		return false, nil
-	}
-	depth := 0
-	prevTok := ""
+// eachToken calls f with the byte offset and the text of each token of src
+// until f returns false. It leaves out white space, line breaks and comments.
+// A word is one token, a string is the token `"`, and every other byte is a
+// token of its own.
+func eachToken(src []byte, f func(off int, tok string) bool) {
 	n := len(src)
 	for i := 0; i < n; {
-		b := src[i]
-		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
+		start := i
+		switch b := src[i]; {
+		case b == ' ' || b == '\t' || b == '\r' || b == '\n':
 			i++
 			continue
-		}
-		if b == '/' && i+1 < n && src[i+1] == '/' {
+		case b == '/' && i+1 < n && src[i+1] == '/':
 			for i < n && src[i] != '\n' {
 				i++
 			}
 			continue
-		}
-		if i > startOff {
-			return false, nil
-		}
-		if i == startOff {
-			if depth != 0 || prevTok != "let" {
-				return false, nil
-			}
-			if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_') {
-				return false, nil
-			}
-			end := i + 1
-			for end < n && isWordByte(src[end]) {
-				end++
-			}
-			return end-i <= maxIdentLimit, nil
-		}
-		if b == '"' {
-			prevTok = `"`
+		case b == '"':
 			i++
 			for i < n && src[i] != '\n' {
 				if src[i] == '\\' && i+1 < n && src[i+1] != '\n' {
 					i += 2
 					continue
 				}
-				if src[i] == '"' {
-					i++
+				i++
+				if src[i-1] == '"' {
 					break
 				}
-				i++
+			}
+			if !f(start, `"`) {
+				return
 			}
 			continue
-		}
-		if isWordByte(b) {
-			start := i
+		case isWordByte(b):
 			for i < n && isWordByte(src[i]) {
 				i++
 			}
-			prevTok = string(src[start:i])
-			continue
+		default:
+			i++
 		}
-		switch b {
-		case '(', '[', '{':
-			depth++
-		case ')', ']', '}':
-			if depth > 0 {
-				depth--
+		if !f(start, string(src[start:i])) {
+			return
+		}
+	}
+}
+
+// openBracket is a bracket that is open at an anchor.
+type openBracket struct {
+	kind   byte   // '(', '[' or '{'
+	owner  string // for '{': "match" or "union" if it opens the body of one
+	commas int    // commas directly inside it before the anchor
+}
+
+// tokenAnchor is the place of a token at an anchor, found by tokens, so that
+// spaces, line breaks and comments between them make no difference.
+type tokenAnchor struct {
+	prev, prev2 string        // the token before the anchor, and the one before that
+	open        []openBracket // from the outermost to the innermost
+}
+
+// inside returns the innermost open bracket, or a zero value at the top level.
+func (a tokenAnchor) inside() openBracket {
+	if len(a.open) == 0 {
+		return openBracket{}
+	}
+	return a.open[len(a.open)-1]
+}
+
+// findTokenAnchor returns the place of the token that starts at offset target;
+// ok is false if no token starts there.
+func findTokenAnchor(src []byte, target int) (a tokenAnchor, ok bool) {
+	// The keyword match or union, until its body opens at the same depth.
+	type pendingBody struct {
+		word  string
+		depth int
+	}
+	var pending []pendingBody
+	eachToken(src, func(off int, tok string) bool {
+		if off >= target {
+			ok = off == target
+			return false
+		}
+		switch tok {
+		case "match", "union":
+			pending = append(pending, pendingBody{tok, len(a.open)})
+		case "(", "[", "{":
+			open := openBracket{kind: tok[0]}
+			if n := len(pending); tok == "{" && n > 0 && pending[n-1].depth == len(a.open) {
+				open.owner = pending[n-1].word
+				pending = pending[:n-1]
+			}
+			a.open = append(a.open, open)
+		case ")", "]", "}":
+			if len(a.open) > 0 {
+				a.open = a.open[:len(a.open)-1]
+			}
+		case ",":
+			if len(a.open) > 0 {
+				a.open[len(a.open)-1].commas++
 			}
 		}
-		prevTok = string(b)
-		i++
+		a.prev2, a.prev = a.prev, tok
+		return true
+	})
+	return a, ok
+}
+
+// isPhase4GlobalConstE9001 reports whether the E9001 error at 1-based
+// (line, col) in src is the phase 4 global constant size limit (12.6, 13.3):
+// a top-level let declaration whose name is within the limit and whose file
+// does not itself exceed phase 1 size or token limits.
+func isPhase4GlobalConstE9001(src []byte, line, col int) (bool, error) {
+	off, err := lineColByteOffset(src, line, col)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
+		return false, nil
+	}
+	a, ok := findTokenAnchor(src, off)
+	if !ok || len(a.open) > 0 || a.prev != "let" {
+		return false, nil
+	}
+	name := wordAt(src, off)
+	return name != "" && len(name) <= maxIdentLimit, nil
+}
+
+// wordAt returns the identifier or keyword at offset off of src, or "".
+func wordAt(src []byte, off int) string {
+	end := off
+	for end < len(src) && isWordByte(src[end]) {
+		end++
+	}
+	if end == off || src[off] >= '0' && src[off] <= '9' {
+		return ""
+	}
+	return string(src[off:end])
 }
 
 // isPhase3ModuleLimitE9001 reports whether the E9001 error at 1-based (line, col)
@@ -385,11 +444,8 @@ func isPhase3ModuleLimitE9001(src []byte, line, col int) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if col != 8 {
-		return false, nil
-	}
-	m := e9001ImportRe.FindStringSubmatch(text)
-	return m != nil && len(m[1]) <= maxIdentLimit, nil
+	m := e9001ImportRe.FindStringSubmatchIndex(text)
+	return m != nil && m[2] == col-1 && m[3]-m[2] <= maxIdentLimit, nil
 }
 
 // isPhase7ColumnLimitE9001 reports whether the E9001 error at 1-based (line, col)
@@ -549,197 +605,46 @@ func nthLexTokenOffset(src []byte, n int) (int, bool) {
 	return off, ok
 }
 
-// hasGenericDecl reports whether src contains a top-level generic fn, struct,
-// or union declaration named name (24.1).
-func hasGenericDecl(src []byte, name string) bool {
-	prefix := name + "["
-	for _, line := range strings.Split(string(src), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		s := strings.TrimPrefix(line, "pub ")
-		for _, kw := range []string{"fn ", "struct ", "union "} {
-			if rest, ok := strings.CutPrefix(s, kw); ok && strings.HasPrefix(rest, prefix) {
-				return true
-			}
+// hasGenericDecl reports whether src contains a top-level generic declaration
+// (24.1) of one of the kinds ("fn", "struct", "union"), named name unless name
+// is "".
+func hasGenericDecl(src []byte, name string, kinds ...string) bool {
+	depth, found := 0, false
+	var prev, prev2 string
+	eachToken(src, func(_ int, tok string) bool {
+		if tok == "[" && depth == 0 && slices.Contains(kinds, prev2) && (name == "" || prev == name) {
+			found = true
+			return false
 		}
-	}
-	return false
+		switch tok {
+		case "(", "[", "{":
+			depth++
+		case ")", "]", "}":
+			depth--
+		}
+		prev2, prev = prev, tok
+		return true
+	})
+	return found
 }
 
-// isArrayElementLimitAnchor reports whether 1-based (line, col) in src is at
-// an element beyond the 65,536-element array literal limit of 12.6 (phase 3):
-// directly inside an open '[' that already has at least limitArrayElements
-// top-level commas before the anchor.
-func isArrayElementLimitAnchor(src []byte, line, col int) bool {
-	target := 0
-	for curLine := 1; curLine < line && target < len(src); target++ {
-		if src[target] == '\n' {
-			curLine++
-		}
-	}
-	target += col - 1
-	if target > len(src) {
-		target = len(src)
-	}
-	type frame struct {
-		kind   byte
-		commas int
-	}
-	var stack []frame
-	for i := 0; i < target; {
-		b := src[i]
-		if b == '/' && i+1 < len(src) && src[i+1] == '/' {
-			for i < target && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		if b == '"' {
-			i++
-			for i < target && src[i] != '\n' {
-				if src[i] == '\\' && i+1 < target && src[i+1] != '\n' {
-					i += 2
-					continue
-				}
-				if src[i] == '"' {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-		switch b {
-		case '(', '[', '{':
-			stack = append(stack, frame{kind: b})
-		case ')', ']', '}':
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-		case ',':
-			if len(stack) > 0 && stack[len(stack)-1].kind == '[' {
-				stack[len(stack)-1].commas++
-			}
-		}
-		i++
-	}
-	return len(stack) > 0 && stack[len(stack)-1].kind == '[' && stack[len(stack)-1].commas >= limitArrayElements
-}
-
-// isMatchArmPatternAnchor reports whether 1-based (line, col) in src is
-// directly inside the body of a `match` statement (an arm pattern, 3.1, 24.6),
-// which never names a generic declaration and whose 65,537th arm is a phase 3
-// limit error (12.6, 16.3).
-func isMatchArmPatternAnchor(src []byte, line, col int) bool {
-	target := 0
-	for curLine := 1; curLine < line && target < len(src); target++ {
-		if src[target] == '\n' {
-			curLine++
-		}
-	}
-	target += col - 1
-	if target > len(src) {
-		target = len(src)
-	}
-	type frame struct {
-		kind         byte
-		isMatchBody  bool
-		pendingMatch bool
-	}
-	var stack []frame
-	topPendingMatch := false
-	prevWasDot := false
-	for i := 0; i < target; {
-		b := src[i]
-		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
-			i++
-			continue
-		}
-		if b == '/' && i+1 < len(src) && src[i+1] == '/' {
-			for i < target && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		if b == '"' {
-			prevWasDot = false
-			i++
-			for i < target && src[i] != '\n' {
-				if src[i] == '\\' && i+1 < target && src[i+1] != '\n' {
-					i += 2
-					continue
-				}
-				if src[i] == '"' {
-					i++
-					break
-				}
-				i++
-			}
-			continue
-		}
-		if isWordByte(b) {
-			start := i
-			for i < target && isWordByte(src[i]) {
-				i++
-			}
-			if !prevWasDot && string(src[start:i]) == "match" {
-				if len(stack) > 0 {
-					stack[len(stack)-1].pendingMatch = true
-				} else {
-					topPendingMatch = true
-				}
-			}
-			prevWasDot = false
-			continue
-		}
-		switch b {
-		case '(', '[':
-			stack = append(stack, frame{kind: b})
-		case '{':
-			isMatch := false
-			if len(stack) > 0 {
-				isMatch = stack[len(stack)-1].pendingMatch
-				stack[len(stack)-1].pendingMatch = false
-			} else {
-				isMatch = topPendingMatch
-				topPendingMatch = false
-			}
-			stack = append(stack, frame{kind: '{', isMatchBody: isMatch})
-		case ')', ']', '}':
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
-		}
-		prevWasDot = b == '.'
-		i++
-	}
-	return len(stack) > 0 && stack[len(stack)-1].isMatchBody
-}
-
-// genericE9001Anchor checks the file-size and token limits and extracts the
-// identifier at 1-based (line, col) in src, along with the text before and
-// after it on that line. ok is false when a limit is exceeded or the anchor is
-// not an identifier within maxIdentLimit.
-func genericE9001Anchor(src []byte, line, col int) (before, ident, after string, ok bool, err error) {
+// genericE9001Anchor checks the file-size and token limits and finds the
+// identifier at 1-based (line, col) in src and its place. ok is false when a
+// limit is exceeded or the anchor is not an identifier within maxIdentLimit.
+func genericE9001Anchor(src []byte, line, col int) (a tokenAnchor, ident string, off int, ok bool, err error) {
 	if len(src) > limitFileSize || countLexTokens(src) > limitTokens {
-		return "", "", "", false, nil
+		return a, "", 0, false, nil
 	}
-	text, err := anchorLine(src, line, col)
+	off, err = lineColByteOffset(src, line, col)
 	if err != nil {
-		return "", "", "", false, err
+		return a, "", 0, false, err
 	}
-	s := text[col-1:]
-	if len(s) == 0 || !((s[0] >= 'a' && s[0] <= 'z') || (s[0] >= 'A' && s[0] <= 'Z')) {
-		return "", "", "", false, nil
+	ident = wordAt(src, off)
+	if ident == "" || ident[0] == '_' || len(ident) > maxIdentLimit {
+		return a, "", 0, false, nil
 	}
-	end := 1
-	for end < len(s) && isWordByte(s[end]) {
-		end++
-	}
-	ident = s[:end]
-	if len(ident) > maxIdentLimit {
-		return "", "", "", false, nil
-	}
-	return text[:col-1], ident, s[end:], true, nil
+	a, ok = findTokenAnchor(src, off)
+	return a, ident, off, ok, nil
 }
 
 // isPhase7GenericUseE9001 reports whether the E9001 error at 1-based (line, col)
@@ -747,61 +652,42 @@ func genericE9001Anchor(src []byte, line, col int) (before, ident, after string,
 // limit via a generic use), whose anchor is the origin naming a generic
 // declaration in a call, type, struct literal, or case_value.
 func isPhase7GenericUseE9001(src []byte, testRelPath string, line, col int) (bool, error) {
-	before, ident, after, ok, err := genericE9001Anchor(src, line, col)
-	if err != nil || !ok || after == "" {
+	a, ident, off, ok, err := genericE9001Anchor(src, line, col)
+	if err != nil || !ok {
 		return false, err
 	}
-	if isArrayElementLimitAnchor(src, line, col) || isMatchArmPatternAnchor(src, line, col) {
+	// The element, arm or case after the last allowed one is an error of phase
+	// 3 (12.6), and no arm or case names a generic declaration (4.1, 24.6).
+	in := a.inside()
+	if in.kind == '[' && in.commas >= limitArrayElements || in.owner != "" {
 		return false, nil
 	}
-	switch after[0] {
-	case '(', '[', '{', '.':
-	default:
+	// An identifier ends its line (2.12), so what follows is on the same one.
+	after := bytes.TrimLeft(src[off+len(ident):], " \t")
+	if len(after) == 0 || !strings.ContainsRune("([{.", rune(after[0])) {
 		return false, nil
 	}
-	if strings.HasSuffix(before, "fn ") || strings.HasSuffix(before, "struct ") || strings.HasSuffix(before, "union ") {
+	if a.prev == "fn" || a.prev == "struct" || a.prev == "union" {
 		return false, nil
 	}
-	if m := modPrefixRe.FindStringSubmatch(before); m != nil {
+	if a.prev == "." && modPrefixRe.MatchString(a.prev2+".") {
 		if testRelPath == "" {
 			return false, nil
 		}
-		modPath := filepath.Join(filepath.Dir(filepath.FromSlash(testRelPath)), m[1]+".chi")
-		modSrc, err := os.ReadFile(modPath)
+		modPath := filepath.Join(filepath.Dir(filepath.FromSlash(testRelPath)), a.prev2+".chi")
+		src, err = os.ReadFile(modPath)
 		if err != nil {
 			return false, nil
 		}
-		return hasGenericDecl(modSrc, ident), nil
 	}
-	return hasGenericDecl(src, ident), nil
-}
-
-// hasAnyGenericDecl reports whether src contains a top-level generic
-// declaration of the given kind ("struct" or "union") (24.1).
-func hasAnyGenericDecl(src []byte, kind string) bool {
-	for _, line := range strings.Split(string(src), "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		s := strings.TrimPrefix(line, "pub ")
-		rest, ok := strings.CutPrefix(s, kind+" ")
-		if !ok {
-			continue
-		}
-		i := 0
-		for i < len(rest) && isWordByte(rest[i]) {
-			i++
-		}
-		if i > 0 && i < len(rest) && rest[i] == '[' {
-			return true
-		}
-	}
-	return false
+	return hasGenericDecl(src, ident, "fn", "struct", "union"), nil
 }
 
 // hasAnyGenericDeclInProgram reports whether src or any reachable module of
 // the program at testRelPath contains a top-level generic declaration of the
 // given kind ("struct" or "union") (24.1, 24.6).
 func hasAnyGenericDeclInProgram(src []byte, testRelPath, kind string) bool {
-	if hasAnyGenericDecl(src, kind) {
+	if hasGenericDecl(src, "", kind) {
 		return true
 	}
 	if testRelPath == "" || !isMultiModuleTest(testRelPath) {
@@ -816,7 +702,7 @@ func hasAnyGenericDeclInProgram(src []byte, testRelPath, kind string) bool {
 		return false
 	}
 	for _, m := range modules {
-		if hasAnyGenericDecl(m.src, kind) {
+		if hasGenericDecl(m.src, "", kind) {
 			return true
 		}
 	}
@@ -829,17 +715,17 @@ func hasAnyGenericDeclInProgram(src []byte, testRelPath, kind string) bool {
 // union. Calls, struct literals, and case values are handled by
 // isPhase7GenericUseE9001.
 func isPhase5GenericBodyE9001(src []byte, testRelPath string, line, col int) (bool, error) {
-	before, ident, after, ok, err := genericE9001Anchor(src, line, col)
+	a, ident, _, ok, err := genericE9001Anchor(src, line, col)
 	if err != nil || !ok {
 		return false, err
 	}
-	if strings.HasSuffix(before, ".") && len(before) >= 2 {
-		prev := before[len(before)-2]
-		if isWordByte(prev) || prev == ']' || prev == ')' {
+	if a.prev == "." {
+		if a.prev2 != "" && (isWordByte(a.prev2[0]) || a.prev2 == "]" || a.prev2 == ")") {
 			return hasAnyGenericDeclInProgram(src, testRelPath, "struct"), nil
 		}
+		return false, nil
 	}
-	if ident == "match" && !strings.HasSuffix(before, ".") && strings.HasPrefix(after, " ") {
+	if ident == "match" {
 		return hasAnyGenericDeclInProgram(src, testRelPath, "union"), nil
 	}
 	return false, nil
@@ -2529,6 +2415,9 @@ func TestFmtPhase3ModuleLimitE9001(t *testing.T) {
 	}{
 		{"import_short", "import m1024\n", 1, 8, true, ""},
 		{"import_255_bytes", "import " + id255 + "\n", 1, 8, true, ""},
+		{"import_two_spaces", "import  m1024\n", 1, 9, true, ""},
+		{"import_tab", "import\tm1024\n", 1, 8, true, ""},
+		{"import_wrong_space", "import  m1024\n", 1, 8, false, ""},
 		{"import_256_bytes", "import " + id256 + "\n", 1, 8, false, ""},
 		{"wrong_col", "import m1024\n", 1, 1, false, ""},
 		{"not_import", "let m1024 = 1\n", 1, 8, false, ""},
@@ -2695,6 +2584,7 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		{"accept_struct_lit", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x = Box{v: 1}\n}\n", "", 5, 13, true},
 		{"accept_case_value", "union Tree[T] {\n    Node(T)\n}\nfn main() {\n    let x = Tree.Node(1)\n}\n", "", 5, 13, true},
 		{"accept_through_module", "import g\nfn main() {\n    g.f1(1)\n}\n", modMainPath, 3, 7, true},
+		{"accept_through_module_next_line", "import g\nfn main() {\n    g. // use\n        f1(1)\n}\n", modMainPath, 4, 9, true},
 		{"accept_array_at_element_limit_call", arr65536ElemsCall, "", 5, 14 + 2*(limitArrayElements-1), true},
 		{"accept_array_at_element_limit_lit", arr65536ElemsLit, "", 5, 14 + 2*(limitArrayElements-1), true},
 		{"accept_many_call_args", manyArgsCall, "", 5, 15 + 2*limitArrayElements, true},
@@ -2703,7 +2593,17 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 		{"accept_match_65536_arms_in_arm_body", match65536InArm, "", match65536InArmLine, match65536InArmCol, true},
 		{"accept_match_scrutinee_case_value", "union Big[T] {\n    C1(T)\n}\nfn main() {\n    match Big.C1(0) {\n        Big.C1(_) {}\n    }\n}\n", "", 5, 11, true},
 
+		// The same across spaces, lines and comments (2.12).
+		{"accept_call_space", "fn  g[T](x: T) {}\nfn main() {\n    g (1)\n}\n", "", 3, 5, true},
+		{"accept_type_space", "struct Box[T] {\n    v: T\n}\nfn main() {\n    let x: Box [i32] = zeroed()\n}\n", "", 5, 12, true},
+		{"accept_scrutinee_in_nested_match", "fn g[T](x: T) -> i32 {\n    return 0\n}\nfn main() {\n    match 1 {\n        1 {\n            match g(1) {\n                _ {}\n            }\n        }\n        _ {}\n    }\n}\n", "", 7, 19, true},
+		{"accept_after_match_in_string_and_comment", "fn g[T](x: T) {}\nfn main() {\n    print(\"match {\") // match {\n    g(1)\n}\n", "", 4, 5, true},
+		{"accept_scrutinee_struct_literal", "struct Key[T] {\n    id: T\n}\nfn main() {\n    match find(Key[i32]{id: 1}) {\n        _ {}\n    }\n}\n", "", 5, 16, true},
+
 		// Refusals: limits, anchor shape, declarations, module lookup, non-generic, array element limit.
+		{"refuse_arm_after_struct_literal", "struct Key[T] {\n    id: T\n}\nfn main() {\n    match find(Key[i32]{id: 1}) {\n        Key.A(_) {}\n    }\n}\n", "", 6, 9, false},
+		{"refuse_arm_of_nested_match", "union Big[T] {\n    A(T)\n}\nfn main() {\n    match 1 {\n        1 {\n            match b {\n                Big.A(_) {}\n            }\n        }\n    }\n}\n", "", 8, 17, false},
+		{"refuse_case_named_like_its_union", "union Big[T] {\n    A(T)\n    Big(T)\n}\n", "", 3, 5, false},
 		{"refuse_over_bytes", overBytesSrc, "", 3, 5, false},
 		{"refuse_over_tokens", overTokensSrc, "", 3, 5, false},
 		{"refuse_anchor_digit", "fn f[T](x: T) {}\nfn main() {\n    let x = 1\n}\n", "", 3, 13, false},
@@ -2808,6 +2708,12 @@ func TestFmtPhase5GenericBodyE9001(t *testing.T) {
 		{"accept_pub_union_match", "pub union U[T] {\n    A(T)\n}\nfn main() {\n    match u {\n        U.A(x) {}\n    }\n}\n", "", 5, 5, true},
 		{"accept_field_generic_in_other_module", "import g\nfn main() {\n    let x = a.f\n}\n", modStructPath, 3, 15, true},
 		{"accept_match_generic_in_other_module", "import g\nfn main() {\n    match u {\n        g.U.A(x) {}\n    }\n}\n", modUnionPath, 3, 5, true},
+
+		// The same across spaces, lines and comments (2.12).
+		{"accept_field_next_line", "struct  Box[T] {\n    f: T\n}\nfn main() {\n    let x = a. // field\n        f\n}\n", "", 6, 9, true},
+		{"accept_field_after_space", "struct Box [T] {\n    f: T\n}\nfn main() {\n    let x = a. f\n}\n", "", 5, 16, true},
+		{"accept_match_value_next_line", "union U[T] {\n    A(T)\n}\nfn main() {\n    match\n        u {\n        U.A(x) {}\n    }\n}\n", "", 5, 5, true},
+		{"accept_match_tab", "union U[T] {\n    A(T)\n}\nfn main() {\n    match\tu {\n        U.A(x) {}\n    }\n}\n", "", 5, 5, true},
 
 		// Refusals: limits, no generic decl, wrong anchor shape, nearest neighbors fmt refuses.
 		{"refuse_over_bytes", overBytesSrc, "", 5, 15, false},
