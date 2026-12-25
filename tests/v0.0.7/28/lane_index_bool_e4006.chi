@@ -1,0 +1,6 @@
+// rule: 28.3, 6.12
+// expect: compile-error E4006 line 5 column 14
+fn main() {
+    let v: f32x8 = zeroed()
+    let x = v[true]
+}
