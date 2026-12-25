@@ -150,6 +150,11 @@ type soaSliceView struct {
 	totalSize int64 // total size of soa [length]T; 0 when length == 0
 }
 
+type soaColKey struct {
+	sv    *soaSliceView
+	field int
+}
+
 type poolSlot struct {
 	gen  uint32
 	row  uint32
@@ -529,6 +534,9 @@ func (p placeRef) borrowRec(isMut bool) borrowRec {
 		return mapKeysBorrowRec(p.ref.(*mapObj), isMut)
 	case TyMapValues:
 		return mapValuesBorrowRec(p.ref.(*mapObj), isMut)
+	case TySoaColumn:
+		internalf("unexpected direct borrowRec for column place")
+		return borrowRec{}
 	case TyStruct:
 		if p.typ.IsPoolStruct {
 			return poolStructBorrowRec(p.ref.(*poolStructObj), isMut)
@@ -1531,7 +1539,7 @@ func makeTempSlice(pt, argTyp *Type, v Value) localSlot {
 }
 
 func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, borrowRec) {
-	if p.soaLen > 0 {
+	if p.soaLen > 0 && p.typ.Kind != TySoaColumn {
 		internalf("cannot borrow element of column array or slice")
 	}
 	if isMut && p.readOnly {
@@ -1638,6 +1646,45 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 			}
 			sv := m.valsSlice()
 			return localSlot{ref: sv}, mapValuesBorrowRec(m, isMut)
+		case TySoaColumn:
+			var sv *sliceView
+			var rec borrowRec
+			if soaSV, ok := p.ref.(*soaSliceView); ok {
+				checkRef(TySoaSlice, soaSV)
+				sv = &sliceView{
+					mem:      soaSV.mem,
+					off:      p.off,
+					elemType: p.typ.Elem,
+					length:   p.soaLen,
+					readOnly: p.readOnly,
+				}
+				if p.soaLen > 0 {
+					rec = sliceBorrowRec(sv, isMut)
+				} else {
+					rec = borrowRec{isMut: isMut, obj: soaColKey{sv: soaSV, field: int(p.soaIndex)}}
+				}
+			} else {
+				p.checkBytePlace("access to", true)
+				sv = &sliceView{
+					mem:      p.mem,
+					off:      p.off,
+					elemType: p.typ.Elem,
+					length:   p.soaLen,
+					readOnly: p.readOnly,
+				}
+				end := p.off + p.soaLen*p.typ.Elem.Size
+				if p.soaLen == 0 {
+					end = p.off + 1
+				}
+				rec = borrowRec{
+					isMut: isMut,
+					obj:   sv,
+					mem:   p.mem,
+					start: p.off,
+					end:   end,
+				}
+			}
+			return localSlot{ref: sv, readOnly: p.readOnly}, rec
 		default:
 			internalf("cannot borrow type kind %d as slice", p.typ.Kind)
 			return localSlot{}, borrowRec{}

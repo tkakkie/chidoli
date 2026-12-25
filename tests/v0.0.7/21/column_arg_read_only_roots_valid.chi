@@ -1,0 +1,35 @@
+// rule: 21.10, 3.9, 6.20
+// expect: run
+// stdout:
+// 1
+// 3
+// 3
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn total(xs: ref []f32) -> f32 {
+    var sum: f32 = 0.0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    return sum
+}
+
+fn by_value(ps: soa [2]Dot) -> f32 {
+    return total(ps.x)
+}
+
+fn main() {
+    let ps: soa [2]Dot = filled(Dot{x: 1.5, vx: 0.5})
+    print(total(ps.vx))
+    print(by_value(copy(ps)))
+    match Some(copy(ps)) {
+        Some(qs) {
+            print(total((qs).x))
+        }
+        None {}
+    }
+}

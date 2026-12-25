@@ -1,0 +1,22 @@
+// rule: 21.10, 6.12, 11.2
+// expect: stop R0201 line 17 column 13
+// stdout:
+// 2.5
+// end
+struct Dot {
+    tag: u8
+    x: f32
+    vx: f32
+}
+
+let fixed: soa [3]Dot = filled(Dot{tag: 7, x: 1.5, vx: 2.5})
+
+fn read_past(xs: ref []f32) {
+    print(xs[2])
+    let idx: i64 = xs.len + clock_ns()
+    print(xs[idx])
+}
+
+fn main() {
+    read_past(fixed.vx)
+}
