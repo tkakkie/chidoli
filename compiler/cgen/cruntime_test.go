@@ -81,7 +81,7 @@ func TestRuntimeParts(t *testing.T) {
 				trace.Hash = strings.Repeat("a", 64)
 			}
 			var out strings.Builder
-			if _, diagnostic, err := trace.Translate(tree, path, false, &out); diagnostic != nil || err != nil {
+			if _, diagnostic, err := trace.Translate(tree, path, false, nil, &out); diagnostic != nil || err != nil {
 				t.Fatalf("translate: %v, %v", diagnostic, err)
 			}
 			before, after, ok := strings.Cut(out.String(), "void chdu_main(void) {")

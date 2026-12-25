@@ -36,7 +36,7 @@ fn main() {
 		hash := strings.Repeat(fmt.Sprint(i), 64)
 		for j, trace := range []Recording{{}, {Hash: hash}, {Hash: hash, Replay: true}} {
 			var code strings.Builder
-			if _, diagnostic, err := trace.Translate(tree, "noalloc.chi", false, &code); diagnostic != nil || err != nil {
+			if _, diagnostic, err := trace.Translate(tree, "noalloc.chi", false, nil, &code); diagnostic != nil || err != nil {
 				t.Fatalf("translate: %v, %v", diagnostic, err)
 			}
 			codes[i][j] = code.String()

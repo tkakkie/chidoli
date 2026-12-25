@@ -100,7 +100,7 @@ fn main() {}
 	}
 	var code strings.Builder
 	code.WriteString("#define main chidoli_original_main\n")
-	if _, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code); ds != nil || err != nil {
+	if _, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, nil, &code); ds != nil || err != nil {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}
 	// Let the real run-time stop end the child, then inspect the shared
@@ -359,7 +359,7 @@ func translateStackSource(t *testing.T, source string) (string, cgen.StackFrames
 		t.Fatal(d.Format("lanes.chi"))
 	}
 	var code bytes.Buffer
-	frames, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, &code)
+	frames, ds, err := (cgen.Recording{}).Translate(tree, "lanes.chi", false, nil, &code)
 	if ds != nil || err != nil {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}

@@ -128,7 +128,7 @@ func TestVectorCompoundStackFrame(t *testing.T) {
 		t.Fatal(d.Format("vectors.chi"))
 	}
 	var code bytes.Buffer
-	frames, ds, err := cgen.Recording{}.Translate(tree, "vectors.chi", false, &code)
+	frames, ds, err := cgen.Recording{}.Translate(tree, "vectors.chi", false, nil, &code)
 	if ds != nil || err != nil {
 		t.Fatalf("translate: %v, %v", ds, err)
 	}
