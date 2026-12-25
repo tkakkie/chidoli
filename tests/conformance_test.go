@@ -1303,6 +1303,9 @@ func waitOutput(ctx context.Context, ioDone <-chan struct{}, ioEnd *time.Time, w
 	}
 	select {
 	case <-ioDone:
+		if ioEnd.IsZero() {
+			panic("the output pipes closed without a time")
+		}
 		deadline, _ := ctx.Deadline()
 		return outputLate(*ioEnd, waitEnd, delay, deadline)
 	default:

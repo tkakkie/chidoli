@@ -1787,11 +1787,27 @@ func TestRunnerOutputLate(t *testing.T) {
 		ioDone := make(chan struct{})
 		close(ioDone)
 		ioEnd := start.Add(tc.ioEnd)
-		timedOut, waitExpired := waitOutput(ctx, ioDone, &ioEnd, start.Add(100*ms), tc.delay)
-		cancel()
-		if timedOut != tc.timedOut || waitExpired != tc.waitExpired {
-			t.Errorf("%s: timed out %t, delay ended %t; want %t, %t", tc.name, timedOut, waitExpired, tc.timedOut, tc.waitExpired)
+		// Which of the ended waits is seen first is random, so look repeatedly.
+		for range 20 {
+			timedOut, waitExpired := waitOutput(ctx, ioDone, &ioEnd, start.Add(100*ms), tc.delay)
+			if timedOut != tc.timedOut || waitExpired != tc.waitExpired {
+				t.Errorf("%s: timed out %t, delay ended %t; want %t, %t", tc.name, timedOut, waitExpired, tc.timedOut, tc.waitExpired)
+				break
+			}
 		}
+		cancel()
+	}
+
+	// The pipes are still open when a limit ends.
+	var ioEnd time.Time
+	open := make(chan struct{})
+	ctx, cancel := context.WithDeadline(context.Background(), start)
+	defer cancel()
+	if timedOut, waitExpired := waitOutput(ctx, open, &ioEnd, start, time.Hour); !timedOut || waitExpired {
+		t.Errorf("open at the deadline: timed out %t, delay ended %t; want true, false", timedOut, waitExpired)
+	}
+	if timedOut, waitExpired := waitOutput(context.Background(), open, &ioEnd, start, ms); timedOut || !waitExpired {
+		t.Errorf("open after the delay: timed out %t, delay ended %t; want false, true", timedOut, waitExpired)
 	}
 }
 
