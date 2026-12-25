@@ -42,9 +42,8 @@ agent run with no judgment; `judgment` means a decision.
 | 2026-12-17 | — | judgment | Asked for a `human/` branch that changes `.github/workflows/labels.yml`, so that adding the role label no longer removes others such as `needs-human` (#253, A) |
 | 2026-12-17 | — | judgment | Approved #259 (the supervision of agent runs in Go) |
 | 2026-12-18 | — | judgment | Asked for this log to be brought up to date, with a larger size limit for it |
-| 2026-12-23 | v0.0.6 | judgment | Confirmed the syntax of v0.0.6 (#664, all seven questions A; D31) and said when to judge D11: once the specification is settled, before resources are implemented; approved #663 and #666 and asked for their merge |
-| 2026-12-23 | v0.0.6 | judgment | Decided the eleventh workflow review (#665: 1 yes, 2B): the subagent that reads only the diff is adopted in tier M on `test/`; tests stay held back in v0.0.6, with the effort measured as far as possible, and are judged again at its end |
-| 2026-12-23 | v0.0.6 | judgment | Decided the twelfth workflow review (#697, A): from the next version on, Antigravity also reads a `spec/` pull request that adds a new top-level section with at least one new rule; asked that the next workflow review look at what this finds and what it uses of Antigravity's allowance |
-| 2026-12-25 | v0.0.6 | judgment | Accepted v0.0.6 (#813), approved moving #790 to #794 to v0.0.7 and asked for its development to begin |
 | 2026-12-25 | v0.0.7 | judgment | Confirmed the syntax of v0.0.7 (#818, all seven questions A; D32), and asked for this record, the update of the roadmap, the specification and the optimization |
 | 2026-12-25 | v0.0.7 | judgment | Decided the thirteenth workflow review (#817: 1A, 2A): tests are no longer held back from the implementer; the slowest CI job is split if at least 5 of the next 40 timed pull-request runs take over 300 s |
+| 2026-12-25 | v0.0.7 | judgment | Approved #822 (D32) and #824 (tests are no longer held back) |
+| 2026-12-25 | v0.0.7 | judgment | Decided #112 (A): no new wrapping integer type, since the functions for wrapping arithmetic exist and the safety of integer arithmetic and the brevity of the specification are to be kept; the goals of D19 are still measured and reported, checks proved needless are still removed, and a type is considered again if a concrete need arises; asked that the issue be closed and the freeze of the specification go on |
+| 2026-12-25 | v0.0.7 | judgment | Agreed to a `human/` pull request that archives the rows of v0.0.6 and says in the README that it is accepted |
