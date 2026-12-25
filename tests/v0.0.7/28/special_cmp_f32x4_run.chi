@@ -1,0 +1,47 @@
+// rule: 28.2, 22.1
+// expect: run
+// stdout:
+// false
+// false
+// false
+// true
+// true
+// true
+// true
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// true
+// false
+// false
+// false
+// false
+// false
+// false
+// false
+// true
+// end
+fn show_mask4(m: boolx4) {
+    for k in 0..4 {
+        print(m[k])
+    }
+}
+
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let nan: f32 = z / z
+    let a = load4([nan, 1.0, nan, nz], 0)
+    let b = load4([1.0, nan, nan, z], 0)
+    show_mask4(a == b)
+    show_mask4(a != b)
+    show_mask4(a < b)
+    show_mask4(a <= b)
+    show_mask4(a > b)
+    show_mask4(a >= b)
+}

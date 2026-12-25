@@ -1,0 +1,81 @@
+// rule: 21.10, 28.4
+// expect: run
+// stdout:
+// 1.5
+// 2.5
+// 3.5
+// 104.5
+// 105.5
+// 106.5
+// 107.5
+// 118.5
+// 119.5
+// 120.5
+// 121.5
+// 21
+// 31
+// 104.5
+// 105.5
+// 106.5
+// 107.5
+// 108.5
+// 109.5
+// 110.5
+// 111.5
+// 21.5
+// 22.5
+// 23.5
+// 204.5
+// 205.5
+// 206.5
+// 207.5
+// 218.5
+// 219.5
+// 220.5
+// 221.5
+// end
+struct Dot {
+    tag: u8
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [11]Dot = zeroed()
+    for i in 0..ps.len {
+        ps[i] = Dot{tag: u8(21 + i), x: f32(i) + 1.5, vx: f32(i) + 101.5}
+    }
+
+    // Last valid unaligned start for width 8 on length 11 is 3.
+    let v8 = load8(ps.vx, 3)
+    store8(mut ps.x, 3, v8)
+    // Last valid unaligned start for width 4 on length 11 is 7.
+    let bump4: f32x4 = filled(10.0)
+    let tail4 = load4(ps.x, 7) + bump4
+    store4(mut ps.x, 7, tail4)
+
+    for i in 0..ps.len {
+        print(ps[i].x)
+    }
+    print(ps[0].tag)
+    print(ps[10].tag)
+
+    // Nested load8 inside store8 on different columns.
+    store8(mut ps.x, 3, load8(ps.vx, 3))
+    for i in 3..11 {
+        print(ps[i].x)
+    }
+
+    arena a(256) {
+        var sl: soa []Dot = alloc_zeroed(mut a, 11)
+        for i in 0..sl.len {
+            sl[i] = Dot{tag: u8(41 + i), x: f32(i) + 21.5, vx: f32(i) + 201.5}
+        }
+        store8(mut sl.x, 3, load8(sl.vx, 3))
+        let sl_tail = load4(sl.x, 7) + bump4
+        store4(mut sl.x, 7, sl_tail)
+        for i in 0..sl.len {
+            print(sl[i].x)
+        }
+    }
+}

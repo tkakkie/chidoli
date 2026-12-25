@@ -1,0 +1,81 @@
+// rule: 28.2, 7.3, 6.18
+// expect: run
+// stdout:
+// true
+// false
+// false
+// false
+// true
+// false
+// false
+// true
+// true
+// true
+// true
+// false
+// true
+// true
+// true
+// true
+// false
+// false
+// true
+// true
+// false
+// true
+// false
+// false
+// true
+// false
+// false
+// false
+// true
+// false
+// false
+// true
+// true
+// true
+// true
+// false
+// true
+// true
+// true
+// true
+// 55
+// false
+// true
+// false
+// false
+// false
+// false
+// true
+// false
+// end
+fn pick() -> i64 {
+    print(55)
+    return 1
+}
+
+fn show_mask8(m: boolx8) {
+    for k in 0..8 {
+        print(m[k])
+    }
+}
+
+fn main() {
+    let z: f32x8 = zeroed()
+    let m = load8([1.0, 1.0, -1.0, -1.0, 1.0, -1.0, 1.0, 1.0], 0) > z
+    let n = load8([1.0, -1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0], 0) > z
+    show_mask8(m & n)
+    show_mask8(m | n)
+    show_mask8(~m)
+    var a = m
+    a &= n
+    show_mask8(a)
+    var b = m
+    b |= n
+    show_mask8(b)
+    var arr: [2]boolx8 = [zeroed(), m]
+    arr[pick()] &= ~n
+    show_mask8(arr[1])
+}

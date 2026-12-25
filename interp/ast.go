@@ -361,6 +361,7 @@ type FieldExpr struct {
 	IsRows      bool
 	IsMapKeys   bool
 	IsMapValues bool
+	IsSoaCol    bool
 	IsSwizzle   bool
 	Swizzle     [4]uint8
 	SwizzleLen  int
@@ -420,6 +421,13 @@ const (
 	CallSqrt
 	CallAllocMap
 	CallPut
+	CallLoad4
+	CallLoad8
+	CallStore4
+	CallStore8
+	CallAnyOf
+	CallAllOf
+	CallCountOf
 	callKindEnd
 )
 

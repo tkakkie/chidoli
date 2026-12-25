@@ -65,7 +65,8 @@ func writeTypeKey(b *strings.Builder, t *Type) {
 		panic("typeKey on nil type")
 	}
 	switch t.Kind {
-	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena:
+	case TyI8, TyI16, TyI32, TyI64, TyU8, TyU16, TyU32, TyU64, TyF32, TyF64, TyBool, TyStr, TyArena,
+		TyF32x4, TyF32x8, TyBoolx4, TyBoolx8:
 		b.WriteString(t.Name)
 	case TyDistinct, TyResource:
 		b.WriteString(qualModName(t.ModName, t.Name))
@@ -164,7 +165,7 @@ func (c *checker) writeTypeExprKey(b *strings.Builder, te TypeExpr, env map[stri
 				b.WriteString(tb.key)
 				return
 			}
-			if PrimitiveType(t.Name) != nil || t.Name == "str" || t.Name == "Arena" || VectorType(t.Name) != nil {
+			if PrimitiveType(t.Name) != nil || t.Name == "str" || t.Name == "Arena" || VectorType(t.Name) != nil || LanesOrMaskType(t.Name) != nil {
 				b.WriteString(t.Name)
 				return
 			}
@@ -791,7 +792,7 @@ func (c *checker) settleTypeParams(decl any, declMod *Module, typeParams []strin
 					switch raw.Kind {
 					case TySlice:
 						argTyp = raw
-					case TyArray, TyList, TyPoolRows, TyMapValues:
+					case TyArray, TyList, TyPoolRows, TyMapValues, TySoaColumn:
 						argTyp = c.recordType(NewSliceType(raw.Elem))
 					case TyMapKeys:
 						if mode == ModeMut {

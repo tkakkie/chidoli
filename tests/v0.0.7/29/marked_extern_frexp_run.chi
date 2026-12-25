@@ -1,0 +1,20 @@
+// rule: 29.1, 29.4, 27.2
+// expect: run
+// stdout:
+// 0.75
+// 3
+// end
+@noalloc
+extern "frexp" fn split_exp(x: f64, exp: mut i32) -> f64
+
+@noalloc
+fn run_split(x: f64) {
+    var exp: i32 = 0
+    let m = split_exp(x, mut exp)
+    print(m)
+    print(exp)
+}
+
+fn main() {
+    run_split(6.0)
+}

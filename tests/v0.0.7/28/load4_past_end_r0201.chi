@@ -1,0 +1,7 @@
+// rule: 28.4, 11.2
+// expect: stop R0201 line 5 column 13
+fn main() {
+    let xs: [6]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let v = load4(xs, 3)
+    print(v[0])
+}

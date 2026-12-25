@@ -1,0 +1,45 @@
+// rule: 21.10, 21.6, 24.4
+// expect: run
+// stdout:
+// 0
+// 0
+// 0
+// 0
+// 0
+// 0
+// true
+// true
+// end
+struct Dot {
+    x: f32
+    ch: u8
+}
+
+fn ref_len(xs: ref []f32) -> i64 {
+    return xs.len
+}
+
+fn mut_len(xs: mut []f32) -> i64 {
+    return xs.len
+}
+
+fn gen_len[T](xs: ref []T) -> i64 {
+    return xs.len
+}
+
+fn main() {
+    let z: i64 = clock_ns()
+    var arr: soa [0]Dot = zeroed()
+    print(ref_len((arr.x)))
+    print(mut_len(mut arr.x))
+    print(gen_len(arr.x))
+
+    arena a(0) {
+        var sl: soa []Dot = alloc_zeroed(mut a, z)
+        print(ref_len((sl.x)))
+        print(mut_len(mut sl.x))
+        print(gen_len(sl.x))
+        print(is_utf8(arr.ch))
+        print(is_utf8(sl.ch))
+    }
+}

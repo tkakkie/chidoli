@@ -1,0 +1,60 @@
+// rule: 21.10, 8.7, 21.2
+// expect: run
+// stdout:
+// 101
+// 5.5
+// 7.5
+// 9.5
+// 1
+// 2
+// 3
+// 202
+// 16.5
+// 19.5
+// 22.5
+// 4
+// 5
+// 6
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    id: i32
+    cells: soa [3]Cell
+}
+
+fn add_kinds(dst: mut []f32, src: ref []u8) {
+    for k in 0..dst.len {
+        dst[k] += f32(src[k])
+    }
+}
+
+fn main() {
+    var ps: soa [2]Chunk = zeroed()
+    ps[0].id = 101
+    ps[0].cells[0] = Cell{heat: 1.5, kind: 1}
+    ps[0].cells[1] = Cell{heat: 2.5, kind: 2}
+    ps[0].cells[2] = Cell{heat: 3.5, kind: 3}
+    ps[1].id = 202
+    ps[1].cells[0] = Cell{heat: 12.5, kind: 4}
+    ps[1].cells[1] = Cell{heat: 14.5, kind: 5}
+    ps[1].cells[2] = Cell{heat: 16.5, kind: 6}
+
+    let i: i64 = 0
+    let j: i64 = 1
+    add_kinds(mut ps[i].cells.heat, ps[j].cells.kind)
+    add_kinds(mut ps[j].cells.heat, ps[j].cells.kind)
+
+    for c in 0..ps.len {
+        print(ps[c].id)
+        for k in 0..ps[c].cells.len {
+            print(ps[c].cells[k].heat)
+        }
+        for k in 0..ps[c].cells.len {
+            print(ps[c].cells[k].kind)
+        }
+    }
+}

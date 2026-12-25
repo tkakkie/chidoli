@@ -1,0 +1,7 @@
+// rule: 28.4, 11.2
+// expect: stop R0201 line 6 column 5
+fn main() {
+    var xs: [6]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]
+    let v: f32x4 = filled(9.0)
+    store4(mut xs, 9223372036854775807, v)
+}

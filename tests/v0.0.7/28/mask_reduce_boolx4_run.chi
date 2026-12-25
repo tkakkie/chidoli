@@ -1,0 +1,43 @@
+// rule: 28.5
+// expect: run
+// stdout:
+// false
+// false
+// 0
+// true
+// false
+// 1
+// true
+// false
+// 1
+// true
+// false
+// 1
+// true
+// false
+// 1
+// true
+// false
+// 2
+// true
+// true
+// 4
+// end
+fn report(m: boolx4) {
+    print(any_of(m))
+    print(all_of(m))
+    print(count_of(m))
+}
+
+fn main() {
+    let z: f32x4 = zeroed()
+    let none: boolx4 = zeroed()
+    let all: boolx4 = filled(true)
+    report(none)
+    report(load4([1.0, 0.0, 0.0, 0.0], 0) > z)
+    report(load4([0.0, 1.0, 0.0, 0.0], 0) > z)
+    report(load4([0.0, 0.0, 1.0, 0.0], 0) > z)
+    report(load4([0.0, 0.0, 0.0, 1.0], 0) > z)
+    report(load4([1.0, 0.0, 1.0, 0.0], 0) > z)
+    report(all)
+}

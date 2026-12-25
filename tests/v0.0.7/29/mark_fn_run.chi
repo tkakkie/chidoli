@@ -1,0 +1,14 @@
+// rule: 29.1, 29.2
+// expect: run
+// stdout:
+// 4
+// end
+@noalloc
+fn half(n: i64) -> i64 {
+    return n / 2
+}
+
+@noalloc
+fn main() {
+    print(half(8))
+}

@@ -49,6 +49,7 @@ const (
 	TokSoa
 	TokImport
 	TokPub
+	TokAtNoalloc
 
 	// Operators and punctuation (2.9)
 	TokPlus
@@ -132,7 +133,7 @@ func insertsNL(k TokenKind) bool {
 	switch k {
 	case TokIdent, TokInt, TokFloat, TokString, TokTrue, TokFalse,
 		TokBreak, TokContinue, TokReturn,
-		TokRParen, TokRBracket, TokRBrace, TokQuestion:
+		TokRParen, TokRBracket, TokRBrace, TokQuestion, TokAtNoalloc:
 		return true
 	case TokEOF, TokNL,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokAnd, TokOr, TokNot,
@@ -186,6 +187,18 @@ func Lex(src []byte) ([]Token, error) {
 		}
 
 		pos := Pos{Line: line, Col: col}
+
+		if c == '@' {
+			const mark = "@noalloc"
+			if i+len(mark) <= n && string(src[i:i+len(mark)]) == mark &&
+				(i+len(mark) == n || !(isAlpha(src[i+len(mark)]) || isDigit(src[i+len(mark)]) || src[i+len(mark)] == '_')) {
+				emit(TokAtNoalloc, mark, pos)
+				i += len(mark)
+				col += len(mark)
+				continue
+			}
+			return nil, fmt.Errorf("unexpected character %q at %d:%d", c, line, col)
+		}
 
 		if c == '"' {
 			val, nextI, nextCol, err := lexString(src, i, line, col)

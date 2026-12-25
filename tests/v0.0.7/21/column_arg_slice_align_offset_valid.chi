@@ -1,0 +1,50 @@
+// rule: 21.10, 21.6, 21.2
+// expect: run
+// stdout:
+// 99
+// 99
+// 13
+// 24
+// 35
+// 12.25
+// 24.5
+// 36.75
+// end
+struct Entry {
+    tag: u8
+    val: f64
+}
+
+fn add_tags(dst: mut []f64, src: ref []u8) {
+    for i in 0..dst.len {
+        dst[i] += f64(src[i])
+    }
+}
+
+fn bump_tags(xs: mut []u8, by: u8) {
+    for i in 0..xs.len {
+        xs[i] += by
+    }
+}
+
+fn main() {
+    arena a(256) {
+        var pad: []u8 = alloc_filled(mut a, 5, 99)
+        var ps: soa []Entry = alloc_zeroed(mut a, 3)
+        ps[0] = Entry{tag: 11, val: 1.25}
+        ps[1] = Entry{tag: 22, val: 2.5}
+        ps[2] = Entry{tag: 33, val: 3.75}
+
+        add_tags(mut ps.val, ps.tag)
+        bump_tags(mut ps.tag, 2)
+
+        print(pad[0])
+        print(pad[4])
+        for i in 0..ps.len {
+            print(ps[i].tag)
+        }
+        for i in 0..ps.len {
+            print(ps[i].val)
+        }
+    }
+}

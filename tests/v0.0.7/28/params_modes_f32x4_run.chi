@@ -1,0 +1,45 @@
+// rule: 28.1, 6.19, 6.20
+// expect: run
+// stdout:
+// 3
+// 6
+// 11
+// 14
+// false
+// true
+// false
+// true
+// end
+fn add_val(a: f32x4, b: ref f32x4) -> f32x4 {
+    return a + b
+}
+
+fn add_in_place(dst: mut f32x4, delta: ref f32x4) {
+    dst += delta
+}
+
+fn flip_mask(m: mut boolx4, keep: ref boolx4) -> boolx4 {
+    m = ~m
+    return m & keep
+}
+
+fn main() {
+    var v = load4([1.0, 2.0, 3.0, 4.0], 0)
+    let d = load4([2.0, 2.0, 2.0, 2.0], 0)
+    let s = add_val(v, d)
+    print(s[0])
+    print(s[3])
+
+    add_in_place(mut v, filled(10.0))
+    print(v[0])
+    print(v[3])
+
+    let z: f32x4 = zeroed()
+    var m = load4([1.0, -1.0, 1.0, -1.0], 0) > z
+    let keep: boolx4 = filled(true)
+    let res = flip_mask(mut m, keep)
+    print(m[0])
+    print(m[1])
+    print(res[0])
+    print(res[1])
+}

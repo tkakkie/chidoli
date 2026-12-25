@@ -1,0 +1,18 @@
+// rule: 28.1, 5.5, 10.5
+// expect: run
+// stdout:
+// 3
+// true
+// end
+fn main() {
+    arena a(20) {
+        let pad: []u8 = alloc_zeroed(mut a, 1)
+        let xs: []f32x4 = alloc_filled(mut a, 1, filled(3.0))
+        print(xs[0][3])
+    }
+    arena b(20) {
+        let pad: []u8 = alloc_zeroed(mut b, 1)
+        let ms: []boolx4 = alloc_filled(mut b, 1, filled(true))
+        print(ms[0][3])
+    }
+}
