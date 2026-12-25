@@ -32,6 +32,7 @@ fn leaf(x: i64) -> i64 {
 		{"defined-after-call", "fn main() {\n    leaf()\n}\n\nfn leaf() {}\n", "chdu_leaf"},
 		{"chain", "fn leaf() {}\n\nfn mid() {\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf"},
 		{"recursion", "fn f(n: i64) {\n    f(n)\n}\n\nfn main() {}\n", ""},
+		{"main-called", "fn main() {}\n\nfn other() {\n    main()\n}\n", ""},
 		{"main-only", "fn main() {}\n", ""},
 		{"argument", "fn leaf(x: i64) -> i64 {\n    return x\n}\n\nfn f(x: i64) {\n    print(x)\n}\n\nfn main() {\n    f(leaf(1))\n}\n", "chdu_f chdu_leaf"},
 		{"name-in-text", "fn leaf() {}\n\nfn main() {\n    print(\"chdu_leaf(\")\n    leaf()\n}\n", "chdu_leaf"},
