@@ -10,7 +10,7 @@
 | `copy(x)` | see 9.4 | A copy of `x` |
 | `zeroed()` | expected type `T`, a value type (5.9) | A value of `T` with every integer `0`, every float `+0.0`, every `bool` `false`, and the first case of every union, `Option` and `Result` (5.16) |
 | `Some(x)`, `None`, `Ok(x)`, `Err(x)`, `ok_or(o, e)` | see 5.14 | The values of `Option` and `Result` |
-| `filled(v)` | expected type `[N]E` or `soa [N]E` (21.5), `v: E`; lanes and masks: 28.1 | Evaluates `v` once, also when `N` is 0, then returns an array whose every element is `v` |
+| `filled(v)` | expected type `[N]E` or `soa [N]E` (21.5), `v: E`; lanes and masks: 28.1 | Evaluates `v` once, also when `N` is 0, then returns an array whose every element, or lanes of which each, is `v` |
 | `alloc_zeroed(mut a, n)` | expected type `[]E` or `soa []E` (21.6); `a: mut Arena`, `n: i64` | A slice of `n` new elements, each the `zeroed()` of `E` (10.5) |
 | `alloc_filled(mut a, n, v)` | expected type `[]E` or `soa []E` (21.6); `a: mut Arena`, `n: i64`, `v: E` | Evaluates `v` once, also when `n` is 0, then gives a slice of `n` new elements that are all `v` (10.5) |
 | `alloc_list(mut a, n)` | expected type `List[E]`; `a: mut Arena`, `n: i64` | An empty list with the capacity `n` (10.5) |
