@@ -412,7 +412,9 @@ func (c *checker) recordColumnIndex(n *ast.Index, base, index expression) {
 
 // Without optimization each copy of a body has its own storage for temporary
 // values, while the cost of 11.3 counts the source once. Most parts of a body
-// stay below the limit of 11.8 even in two copies. Column fields and small
+// stay below the limit of 11.8 even in two copies. Checked conversions from a
+// float to an integer, select of one-byte values and the negation of an i8 do
+// not if there are many, and are not counted yet. Column fields and small
 // whole elements are transferred without calls. Larger whole elements
 // contribute more to the cost of 11.3, leaving room for helper arguments.
 // Loops emitted twice share this budget. Their extra storage must leave room

@@ -51,7 +51,11 @@ func TestColumnBudgetFrames(t *testing.T) {
 		}
 	}
 
-	const prelude = `fn nop() {}
+	rows = append(rows, row{"narrow-swizzle", "Vec2", "Vec2{x: 1.0, y: 2.0}", "ps[i].v = wide.xy", ""})
+
+	const prelude = `let wide: Vec4 = Vec4{x: 1.0, y: 2.0, z: 3.0, w: 4.0}
+
+fn nop() {}
 
 fn take1(a: u8) {}
 
@@ -68,6 +72,8 @@ extern "ext1" fn ext1(a: u8)
 extern "ext3" fn ext3(a: u8, b: u8, c: u8)
 
 `
+	// The calls before the loop have made the shared slots, so these rows guard
+	// the slots; TestColumnLoopEligibility guards how calls are counted.
 	for _, stmt := range []string{"nop()", "ext0()"} {
 		rows = append(rows, row{stmt, "u8", "1", stmt, ""})
 	}
