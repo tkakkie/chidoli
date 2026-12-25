@@ -26,7 +26,11 @@ Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
 
 Every measured `chidoli build` passes `--no-cache` (15.7) so no build
-is reused (12.9).
+is reused (12.9). Earlier outputs are removed before each measured run
+(outside the timed part), and every successful build must produce a new,
+non-empty executable and, with `--emit-c`, a non-empty regular C file.
+Compile-error runs (2a and 2b) set `CC` to a stand-in that leaves a marker
+and fail if the C compiler is invoked.
 
 ## Running
 
@@ -72,7 +76,10 @@ go test ./bench/...
   the larger IQR; it is re-measured once and is a regression only if it counts
   again and both slowdowns are at least 10% of the baseline median
   ([`docs/design/compile-time.md`](../docs/design/compile-time.md)).
-  Baseline items that fail report `no baseline`.
+  Baseline items that fail in the first measurement report `no baseline`; a
+  baseline that worked in the first measurement and fails during slowdown re-measurement keeps the
+  first result in the report (`slowdown (re-measurement failed)`) and is a
+  measurement failure (exit `2`).
 - `-scale`: multiply time targets (never item 4 ratios) by
   `calibration time / referenceCalibration`, and divide the throughput target
   of item 1 by it. Without it, absolute targets are used and the calibration
@@ -109,8 +116,8 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | --- | --- | --- |
 | 1 | Front end: `BenchmarkFrontEnd` of `./compiler` (Program 1,000, 5,000, 10,000 and 50,000 lines; LongFunction 300 and 3,000 lines), median and IQR of the lines per second of each run, with lines counted by `gen.Measure` (LongFunction 300 has 319), and of the allocated bytes per run (recorded, no target) | 200,000 lines/s |
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
-| 2a | Start-up: `chidoli build` on a file whose first token is a lexical error | 20 ms |
-| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its error on the right line | 100 ms |
+| 2a | Start-up: `chidoli build` on a file whose first token is a lexical error, without invoking `CC` | 20 ms |
+| 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its `E4001` error at the exact line and column and without invoking `CC` | 100 ms |
 | 3 | Full `chidoli build` (including C compilation) of Appendices A to F (C and F with `--link`), G (v0.0.7), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, Modules 10,000 (three modules with `--link`), and Lanes 1,000 | G 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
 | 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (of all modules), across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, Modules 10,000, and Lanes 1,000 | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
@@ -119,73 +126,5 @@ Exit codes (the built binary; `go run` itself exits `1`):
 
 ## Run-time workloads
 
-Each workload has three versions doing the same computation on the same data
-layout: `.chi`, `_checked.c` (hand-written C with `__builtin_*_overflow`,
-division/remainder, and bounds checks), and `_unchecked.c` (hand-written C
-without checks). Inputs depend on a runtime `bias` derived from the monotonic
-clock so the optimizer cannot precompute the work. Each program runs 50
-warm-up frames and 1,000 measured frames, and prints each frame's nanoseconds
-and a checksum of every element outside the timed region.
-
-The first four workloads (`particles_aos`, `particles_soa`, `integers`,
-`collision`) are kept from v0.0.1 and use the stack only. `slices` measures
-v0.0.2 slice parameters over arena-allocated memory; `handles`, `spawn`,
-`large_structs`, and `frame_arena` measure v0.0.4 pools, handles, lists, and
-per-frame arena reuse; `particles_columns` measures v0.0.5 columns.
-
-| Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
-| --- | --- | ---: | ---: | ---: |
-| `particles_aos` | Appendix A particle update over `[count]Particle` (4 `f32` fields) | 1,000,000 | 1.05x | 1.10x |
-| `particles_soa` | Same particle update over four `[count]f32` arrays | 1,000,000 | 1.05x | 1.10x |
-| `integers` | Integer aggregation with checked `+`, `*`, and indexing | 500,000 | 1.05x | 1.50x |
-| `collision` | Pairwise float distance checks with bounce branches and hit counters | 2,000 | 1.05x | 1.50x |
-| `slices` | `axpy` and 3-point `smooth3` over two arena-allocated `[]f32` slices | 1,000,000 | 1.05x | 1.10x |
-| `handles` | Pseudo-random `get` lookups on a `Pool[Item]` with 25% stale handles (free and reused slots) | 400,000 | 1.05x | 1.50x |
-| `spawn` | Mass `remove` and `insert` of 25% of a `Pool[Entity]` in mixed slot order, then row update | 160,000 | 1.05x | 1.50x |
-| `large_structs` | `get`, field updates, and `set` of 224-byte structs by handle in shuffled order | 64,000 | 1.05x | 1.50x |
-| `frame_arena` | Per-frame `arena` with three slices and a `List[f32]`, filled, appended, read, and reused | 400,000 | 1.05x | 1.50x |
-| `particles_columns` | `particles_soa` on `soa []T`: by field, element, and call | 1,000,000 | 1.05x | 1.10x |
-
-Per decision D19, the `1.05x` figure against checked C is **binding** on every
-workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
-`1.50x` for mixed and integer-heavy workloads) are **goals** and reported only:
-missing a goal does not fail `-accept`, and the cause of each missed goal
-belongs in the acceptance pull request. A workload meets a figure when the
-unrounded median of five ratios from five separate `bench/runtime` runs is at
-most the figure on the idle reference machine (D19, D26).
-
-Hot-loop timing depends on where the loop starts within a 64-byte code block
-(on `collision`, placement alone shifts either version by about 4 to 5%). Each
-version is built at four shifts (+0, +16, +32, +48 bytes) via a `-include`
-assembly pad (directly for C, via a `CC` wrapper for `chidoli build`). The
-symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
-four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
-fails (exit `2`). On ELF, the first function after the pad is checked instead
-(GCC aligns loops itself so they keep the same place). `-runs N` sets
-repetitions per place (default `1`; `-accept` uses `3`, so that one disturbed
-run does not move a median); each visits all four places and rotates which
-version starts. A version's figure is the arithmetic mean of
-its four per-place frame medians, and ratios divide those figures. This covers
-code placement only, not data or stack placement.
-
-On macOS, `CLOCK_MONOTONIC` advances in 1 µs steps in all three versions. A
-frame time near 200 µs (`integers`, `slices`, `particles_soa`) is therefore
-exact only to about 0.5%, one of `collision` (~800 µs) to about 0.12%.
-
-### Differences between Chidoli and C baselines
-
-The C baselines compile with `-std=c11 -O2 -fwrapv -fno-strict-aliasing
--ffp-contract=off -fno-finite-loops -pthread -lm` and run on a 64 MiB `pthread`
-stack so arrays live on the thread stack as in Chidoli. Differences from
-sections 14.7 and 14.9 not replicated in C:
-
-- The flags of 14.9 for frame sizes, calls, inlining and placement are omitted.
-- Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
-  alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
-  14.7) around the timed helpers of `slices`, `handles`, and
-  `particles_columns`; other workloads call no user function when timed, and
-  built-in helpers like `pool_get` check no budget. No C helper is marked
-  `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
-  too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
-  inline a helper in the baselines only; that makes the targets harder to meet.
-- Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.
+[`bench/runtime/README.md`](runtime/README.md) describes the workloads, their
+targets, the checks in the checked C and how the C baselines differ.

@@ -151,7 +151,7 @@ static HandleSlice alloc_zeroed_handles(Arena *a, int64_t n) {
 
 static void *bench_main(void *arg) {
     (void)arg;
-    int64_t cap_bytes = chk_add_i64(chk_mul_i64(COUNT, 248), 1024);
+    int64_t cap_bytes = COUNT * 248 + 1024;
     if (cap_bytes < 0 || cap_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
     uint8_t *buf = (uint8_t *)malloc((size_t)cap_bytes);
     if (buf == NULL) _Exit(104);
@@ -166,8 +166,8 @@ static void *bench_main(void *arg) {
     HandleSlice handles = alloc_zeroed_handles(&mem, COUNT);
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < COUNT; i++) {
-        double f = (double)chk_add_i64(chk_add_i64(chk_mul_i64(i, 17) % 1000, 1), bias) * 0.05;
-        double v = (double)chk_add_i64(chk_sub_i64(i % 11, 5), bias) * 0.1;
+        double f = (double)((i * 17) % 1000 + 1 + bias) * 0.05;
+        double v = (double)((i % 11) - 5 + bias) * 0.1;
         Agent a = {
             f, f * 0.5, f * 0.25, 1.0,
             v, v * 0.5, v * 0.25, 0.01,
@@ -175,16 +175,16 @@ static void *bench_main(void *arg) {
             f + 1.0, f + 2.0, f + 3.0, 1.0,
             f * 0.1, f * 0.2, f * 0.3, f * 0.4,
             f * 0.5, f * 0.6, f * 0.7, f * 0.8,
-            chk_add_i64(chk_add_i64(i, 1), bias),
-            chk_add_i64(chk_add_i64(i % 7, 1), bias),
+            i + 1 + bias,
+            (i % 7) + 1 + bias,
             bias,
-            chk_add_i64(i % 19, bias)
+            (i % 19) + bias
         };
         handles.p[chk_idx(i, handles.len)] = pool_insert(&pool, a);
     }
 
-    int64_t rng = chk_add_i64(246813579, bias);
-    int64_t sh = chk_sub_i64(COUNT, 1);
+    int64_t rng = 246813579 + bias;
+    int64_t sh = COUNT - 1;
     while (sh > 0) {
         rng = chk_add_i64(chk_mul_i64(rng, 1103515245), 12345) % 2147483647;
         int64_t j = chk_rem_i64(rng, chk_add_i64(sh, 1));
@@ -198,8 +198,9 @@ static void *bench_main(void *arg) {
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
         double acc = 0.0;
+        uint64_t mix = 0;
         for (int64_t i = 0; i < handles.len; i++) {
-            OptAgent res = pool_get(&pool, handles.p[chk_idx(i, handles.len)]);
+            OptAgent res = pool_get(&pool, handles.p[i]);
             if (res.tag == 1) {
                 Agent updated = res.val;
                 updated.x += updated.vx * dt;
@@ -208,16 +209,17 @@ static void *bench_main(void *arg) {
                 updated.s0 += updated.x * 0.001;
                 updated.ticks = chk_add_i64(updated.ticks, 1);
                 updated.score = chk_add_i64(updated.score, updated.state);
-                OptAgent prev = pool_set(&pool, handles.p[chk_idx(i, handles.len)], updated);
+                mix = mix * 31u + (uint64_t)updated.id;
+                OptAgent prev = pool_set(&pool, handles.p[i], updated);
                 if (prev.tag == 1) {
                     acc += prev.val.s0;
                 }
             }
         }
-        total += acc;
+        total += acc + (double)((int64_t)mix % 1000003);
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
@@ -236,7 +238,7 @@ static void *bench_main(void *arg) {
     free(buf);
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     printf("%.17g\n", total);
     return NULL;

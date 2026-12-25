@@ -260,6 +260,7 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 		anyCounts = anyCounts || counts(i, b1, c1)
 	}
 	var b2, c2 []feMetric
+	remeasureFailed := false
 	if anyCounts {
 		var hasBase2 bool
 		b2, c2, hasBase2, err = measureFrontEnd(runs, !startBaseFirst, runBase, runCur)
@@ -267,10 +268,7 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 			return nil, nil, false, err
 		}
 		if !hasBase2 {
-			for _, c := range c1 {
-				rows = append(rows, noBase(c, "no baseline"))
-			}
-			return c1, rows, false, nil
+			remeasureFailed = true
 		}
 	}
 	for i, c := range c1 {
@@ -287,21 +285,25 @@ func compareFrontEnd(runs int, startBaseFirst bool, runBase, runCur func(int) (f
 		case c.bytes:
 			row.result = "recorded"
 		case counts(i, b1, c1):
-			if !b2[i].present {
-				rows = append(rows, noBase(c, "no baseline"))
-				continue
-			}
-			row.base, row.cur = b2[i].s, c2[i].s
-			switch {
-			case isRegression(b1[i].s, c.s, b2[i].s, c2[i].s):
-				row.result, reg = "regression", true
-			case slowdownCounts(b2[i].s, c2[i].s):
-				row.result = "slowdown"
-			default:
-				row.result = "slowdown (not reproduced)"
+			if remeasureFailed || !b2[i].present {
+				remeasureFailed = true
+				row.result = "slowdown (re-measurement failed)"
+			} else {
+				row.base, row.cur = b2[i].s, c2[i].s
+				switch {
+				case isRegression(b1[i].s, c.s, b2[i].s, c2[i].s):
+					row.result, reg = "regression", true
+				case slowdownCounts(b2[i].s, c2[i].s):
+					row.result = "slowdown"
+				default:
+					row.result = "slowdown (not reproduced)"
+				}
 			}
 		}
 		rows = append(rows, row)
+	}
+	if remeasureFailed {
+		return c1, rows, reg, fmt.Errorf("%w: 1: Front end", errBaselineRemeasure)
 	}
 	return c1, rows, reg, nil
 }

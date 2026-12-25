@@ -39,7 +39,8 @@ static void *bench_main(void *arg) {
     }
     double sum = 0.0;
     for (int64_t i = 0; i < COUNT; i++) {
-        sum += (double)xs[i] + (double)ys[i] + (double)vxs[i] + (double)vys[i];
+        sum += (double)xs[i] + (double)ys[i] * 2.0 +
+               (double)vxs[i] * 4.0 + (double)vys[i] * 8.0;
     }
     printf("%.17g\n", sum);
     return NULL;

@@ -14,11 +14,11 @@ static void *bench_main(void *arg) {
     memset(bodies, 0, sizeof(bodies));
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < COUNT; i++) {
-        bodies[chk_idx(i, COUNT)].x = (float)chk_add_i64(chk_rem_i64(chk_mul_i64(i, 37), 1000), bias) * 0.04f;
-        bodies[chk_idx(i, COUNT)].y = (float)chk_add_i64(chk_rem_i64(chk_mul_i64(i, 73), 1000), bias) * 0.04f;
-        bodies[chk_idx(i, COUNT)].vx = (float)chk_add_i64(chk_sub_i64(chk_rem_i64(i, 21), 10), bias) * 0.15f;
-        bodies[chk_idx(i, COUNT)].vy = (float)chk_add_i64(chk_sub_i64(chk_rem_i64(i, 19), 9), bias) * 0.15f;
-        bodies[chk_idx(i, COUNT)].r = (float)chk_add_i64(chk_add_i64(chk_rem_i64(i, 5), 1), bias) * 0.35f;
+        bodies[i].x = (float)((i * 37) % 1000 + bias) * 0.04f;
+        bodies[i].y = (float)((i * 73) % 1000 + bias) * 0.04f;
+        bodies[i].vx = (float)((i % 21) - 10 + bias) * 0.15f;
+        bodies[i].vy = (float)((i % 19) - 9 + bias) * 0.15f;
+        bodies[i].r = (float)((i % 5) + 1 + bias) * 0.35f;
     }
 
     const float dt = 0.016f, bound = 40.0f;
@@ -28,26 +28,25 @@ static void *bench_main(void *arg) {
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
         for (int64_t i = 0; i < COUNT; i++) {
-            bodies[chk_idx(i, COUNT)].x += bodies[chk_idx(i, COUNT)].vx * dt;
-            bodies[chk_idx(i, COUNT)].y += bodies[chk_idx(i, COUNT)].vy * dt;
-            if (bodies[chk_idx(i, COUNT)].x < 0.0f || bodies[chk_idx(i, COUNT)].x > bound) {
-                bodies[chk_idx(i, COUNT)].vx = -bodies[chk_idx(i, COUNT)].vx;
+            bodies[i].x += bodies[i].vx * dt;
+            bodies[i].y += bodies[i].vy * dt;
+            if (bodies[i].x < 0.0f || bodies[i].x > bound) {
+                bodies[i].vx = -bodies[i].vx;
             }
-            if (bodies[chk_idx(i, COUNT)].y < 0.0f || bodies[chk_idx(i, COUNT)].y > bound) {
-                bodies[chk_idx(i, COUNT)].vy = -bodies[chk_idx(i, COUNT)].vy;
+            if (bodies[i].y < 0.0f || bodies[i].y > bound) {
+                bodies[i].vy = -bodies[i].vy;
             }
         }
         int64_t hits = 0;
         for (int64_t i = 0; i < COUNT; i++) {
-            float ax = bodies[chk_idx(i, COUNT)].x;
-            float ay = bodies[chk_idx(i, COUNT)].y;
-            float ar = bodies[chk_idx(i, COUNT)].r;
-            int64_t j0 = chk_add_i64(i, 1);
-            for (int64_t j = j0; j < COUNT; j++) {
-                float dx = ax - bodies[chk_idx(j, COUNT)].x;
-                float dy = ay - bodies[chk_idx(j, COUNT)].y;
+            float ax = bodies[i].x;
+            float ay = bodies[i].y;
+            float ar = bodies[i].r;
+            for (int64_t j = i + 1; j < COUNT; j++) {
+                float dx = ax - bodies[j].x;
+                float dy = ay - bodies[j].y;
                 float dist_sq = dx * dx + dy * dy;
-                float rad = ar + bodies[chk_idx(j, COUNT)].r;
+                float rad = ar + bodies[j].r;
                 if (dist_sq < rad * rad) {
                     hits = chk_add_i64(hits, 1);
                 }
@@ -56,18 +55,17 @@ static void *bench_main(void *arg) {
         total_hits = chk_add_i64(total_hits, hits);
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
-            times[chk_idx(chk_sub_i64(frame, WARMUP_FRAMES), MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
+            times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);
         }
     }
 
     for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
-        printf("%" PRId64 "\n", times[chk_idx(frame, MEASURED_FRAMES)]);
+        printf("%" PRId64 "\n", times[frame]);
     }
     double sum = (double)total_hits;
     for (int64_t i = 0; i < COUNT; i++) {
-        int64_t idx = chk_idx(i, COUNT);
-        sum += (double)bodies[idx].x + (double)bodies[idx].y + (double)bodies[idx].vx +
-               (double)bodies[idx].vy + (double)bodies[idx].r;
+        sum += (double)bodies[i].x + (double)bodies[i].y + (double)bodies[i].vx +
+               (double)bodies[i].vy + (double)bodies[i].r;
     }
     printf("%.17g\n", sum);
     return NULL;

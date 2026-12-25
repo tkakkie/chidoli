@@ -316,3 +316,38 @@ func TestParticlesColumnsWorkloadSpec(t *testing.T) {
 		}
 	}
 }
+
+func TestParticlesLanesWorkloadSpec(t *testing.T) {
+	var found *workloadSpec
+	for i := range defaultWorkloads {
+		if defaultWorkloads[i].name == "particles_lanes" {
+			found = &defaultWorkloads[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("particles_lanes missing from defaultWorkloads")
+	}
+	if found.targetChecked != 1.05 || found.targetUnchecked != 1.10 {
+		t.Fatalf("particles_lanes targets = (%v, %v), want (1.05, 1.10)", found.targetChecked, found.targetUnchecked)
+	}
+	if found.count%8 == 0 || found.count%4 == 0 {
+		t.Fatalf("particles_lanes count = %d, want no multiple of 8 or 4", found.count)
+	}
+	for _, f := range []struct {
+		name string
+		isC  bool
+	}{
+		{"workloads/particles_lanes.chi", false},
+		{"workloads/particles_lanes_checked.c", true},
+		{"workloads/particles_lanes_unchecked.c", true},
+	} {
+		raw, err := workloadFS.ReadFile(f.name)
+		if err != nil {
+			t.Fatalf("read %s: %v", f.name, err)
+		}
+		if _, err := patchSource(raw, f.isC, 85, 2, 5); err != nil {
+			t.Fatalf("patchSource(%s): %v", f.name, err)
+		}
+	}
+}

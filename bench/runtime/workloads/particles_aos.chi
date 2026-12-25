@@ -38,7 +38,7 @@ fn main() {
     }
     var sum: f64 = 0.0
     for i in 0..particles.len {
-        sum += f64(particles[i].x) + f64(particles[i].y) + f64(particles[i].vx) + f64(particles[i].vy)
+        sum += f64(particles[i].x) + f64(particles[i].y) * 2.0 + f64(particles[i].vx) * 4.0 + f64(particles[i].vy) * 8.0
     }
     print(sum)
 }
