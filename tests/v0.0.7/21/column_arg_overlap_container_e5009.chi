@@ -1,0 +1,17 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 16 column 14
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+struct Box {
+    dots: soa [3]Dot
+}
+
+fn with_box(xs: mut []f32, b: ref Box) {}
+
+fn main() {
+    var box: Box = zeroed()
+    with_box(mut box.dots.x, box)
+}

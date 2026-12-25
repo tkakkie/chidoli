@@ -1,0 +1,15 @@
+// rule: 21.10
+// expect: compile-error E4001 line 13 column 15
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn count(xs: ref []i64) {}
+
+fn main() {
+    arena a(128) {
+        var sl: soa []Dot = alloc_zeroed(mut a, 3)
+        count(sl.x)
+    }
+}
