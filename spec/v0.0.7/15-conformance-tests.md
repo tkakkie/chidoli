@@ -187,7 +187,7 @@ is accepted ("success" tests catch rules that are too strict).
   targets and `mut` arguments (E5008), as `ref` arguments, beside a `mut` argument (8.7), before the vector has a value
   (E5001), with a name that is no swizzle and on a struct of the program (E4005), in a constant expression (E7002), and
   on a receiver whose evaluation prints, seen once.
-- Lanes and masks (28), for both widths: every operator, `op=` and built-in, those that take numbers with a different one in each lane, those that take or give a mask with masks that show the order of the lanes; NaN, infinities, signed zeros and
+- Lanes and masks (28), for both widths: every operator, `op=` and built-in, with a different number in each lane of an operand, and with masks that show the order of the lanes; NaN, infinities, signed zeros and
   subnormals in single lanes, next to the same computation on single `f32`; every rejected operator and typing case at its anchor; both forms of `select`,
   also nested, with a `bool` that comes from `zeroed()`; loads and stores of every index near both ends, with every integer type, on slices shorter than a
   load, empty, of arrays, lists, rows and columns, at addresses that are no multiple of 16, and in the compiler's own tests, a store that stops seen to have written nothing; lanes and
