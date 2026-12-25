@@ -44,11 +44,24 @@ func LoadProgram(mainPath string) (*Program, error) {
 	byName := make(map[string]*Module)
 	var dirEntries map[string]bool
 	dirCaseSensitive := false
+	readDir := dirPart
+	if readDir == "" {
+		readDir = "."
+	}
 
 	for i := 0; i < len(mods); i++ {
 		cur := mods[i]
 		if cur.Prog == nil {
 			entryName := cur.Name + ".chi"
+			if i == 1 {
+				// 23.2: a directory that cannot be read is a usage error, also
+				// when no name in it is read below.
+				d, err := os.Open(readDir)
+				if err != nil {
+					return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read directory %s: %v", readDir, err)}
+				}
+				d.Close()
+			}
 			if dirEntries != nil {
 				if !dirEntries[entryName] {
 					return nil, &LoadError{Msg: fmt.Sprintf("E3008: missing module %q (%s)", cur.Name, cur.Path)}
@@ -69,10 +82,6 @@ func LoadProgram(mainPath string) (*Program, error) {
 					if errors.Is(altErr, os.ErrNotExist) {
 						dirCaseSensitive = true
 					} else {
-						readDir := dirPart
-						if readDir == "" {
-							readDir = "."
-						}
 						dirEntries, err = readChiDirEntries(readDir)
 						if err != nil {
 							return nil, err

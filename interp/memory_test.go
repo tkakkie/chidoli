@@ -171,8 +171,37 @@ func TestLoadModuleAvoidsFullDirRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = LoadProgram(mainPath)
-	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "score") {
+	if !errors.As(err, &le) || le.IsUsage || !strings.Contains(le.Msg, "E3008") || !strings.Contains(le.Msg, "score") {
 		t.Fatalf("second module: got err=%v, want E3008 LoadError", err)
+	}
+}
+
+// TestLoadUnreadableDirectory checks 23.2: a directory that cannot be read is
+// a usage error, whether or not it holds the module.
+func TestLoadUnreadableDirectory(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every directory")
+	}
+	dir := t.TempDir()
+	for name, src := range map[string]string{"main.chi": "import score\nfn main() {}\n", "gone.chi": "import missing\nfn main() {}\n", "alone.chi": "fn main() {}\n", "score.chi": "pub let v: i64 = 1\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Chmod(dir, 0o311); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	for _, name := range []string{"main.chi", "gone.chi"} {
+		_, err := LoadProgram(filepath.Join(dir, name))
+		var le *LoadError
+		if !errors.As(err, &le) || !le.IsUsage {
+			t.Fatalf("%s: got err=%v, want a usage error", name, err)
+		}
+	}
+	if _, err := LoadProgram(filepath.Join(dir, "alone.chi")); err != nil {
+		t.Fatalf("no import: got err=%v", err)
 	}
 }
 
@@ -313,18 +342,21 @@ fn main() {
     let w = f(i, p)
 `
 	cp, _ := checkSrcWithStats(t, head+"    print(x + y + v + w)\n}\n")
-	if out := runCheckedOutput(t, cp); out != "10\n" && out != "10.0\n" {
+	if out := runCheckedOutput(t, cp); out != "10\n" {
 		t.Fatalf("output = %q, want 10", out)
 	}
-	tokens, err := Lex([]byte(head + "    let z = f(true, p)\n}\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	prog, err := Parse(tokens)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4001") {
-		t.Fatalf("got err=%v, want E4001", err)
+	// The type of j is known, so it settles A before p is typed.
+	for _, bad := range []string{"let z = f(true, p)", "let j: i64 = 7\n    let z = f(j, p)"} {
+		tokens, err := Lex([]byte(head + "    " + bad + "\n}\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		prog, err := Parse(tokens)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Check(prog); err == nil || !strings.Contains(err.Error(), "E4001: argument type mismatch") {
+			t.Fatalf("%s: got err=%v, want E4001", bad, err)
+		}
 	}
 }
