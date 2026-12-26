@@ -281,16 +281,17 @@ Iterations are **independent** if all of these hold:
 4. The body reads only the places that 3 names (so of `ps` only the element `i`), `i`, `ps.len`, global constants of a number type or `bool`, and names of a number type, `bool` or a
    vector type that are not parameters with a mode.
 
-Only then, and only if the body uses at most 16 columns of `ps` (`ps[i]` as a whole uses all of them), may the C have a **loop function** for the loop: a `static inline __attribute__((always_inline))` function that returns nothing and
+Only then, and only if it has at most 32 parameters, may the C have a **loop function** for the loop: a `static inline __attribute__((always_inline))` function that returns nothing and
 holds the loop of the first copy. The first copy calls it, in one place and only if `s < e`, and has no loop itself.
 
-- Its parameters are the values of `s` and `e`, the values of `ps.len` and of the names of 4 declared outside the loop, other than global constants, as far as the body reads them, and for each column that the body uses the address
+- Its parameters are the values of `s` and `e`, the values of `ps.len` and of the names of 4 declared outside the loop, other than global constants, as far as the body reads them, and for each column that the body uses (`ps[i]` as a whole uses all of them) the address
   of its element 0 (21.8), of the type `Cj *restrict`.
 - It reads and writes the elements of `ps` only through the parameters of their columns, field by field where the body uses `ps[i]` as a whole. It has no other way to them.
 - Every temporary that an iteration writes is declared inside the body.
+- It is inlined in every C that has it, so it has no stack report (11.8). A C without the first copy does not have it.
 
-No two columns share a byte (21.2), so what `restrict` says is true in every program. The C has no other `restrict`, and it has no `#pragma` for a loop: nothing in it
-claims that iterations, or accesses within one, do not depend on each other.
+No two columns share a byte (21.2), so what `restrict` says is true in every program. The C has no other `restrict`, and it has no `#pragma` for a loop. It
+claims nothing more about dependencies between accesses.
 
 Accepted, may have a loop function, for `ps: mut soa []P` and `dt: f32`, where `P` has the fields `pos: Vec2` and `vel: Vec2`:
 
