@@ -1,0 +1,5 @@
+// rule: 31.3, 3.7
+// expect: compile-error E5008 line 4 column 5
+fn main() {
+    'a' = 1
+}

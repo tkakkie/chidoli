@@ -46,6 +46,7 @@ var helpPartialCodes = map[string]bool{
 // every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
 	// E1001: non-ASCII character (other than BOM) in a closed byte literal (31.4)
+	"31/char_and_non_ascii_e1001.chi":         true,
 	"31/closed_non_ascii_e1001.chi":           true,
 	"31/wrong_escape_and_non_ascii_e1001.chi": true,
 	// E4005: a column that is no whole argument for a slice (21.7)
@@ -541,13 +542,18 @@ var helpNotDueEntries = map[string]bool{
 	"31/closed_invalid_utf8_e1001.chi": true,
 	"31/closed_tab_e1001.chi":          true,
 	// E4001: byte literal where another type is expected (31.2: no row in 31.4)
-	"31/arg_i64_e4001.chi":        true,
-	"31/arena_capacity_e4001.chi": true,
-	"31/distinct_init_e4001.chi":  true,
-	"31/eq_str_e4001.chi":         true,
-	"31/field_i64_e4001.chi":      true,
-	"31/let_i64_e4001.chi":        true,
-	"31/return_i64_e4001.chi":     true,
+	"31/add_i64_left_e4001.chi":        true,
+	"31/alloc_zeroed_count_e4001.chi":  true,
+	"31/arg_i64_e4001.chi":             true,
+	"31/arena_capacity_e4001.chi":      true,
+	"31/array_elem_i64_e4001.chi":      true,
+	"31/assign_i64_e4001.chi":          true,
+	"31/distinct_init_e4001.chi":       true,
+	"31/eq_str_e4001.chi":              true,
+	"31/field_i64_e4001.chi":           true,
+	"31/let_i64_e4001.chi":             true,
+	"31/let_i64_literal_add_e4001.chi": true,
+	"31/return_i64_e4001.chi":          true,
 	// E4002: unary minus on byte literal (31.2: no row in 31.4)
 	"31/negate_e4002.chi": true,
 	// E4001: integer literal where a non-float type is expected

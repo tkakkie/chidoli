@@ -4,5 +4,5 @@ type Key = distinct u8
 
 fn main() {
     let k: Key = 'w'
-    print(k)
+    print(u8(k))
 }

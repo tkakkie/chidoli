@@ -44,7 +44,7 @@ func TestLexByteLiterals(t *testing.T) {
 	})
 
 	t.Run("comment_and_string_markers_inside", func(t *testing.T) {
-		// Inside a byte literal, // and /* start no comment; ' in a string or comment starts no byte literal.
+		// Inside a byte literal, '/', ';', and '"' are ordinary characters; "'" in a string or comment starts no byte literal.
 		src := "let a = ';'\nlet b = '/'\nlet c = '\"'\nlet d = \"'\" // ' /* ;\nlet e = '('\nlet f = '['\nlet g = '{'\n"
 		toks, err := Lex([]byte(src))
 		if err != nil {
@@ -94,6 +94,7 @@ func TestLexByteLiterals(t *testing.T) {
 			name string
 			src  []byte
 		}{
+			{"three_quotes", []byte(`'''`)},
 			{"empty", []byte(`''`)},
 			{"unclosed_eof", []byte(`'a`)},
 			{"unclosed_lf", []byte("'a\n")},
