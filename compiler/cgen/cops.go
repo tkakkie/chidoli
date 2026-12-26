@@ -606,9 +606,9 @@ func (g *generator) callCode(n *ast.Call, t checker.Type) string {
 		if body == nil {
 			body = g.program.Body(d)
 		}
-		return g.userCall(g.functionNames(d.Name, body.UseNumber()), d.Params, body.Resolve, t, at, n.Args, false)
+		return g.userCall(g.functionNames(d.Name, body.UseNumber()), d.Params, body.Resolve, t, n, false)
 	case *ast.Extern:
-		return g.userCall(g.functionNames(d.Name, 0), d.Params, g.program.Resolve, t, at, n.Args, true)
+		return g.userCall(g.functionNames(d.Name, 0), d.Params, g.program.Resolve, t, n, true)
 	case nil, *ast.Distinct:
 		// Builtin or conversion.
 	default:
@@ -884,7 +884,8 @@ func (g *generator) borrow(e ast.Expr, mode lexer.Kind, want checker.Type) strin
 // structs after the first calls to bound the cost of compiling long bodies.
 const dedicatedParameterCalls = 64
 
-func (g *generator) userCall(names functionNames, parameters []ast.Member, resolve func(ast.Type) checker.Type, t checker.Type, at lexer.Position, args []ast.Argument, external bool) string {
+func (g *generator) userCall(names functionNames, parameters []ast.Member, resolve func(ast.Type) checker.Type, t checker.Type, source *ast.Call, external bool) string {
+	at, args := source.Callee.Position, source.Args
 	g.calls++
 	g.userCalls++
 	// Decide before recursing into arguments, which count as calls too.
@@ -935,7 +936,7 @@ func (g *generator) userCall(names functionNames, parameters []ast.Member, resol
 	}
 	counter := "chd_used"
 	if !external {
-		g.callees = append(g.callees, names.symbol)
+		g.callees = append(g.callees, inlineCall{symbol: names.symbol, source: source})
 		if shared {
 			// At -O0 on ARM64, Clang can spill the global's address
 			// once per call. The alias bounds those spills with one
