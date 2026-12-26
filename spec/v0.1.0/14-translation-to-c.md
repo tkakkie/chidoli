@@ -285,9 +285,8 @@ what a parameter or a global constant holds can be, the address of element 0 is 
 to a pointer to the element type without `const`. Nothing is
 written through it, because such an argument is only for `ref` (6.20) and a `ref` slice
 is never written (8.3). Likewise the `p` of a string is cast to `void *` for `writev`
-(14.8), which only reads. `const` is cast away nowhere else. The C never uses
-`restrict`, and no pointer to a Chidoli value is compared with another one, or
-subtracted from it.
+(14.8), which only reads. `const` is cast away nowhere else. `restrict`
+stands only in the C of 21.9. No pointer to a Chidoli value is compared with or subtracted from another.
 
 **14.15** Leaving blocks. The call of a `defer` is in the C once, at the end of the C of its block, after the calls of all later `defer`s of the block.
 Because a `defer` stands directly in its block, the source tells at every place which calls are registered. So a way out (the end of the
