@@ -39,7 +39,8 @@ so v0.0.1 samples and tests use them before the tool exists.
 Whole-pool duplication is not in v0.0.4: it waits for a design that keeps a
 removed element's old handle from finding a new element, planned no later than
 the version that needs rollback or save states. Value-to-bytes built-ins come
-around v0.1.0, and generated read/write functions when cross-version data is needed.
+with the first sample that saves data (D33), and generated read/write functions
+when data crosses versions.
 After v0.1.0, samples move to non-game subjects such as order matching and
 audio effects.
 
@@ -54,7 +55,7 @@ audio effects.
 | v0.0.5 | AoS versus SoA performance | Same computation in both layouts |
 | v0.0.6 | Loading a level from a file | Three modules; one generic function removes rows from two pools |
 | v0.0.7 | Particles in columns among round obstacles | An update marked `@noalloc`; a search, a count and a sum, each with lanes and without |
-| v0.1.0 | Top-down 2D action game | Drawing goes through v0.0.3's minimal FFI |
+| v0.1.0 | Top-down 2D action game | Draws into memory through FFI |
 
 ## Compiler architecture
 
