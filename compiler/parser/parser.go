@@ -222,6 +222,12 @@ func (p *parser) program(onImport func(*ast.Import) *lexer.Diagnostic) *ast.Prog
 		case "fn":
 			fn := p.function()
 			fn.NoAlloc = noAlloc
+			if noAlloc {
+				fn.DeclTokens++
+			}
+			if public {
+				fn.DeclTokens++
+			}
 			decl = fn
 		case "struct":
 			decl = p.structure()
@@ -274,7 +280,10 @@ func (p *parser) function() *ast.Function {
 	fn.Body = p.block(false)
 	fn.BodyCalls = p.callCount - calls
 	fn.ExprEnd = p.exprCount
-	fn.Tokens = p.genericTokens(start, fn.TypeParams)
+	fn.DeclTokens = p.tokenCount(start)
+	if len(fn.TypeParams) != 0 {
+		fn.Tokens = fn.DeclTokens
+	}
 	return fn
 }
 
@@ -357,12 +366,17 @@ func (p *parser) typeParams() []lexer.Token {
 }
 
 func (p *parser) genericTokens(start int, params []lexer.Token) int {
+	if len(params) == 0 {
+		return 0
+	}
+	return p.tokenCount(start)
+}
+
+func (p *parser) tokenCount(start int) int {
 	count := 0
-	if len(params) != 0 {
-		for _, token := range p.tokens[start:p.next] {
-			if token.Kind != lexer.NL {
-				count++
-			}
+	for i := start; i < p.next; i++ {
+		if p.tokens[i].Kind != lexer.NL {
+			count++
 		}
 	}
 	return count
