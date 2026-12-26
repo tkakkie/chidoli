@@ -36,7 +36,7 @@ churn and `m.values` traversal in an arena.
 | `particles_columns` | `particles_soa` on `soa []T`: by field, element, and call | 1,000,000 | 1.05x | 1.10x |
 | `particles_lanes` | Update and bounce off two posts with `f32x8`, `f32x4`, masks, and a scalar rest, in `@noalloc` functions that take whole columns | 500,003 | 1.05x | 1.10x |
 | `sprites` | Update integer sprites in a `Pool[Sprite]` (move, bounce off room walls, count down timer), build a `List[Rect]` in a frame arena, and draw via shared C `sprites_draw.c` | 64,000 | 1.05x | 1.50x |
-| `maps` | Shuffled `get` with 25% absent keys, `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
+| `maps` | Shuffled `get` with 25% absent keys (non-affine mixed 32-bit keys with hash collisions, absent keys from disjoint IDs), `put` value replacement, `remove`/`put` churn of 10% of keys, and `m.values` update on a `Map[i32, i64]` | 100,000 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the

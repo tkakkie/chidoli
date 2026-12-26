@@ -39,6 +39,15 @@ static inline int64_t align_up(int64_t x, int64_t a) {
     return rem == 0 ? x : x + (a - rem);
 }
 
+/* Non-affine 32-bit bijection so consecutive ids produce hash collisions. */
+static inline int32_t mix_key(uint32_t id) {
+    uint32_t x = id * 0x9E3779B1u;
+    x ^= x >> 15;
+    x *= 0x85EBCA77u;
+    x ^= x >> 13;
+    return (int32_t)x;
+}
+
 static inline uint32_t hash_i32(int32_t k) {
     return (uint32_t)k * 2654435761u;
 }
@@ -263,16 +272,16 @@ static void *bench_main(void *arg) {
     I32Slice live_keys = alloc_zeroed_i32(&mem, COUNT);
     I32Slice lookup_keys = alloc_zeroed_i32(&mem, COUNT);
     int64_t bias = clock_ns() < 0 ? 1 : 0;
-    int32_t key_bias = (int32_t)bias;
+    uint32_t key_bias = (uint32_t)bias;
     for (int64_t i = 0; i < COUNT; i++) {
-        uint32_t id = (uint32_t)(int32_t)i + (uint32_t)key_bias;
-        int32_t key = (int32_t)(id * 1664525u + 1013904223u);
+        uint32_t id = (uint32_t)i + key_bias;
+        int32_t key = mix_key(id);
         int64_t val = (i * 17) % 1000 + 1 + bias;
         (void)map_put(&m, key, val);
         live_keys.p[i] = key;
         if (i % 4 == 0) {
-            uint32_t miss_id = (uint32_t)(int32_t)(COUNT + i) + (uint32_t)key_bias;
-            lookup_keys.p[i] = (int32_t)(miss_id * 1664525u + 1013904223u);
+            uint32_t miss_id = (uint32_t)(COUNT + i) + key_bias;
+            lookup_keys.p[i] = mix_key(miss_id);
         } else {
             lookup_keys.p[i] = key;
         }

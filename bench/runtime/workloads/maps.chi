@@ -2,6 +2,16 @@ let count: i64 = 100000
 let warmup_frames: i64 = 50
 let measured_frames: i64 = 1000
 
+// Non-affine 32-bit bijection so consecutive ids produce hash collisions.
+fn mix_key(id: u32) -> i32 {
+    var x: u32 = wrapping_mul(id, 0x9E3779B1)
+    x ^= x >> 15
+    x = wrapping_mul(x, 0x85EBCA77)
+    x ^= x >> 13
+    let bits = i64(x)
+    return i32(select(bits >= 0x80000000, bits - 0x100000000, bits))
+}
+
 fn lookup_pass(m: ref Map[i32, i64], lookup_keys: ref []i32, frame: i64) -> i64 {
     var acc: i64 = 0
     var found: i64 = 0
@@ -85,16 +95,16 @@ fn main() {
         var live_keys: []i32 = alloc_zeroed(mut mem, count)
         var lookup_keys: []i32 = alloc_zeroed(mut mem, count)
         let bias: i64 = select(clock_ns() < 0, 1, 0)
-        let key_bias: i32 = i32(bias)
+        let key_bias: u32 = u32(bias)
         for i in 0..count {
-            let id = wrapping_add(i32(i), key_bias)
-            let key = wrapping_add(wrapping_mul(id, 1664525), 1013904223)
+            let id = wrapping_add(u32(i), key_bias)
+            let key = mix_key(id)
             let val = (i * 17) % 1000 + 1 + bias
             let prev = put(mut m, key, val)
             live_keys[i] = key
             if i % 4 == 0 {
-                let miss_id = wrapping_add(i32(count + i), key_bias)
-                lookup_keys[i] = wrapping_add(wrapping_mul(miss_id, 1664525), 1013904223)
+                let miss_id = wrapping_add(u32(count + i), key_bias)
+                lookup_keys[i] = mix_key(miss_id)
             } else {
                 lookup_keys[i] = key
             }

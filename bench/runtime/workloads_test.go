@@ -1185,3 +1185,81 @@ func TestMapsChecksumNoticesFaults(t *testing.T) {
 		})
 	}
 }
+
+// TestMapsHashProbesPerKey checks that the C hash over the keys used by maps
+// produces collisions with mean probes per key between 1.2 and 1.5, all live
+// keys distinct, and all absent lookup keys absent from the map.
+func TestMapsHashProbesPerKey(t *testing.T) {
+	var count int
+	for _, w := range defaultWorkloads {
+		if w.name == "maps" {
+			count = w.count
+			break
+		}
+	}
+	if count == 0 {
+		t.Fatal("maps missing from defaultWorkloads")
+	}
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"maps_checked.c", "maps_unchecked.c"} {
+		t.Run(file, func(t *testing.T) {
+			src := readPatchedWorkloadC(t, file, count, 0, 1)
+			const putDecl = "static inline OptI64 map_put("
+			putIdx := bytes.Index(src, []byte(putDecl))
+			if putIdx < 0 {
+				t.Fatalf("%s: missing %q", file, putDecl)
+			}
+			const probeLine = "        uint32_t entry = m->table[slot];\n"
+			relProbe := bytes.Index(src[putIdx:], []byte(probeLine))
+			if relProbe < 0 {
+				t.Fatalf("%s: missing probe line in map_put", file)
+			}
+			probePos := putIdx + relProbe
+			var buf bytes.Buffer
+			buf.Write(src[:putIdx])
+			buf.WriteString("static uint64_t test_probes = 0;\n")
+			buf.Write(src[putIdx:probePos])
+			buf.WriteString("        test_probes++;\n")
+			buf.Write(src[probePos:])
+			inst := buf.Bytes()
+
+			const rngMarker = "    int64_t rng = 123456789 + bias;\n"
+			if bytes.Count(inst, []byte(rngMarker)) != 1 {
+				t.Fatalf("%s: no single %q", file, rngMarker)
+			}
+			report := `    int64_t absent_hits = 0;
+    for (int64_t i = 0; i < COUNT; i += 4) {
+        if (map_get(&m, lookup_keys.p[i]).tag != 0) absent_hits++;
+    }
+    printf("%" PRIu64 " %" PRId64 " %" PRId64 "\n", test_probes, m.len, absent_hits);
+    free(buf);
+    return NULL;
+`
+			inst = bytes.Replace(inst, []byte(rngMarker), []byte(report+rngMarker), 1)
+			bin := compileC(t, dir, strings.TrimSuffix(file, ".c")+"_probes", inst)
+			out, err := exec.Command(bin).CombinedOutput()
+			if err != nil {
+				t.Fatalf("run %s: %v\n%s", file, err, out)
+			}
+			var probes uint64
+			var gotLen, absentHits int64
+			if _, err := fmt.Sscanf(strings.TrimSpace(string(out)), "%d %d %d", &probes, &gotLen, &absentHits); err != nil {
+				t.Fatalf("parse output %q: %v", out, err)
+			}
+			if gotLen != int64(count) {
+				t.Fatalf("m.len = %d, want %d (duplicate keys)", gotLen, count)
+			}
+			if absentHits != 0 {
+				t.Fatalf("absent_hits = %d, want 0 (absent key collided with live key)", absentHits)
+			}
+			probesPerKey := float64(probes) / float64(count)
+			if probesPerKey < 1.2 || probesPerKey > 1.5 {
+				t.Fatalf("probes per key = %.4f (%d / %d), want in [1.2, 1.5]", probesPerKey, probes, count)
+			}
+			t.Logf("%s: probes per key = %.4f (%d / %d)", file, probesPerKey, probes, count)
+		})
+	}
+}

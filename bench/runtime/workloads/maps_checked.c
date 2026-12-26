@@ -5,8 +5,8 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-/* Rule 11.3: main = 256 base + (320 + 8*MEASURED_FRAMES) locals/arena + (1788 + 8*MEASURED_FRAMES) exprs/mode-args = 2364 + 16*MEASURED_FRAMES */
-#define COST_MAIN ((int64_t)(2364 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: main = 256 base + (320 + 8*MEASURED_FRAMES) locals/arena + (1764 + 8*MEASURED_FRAMES) exprs/mode-args = 2340 + 16*MEASURED_FRAMES */
+#define COST_MAIN ((int64_t)(2340 + 16 * MEASURED_FRAMES))
 /* Rule 11.3: lookup_pass = 256 base + 40 params + 8 result + 40 locals/payload + 220 exprs/mode-args = 564 */
 #define COST_LOOKUP_PASS ((int64_t)564)
 /* Rule 11.3: replace_pass = 256 base + 56 params + 8 result + 52 locals/payload + 245 exprs/mode-args = 617 */
@@ -59,6 +59,15 @@ static inline int64_t chk_rem_zero_i64(int64_t a, int64_t b) {
 static inline int64_t align_up(int64_t x, int64_t a) {
     int64_t rem = x % a;
     return rem == 0 ? x : x + (a - rem);
+}
+
+/* Non-affine 32-bit bijection so consecutive ids produce hash collisions. */
+static inline int32_t mix_key(uint32_t id) {
+    uint32_t x = id * 0x9E3779B1u;
+    x ^= x >> 15;
+    x *= 0x85EBCA77u;
+    x ^= x >> 13;
+    return (int32_t)x;
 }
 
 static inline uint32_t hash_i32(int32_t k) {
@@ -297,16 +306,16 @@ static void *bench_main(void *arg) {
     I32Slice live_keys = alloc_zeroed_i32(&mem, COUNT);
     I32Slice lookup_keys = alloc_zeroed_i32(&mem, COUNT);
     int64_t bias = clock_ns() < 0 ? 1 : 0;
-    int32_t key_bias = (int32_t)bias;
+    uint32_t key_bias = (uint32_t)bias;
     for (int64_t i = 0; i < COUNT; i++) {
-        uint32_t id = (uint32_t)(int32_t)i + (uint32_t)key_bias;
-        int32_t key = (int32_t)(id * 1664525u + 1013904223u);
+        uint32_t id = (uint32_t)i + key_bias;
+        int32_t key = mix_key(id);
         int64_t val = (i * 17) % 1000 + 1 + bias;
         (void)map_put(&m, key, val);
         live_keys.p[chk_idx(i, live_keys.len)] = key;
         if (i % 4 == 0) {
-            uint32_t miss_id = (uint32_t)(int32_t)(COUNT + i) + (uint32_t)key_bias;
-            lookup_keys.p[chk_idx(i, lookup_keys.len)] = (int32_t)(miss_id * 1664525u + 1013904223u);
+            uint32_t miss_id = (uint32_t)(COUNT + i) + key_bias;
+            lookup_keys.p[chk_idx(i, lookup_keys.len)] = mix_key(miss_id);
         } else {
             lookup_keys.p[chk_idx(i, lookup_keys.len)] = key;
         }
