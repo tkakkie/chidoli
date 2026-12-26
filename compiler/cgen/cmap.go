@@ -10,12 +10,14 @@ import (
 
 func (g *generator) emitMapType(t check.Type, name string) {
 	key, elem := t.Key(), t.Elem()
-	hash, equal := "chd_map_integer_hash", "CHD_MAP_EQUAL"
+	home, equal := "CHD_MAP_INTEGER_HOME", "CHD_MAP_EQUAL"
 	if key.Kind() == check.HandleKind {
-		hash, equal = "CHD_MAP_HANDLE_HASH", "chd_handle_equal"
+		home, equal = "CHD_MAP_HANDLE_HOME", "chd_handle_equal"
+	} else if key.Size() <= 4 {
+		home = "chd_map_short_home"
 	}
 	g.emitRuntimeMacro("CHD_DEFINE_MAP",
-		name, g.typeNames[key], g.elementType(elem), hash, equal)
+		name, g.typeNames[key], g.elementType(elem), home, equal)
 }
 
 func (g *generator) mapCall(n *ast.Call, op builtin.Operation, t check.Type, args []string) string {

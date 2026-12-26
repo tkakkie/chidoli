@@ -246,7 +246,7 @@ func TestRuntimeSymbols(t *testing.T) {
 	})
 	t.Run("static inline functions", func(t *testing.T) {
 		part := cPreamble + cPool + cMap + "CHD_DEFINE_POOL(pool, int64_t, int64_t)\n" +
-			"CHD_DEFINE_MAP(map, int64_t, int64_t, chd_map_integer_hash, CHD_MAP_EQUAL)\n"
+			"CHD_DEFINE_MAP(map, int64_t, int64_t, CHD_MAP_INTEGER_HOME, CHD_MAP_EQUAL)\n"
 		checkSymbols(t, part, "chd_clock_ns", "chd_pool_take", "pool_insert", "map_get", "map_clear")
 	})
 }
