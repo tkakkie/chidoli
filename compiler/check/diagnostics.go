@@ -100,6 +100,21 @@ func (c *checker) reportStops(order []ast.Decl) {
 	}
 }
 
+// checkTypes runs the declaration and body checks before flow analysis.
+func (c *checker) checkTypes(p *ast.Program, neededStops []*ast.Binding) {
+	c.declare(p)
+	for _, d := range neededStops {
+		c.globals[d].needed = true
+	}
+	order := c.cycles(p.Decls)
+	c.prepare(order)
+	c.sizeDeclarations(p)
+	c.checkModuleInterfaces(p)
+	c.checkNamedUses(0)
+	c.checkBodies(p)
+	c.reportStops(order)
+}
+
 func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 	defer func() {
 		if diagnostic != nil {
@@ -130,17 +145,7 @@ func analyzeAll(p *ast.Program) (_ *checker, diagnostic *Diagnostics) {
 				c.problems[c.current] = d
 			}
 		}
-		c.declare(p)
-		for _, d := range neededStops {
-			c.globals[d].needed = true
-		}
-		order := c.cycles(p.Decls)
-		c.prepare(order)
-		c.sizeDeclarations(p)
-		c.checkModuleInterfaces(p)
-		c.checkNamedUses(0)
-		c.checkBodies(p)
-		c.reportStops(order)
+		c.checkTypes(p, neededStops)
 		if fallback == nil {
 			maps.Copy(doubtful, c.importCycles)
 		}

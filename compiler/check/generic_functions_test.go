@@ -84,10 +84,7 @@ fn main() {}
 	tree := parse(t, source)
 	var codes []string
 	c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-	c.declare(tree)
-	c.prepare(c.cycles(tree.Decls))
-	c.sizeDeclarations(tree)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	if !slices.Equal(codes, []string{"E3001", "E4004"}) {
 		t.Fatalf("diagnostics = %v, want undefined name and overflow of the previously settled u8", codes)
 	}
@@ -253,10 +250,7 @@ func TestGivenTypesVisitSharedChainsOnce(t *testing.T) {
 			c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
 			var given, copies int
 			c.givenTypeSteps, c.copyTypeSteps = &given, &copies
-			c.declare(tree)
-			c.prepare(c.cycles(tree.Decls))
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if given < length || given > 6*length {
 				t.Errorf("visited %d given types for %d chain links", given, length)
 			}
@@ -309,10 +303,7 @@ func TestZeroedStoredParameterWork(t *testing.T) {
 			})
 			var steps int
 			c.storedTypeSteps = &steps
-			c.declare(tree)
-			c.prepare(c.cycles(tree.Decls))
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if test.code != "" && diagnostics != assignments {
 				t.Fatalf("got %d diagnostics, want %d", diagnostics, assignments)
 			}
@@ -392,10 +383,7 @@ func TestWideInferenceWork(t *testing.T) {
 			})
 			var inference, substitutions int
 			c.inferenceSteps, c.substituteSteps = &inference, &substitutions
-			c.declare(tree)
-			c.prepare(c.cycles(tree.Decls))
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if test.name == "missing" && errors != sites {
 				t.Fatalf("got %d missing type argument errors, want %d", errors, sites)
 			}

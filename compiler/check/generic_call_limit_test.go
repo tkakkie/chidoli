@@ -22,11 +22,7 @@ func checkBodyBudget(t *testing.T, source string, remaining int) (*checker, *Dia
 		}
 	}
 	c.bodyTokens = maxBodyTokens - remaining
-	c.declare(tree)
-	c.prepare(c.cycles(tree.Decls))
-	c.sizeDeclarations(tree)
-	c.checkNamedUses(0)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	return c, c.diagnostics(tree)
 }
 

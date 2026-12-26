@@ -32,6 +32,7 @@ struct W {
     rows: soa [2]D
     wide: soa [2]Wide
     grid: [2][2]u8
+    b: u8
 }
 
 union Choice {
@@ -49,6 +50,14 @@ fn span(x: i64) -> i64 {
 
 fn yes(x: u8) -> bool {
     return x != 0
+}
+
+fn first() -> u8 {
+    return 0
+}
+
+fn one() -> D {
+    return D{a: 1}
 }
 
 fn nop() {}
@@ -80,6 +89,11 @@ func TestSyntaxFrames(t *testing.T) {
 		{"parameter-assignment", "(x: mut u8, k: u8)", "", "    x = k\n", ""},
 		{"empty-if", "(flag: bool)", "", "    if flag {}\n", ""},
 		{"loop-with-break", "(flag: bool)", "", "    for flag {\n        break\n    }\n", ""},
+		{"index-call-write", "(w: mut []W)", "", "    w[first()].b = first()\n", ""},
+		{"index-call-argument", "(xs: ref []u8)", "", "    sink(xs[first()])\n", ""},
+		{"index-call-scalar", "(xs: ref []u8, x: mut u8)", "", "    x = two(xs[first()], first())\n", ""},
+		{"column-call-write", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].rows[j] = one()\n", ""},
+		{"pinned-column-plain-index", "(w: mut []W, v: D, k: u8, j: u8)", "", "    w[ix(k)].rows[j] = v\n", ""},
 		{"binding", "(w: ref []W, k: u8)", "", "    let x@ = (w[ix(k)].rows[ix(k)].a)\n", ""},
 		{"array-and-struct", "(w: ref []W, k: u8)", "", "    let x@: [2]D = [D{a: w[ix(k)].rows[k].a}, D{a: ix(k)}]\n", ""},
 		{"copy-place", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].grid[ix(j)][ix(k)] = w[ix(j)].grid[ix(k)][ix(j)]\n", ""},
@@ -170,11 +184,10 @@ func TestSyntaxFrames(t *testing.T) {
 			// Both counts are past the dedicated call slots. The difference
 			// removes the fixed part of the frame budget and the frame itself.
 			counts := []int{80, 128}
-			switch row.name {
-			case "call":
+			if row.name == "call" {
+				// An empty call costs nothing, so its limit stays the same
+				// however many there are.
 				counts = []int{150, 1600}
-			case "pinned-column-write":
-				counts = []int{100, 300}
 			}
 			if all {
 				if row.name != "call" {
@@ -197,7 +210,9 @@ func TestSyntaxFrames(t *testing.T) {
 						}
 						frame := checkWorkStackFrame(t, code, frames, true, cc, flags)
 						cost := frames.Costs["chdu_work"]
-						if prev := previous[i]; prev.count != 0 {
+						if prev := previous[i]; prev.count == 0 {
+							t.Log("first count of this row: no growth to compare")
+						} else {
 							growth, limit := frame-prev.frame, 4*(cost-prev.cost)
 							if growth > limit {
 								t.Errorf("frame grew by %d bytes from %d to %d repetitions, limit %d", growth, prev.count, count, limit)

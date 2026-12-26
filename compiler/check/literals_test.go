@@ -21,9 +21,7 @@ func TestLiteralExpressionDiagnosticAnchors(t *testing.T) {
 			tree := parse(t, source)
 			var got []lexer.Diagnostic
 			c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
-			c.declare(tree)
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if len(got) != 1 || got[0].Code != "E4001" || got[0].Position != at {
 				t.Fatalf("got %+v, want only E4001 at %v", got, at)
 			}
@@ -40,9 +38,7 @@ func TestLiteralExpressionKeepsTypeAfterMismatch(t *testing.T) {
 `)
 	var got []lexer.Diagnostic
 	c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
-	c.declare(tree)
-	c.sizeDeclarations(tree)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	if len(got) != 2 ||
 		got[0].Code != "E4001" || got[0].Line != 2 || got[0].Column != 13 ||
 		got[1].Code != "E4001" || got[1].Line != 3 || got[1].Column != 18 {
