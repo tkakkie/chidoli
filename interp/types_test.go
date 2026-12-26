@@ -3,6 +3,7 @@ package interp
 import (
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"testing"
 )
 
@@ -120,6 +121,9 @@ func TestParseTypeDeepPrefixChain(t *testing.T) {
 
 	var before, after runtime.MemStats
 	runtime.GC()
+	// A collection would shrink the stack before it is measured.
+	prev := debug.SetGCPercent(-1)
+	t.Cleanup(func() { debug.SetGCPercent(prev) })
 	runtime.ReadMemStats(&before)
 
 	p := &parser{tokens: tokens}
@@ -149,7 +153,8 @@ func TestParseTypeDeepPrefixChain(t *testing.T) {
 		t.Fatalf("innermost type = %#v, want NamedTypeExpr i64 at col %d", cur, depth+1)
 	}
 
-	// Verify mixed prefix kinds preserve node types and positions (inside out).
+	// Verify mixed prefix kinds preserve node types, lengths and positions, from the
+	// outermost inwards.
 	mixed := []Token{
 		{Kind: TokSoa, Pos: Pos{Line: 1, Col: 1}},
 		{Kind: TokLBracket, Pos: Pos{Line: 1, Col: 5}},
@@ -175,9 +180,15 @@ func TestParseTypeDeepPrefixChain(t *testing.T) {
 	if !ok || s1.Pos.Col != 12 {
 		t.Fatalf("mixed[1] = %#v, want SoaArrayTypeExpr at col 12", s0.Elem)
 	}
+	if n, ok := s1.Len.(*IntLitExpr); !ok || n.Text != "3" {
+		t.Fatalf("mixed[1] has length %#v, want 3", s1.Len)
+	}
 	s2, ok := s1.Elem.(*ArrayTypeExpr)
 	if !ok || s2.Pos.Col != 15 {
 		t.Fatalf("mixed[2] = %#v, want ArrayTypeExpr at col 15", s1.Elem)
+	}
+	if n, ok := s2.Len.(*IntLitExpr); !ok || n.Text != "2" {
+		t.Fatalf("mixed[2] has length %#v, want 2", s2.Len)
 	}
 	s3, ok := s2.Elem.(*SliceTypeExpr)
 	if !ok || s3.Pos.Col != 18 {

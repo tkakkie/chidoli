@@ -5,6 +5,16 @@ import (
 	"fmt"
 )
 
+type Value struct {
+	u   uint64
+	ref any // []byte, *sliceView, *listHeader, *strView, or *arenaObj
+}
+
+func (v Value) bytes() []byte {
+	b, _ := v.ref.([]byte)
+	return b
+}
+
 // zeroVal is the zero value of a value type (10.1, 5.16): all bytes zero,
 // which is also the first case of every union, Option and Result.
 func zeroVal(typ *Type) Value {
