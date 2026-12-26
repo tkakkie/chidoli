@@ -412,13 +412,19 @@ func detectCCompilers() []detectedCC {
 		if err != nil {
 			continue
 		}
-		low := strings.ToLower(string(ver))
-		if !strings.Contains(low, "clang") && (strings.Contains(low, "gcc") || strings.Contains(low, "free software foundation")) {
+		if isRealGCC(string(ver)) {
 			out = append(out, detectedCC{name: "gcc", path: p})
 			break
 		}
 	}
 	return out
+}
+
+// isRealGCC reports whether the answer to --version is GCC's. On macOS gcc is
+// Clang under another name.
+func isRealGCC(version string) bool {
+	low := strings.ToLower(version)
+	return !strings.Contains(low, "clang") && (strings.Contains(low, "gcc") || strings.Contains(low, "free software foundation"))
 }
 
 func isLinuxCI() bool {

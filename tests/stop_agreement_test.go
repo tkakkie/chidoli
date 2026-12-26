@@ -332,3 +332,41 @@ func TestCompareStopRuns(t *testing.T) {
 		})
 	}
 }
+
+func TestIsRealGCC(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		out  string
+		want bool
+	}{
+		{
+			name: "apple_clang_gcc",
+			out:  "Apple clang version 21.0.0 (clang-2100.4.1.1)\nTarget: arm64-apple-darwin27.2.0\n",
+			want: false,
+		},
+		{
+			name: "ubuntu_gcc",
+			out:  "gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0\nCopyright (C) 2023 Free Software Foundation, Inc.\n",
+			want: true,
+		},
+		{
+			name: "fsf_gcc",
+			out:  "gcc (GCC) 14.2.1 20240912\nCopyright (C) 2024 Free Software Foundation, Inc.\n",
+			want: true,
+		},
+		{
+			name: "empty",
+			out:  "",
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := isRealGCC(tc.out); got != tc.want {
+				t.Fatalf("isRealGCC(%q) = %v, want %v", tc.out, got, tc.want)
+			}
+		})
+	}
+}

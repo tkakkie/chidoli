@@ -733,6 +733,8 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 
 // checkHashMismatchMessage verifies that diffStderr differs from sameStderr and
 // expresses the meaning of 18.4: that the program differs from the recorded one.
+// 18.4 leaves the wording free, so this looks for words and cannot judge every
+// sentence.
 func checkHashMismatchMessage(sameStderr, diffStderr string) error {
 	if sameStderr == diffStderr {
 		return fmt.Errorf("the message does not say that the program is another one (18.4): %q", diffStderr)
@@ -755,7 +757,7 @@ func checkHashMismatchMessage(sameStderr, diffStderr string) error {
 		}
 	}
 	hasDiff := false
-	for _, w := range []string{"differ", "mismatch", "chang", "other", "another", "wrong", "stale", "doesn't", "isn't", "wasn't"} {
+	for _, w := range []string{"differ", "mismatch", "chang", "modif", "edit", "other", "another", "wrong", "stale", "doesn't", "isn't", "wasn't"} {
 		if strings.Contains(low, w) {
 			hasDiff = true
 			break
