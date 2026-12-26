@@ -46,6 +46,17 @@ func TestComputeStatsFourPlaces(t *testing.T) {
 	if got.peakRSS != 4096 {
 		t.Fatalf("peakRSS = %d, want 4096", got.peakRSS)
 	}
+
+	// Distinct P95, P99, and P99.9 over 4001 samples (0..4000).
+	var big [numPlaces][]int64
+	for i := int64(0); i <= 4000; i++ {
+		big[i%numPlaces] = append(big[i%numPlaces], i)
+	}
+	pct := computeStats(big, 0)
+	if pct.p95 != 3800 || pct.p99 != 3960 || pct.p999 != 3996 || pct.max != 4000 {
+		t.Fatalf("percentiles = (p95=%v, p99=%v, p999=%v, max=%v), want (3800, 3960, 3996, 4000)",
+			pct.p95, pct.p99, pct.p999, pct.max)
+	}
 }
 
 func TestMeasureWorkloadUsesAllFourPlaces(t *testing.T) {
@@ -235,9 +246,9 @@ func TestExtractRatiosUsesFigure(t *testing.T) {
 	res := workloadResult{
 		spec: workloadSpec{name: "distinct"},
 		stats: [3]versionStats{
-			{mean: 325, median: 200, figure: 225},
-			{mean: 280, median: 160, figure: 200},
-			{mean: 200, median: 120, figure: 150},
+			{mean: 325, median: 200, figure: 225, placeMedians: [numPlaces]float64{100, 100, 200, 500}},
+			{mean: 280, median: 160, figure: 200, placeMedians: [numPlaces]float64{80, 80, 160, 480}},
+			{mean: 200, median: 120, figure: 150, placeMedians: [numPlaces]float64{50, 50, 120, 380}},
 		},
 	}
 	ratios, err := extractRatios([]workloadResult{res})
@@ -272,8 +283,8 @@ func TestPrintReport(t *testing.T) {
 					figure:       225,
 					placeMedians: [numPlaces]float64{100, 100, 200, 500},
 					p95:          500,
-					p99:          500,
-					p999:         500,
+					p99:          700,
+					p999:         900,
 					max:          1300,
 					peakRSS:      1024 * 1024,
 				},
@@ -283,8 +294,8 @@ func TestPrintReport(t *testing.T) {
 					figure:       200,
 					placeMedians: [numPlaces]float64{80, 80, 160, 480},
 					p95:          480,
-					p99:          480,
-					p999:         480,
+					p99:          680,
+					p999:         880,
 					max:          1040,
 					peakRSS:      1024 * 1024,
 				},
@@ -294,8 +305,8 @@ func TestPrintReport(t *testing.T) {
 					figure:       150,
 					placeMedians: [numPlaces]float64{50, 50, 120, 380},
 					p95:          380,
-					p99:          380,
-					p999:         380,
+					p99:          580,
+					p999:         780,
 					max:          650,
 					peakRSS:      1024 * 1024,
 				},
@@ -304,13 +315,17 @@ func TestPrintReport(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	printReport(&buf, "cc", defaultRuns, results)
+	if err := printReport(&buf, "cc", defaultRuns, results); err != nil {
+		t.Fatalf("printReport unexpected error: %v", err)
+	}
 	out := buf.String()
 
 	for _, want := range []string{
 		"Repetitions per place: 1 (4 code places: +0, +16, +32, +48 bytes; 4 runs per version",
 		"| Workload | Version | Mean | Median | Mean of 4 medians | P95 | P99 | P99.9 | Max | Peak RSS |",
-		"| synthetic | Chidoli | 325ns | 200ns | 225ns | 500ns | 500ns | 500ns | 1.3µs | 1.0 MiB |",
+		"| synthetic | Chidoli | 325ns | 200ns | 225ns | 500ns | 700ns | 900ns | 1.3µs | 1.0 MiB |",
+		"| synthetic | checked C | 280ns | 160ns | 200ns | 480ns | 680ns | 880ns | 1.0µs | 1.0 MiB |",
+		"| synthetic | unchecked C | 200ns | 120ns | 150ns | 380ns | 580ns | 780ns | 650ns | 1.0 MiB |",
 		"| synthetic | Chidoli | 100ns | 100ns | 200ns | 500ns | 5.000x |",
 		"| synthetic | checked C | 80ns | 80ns | 160ns | 480ns | 6.000x |",
 		"| synthetic | unchecked C | 50ns | 50ns | 120ns | 380ns | 7.600x |",
@@ -319,6 +334,11 @@ func TestPrintReport(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("report missing %q\nfull report:\n%s", want, out)
 		}
+	}
+
+	wantErr := errors.New("disk full")
+	if err := printReport(failingWriter{err: wantErr}, "cc", defaultRuns, results); !errors.Is(err, wantErr) {
+		t.Fatalf("printReport write error = %v, want %v", err, wantErr)
 	}
 }
 

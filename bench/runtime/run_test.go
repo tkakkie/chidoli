@@ -389,3 +389,51 @@ func TestSpritesWorkloadSpec(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultWorkloadsTable(t *testing.T) {
+	want := []workloadSpec{
+		{name: "particles_aos", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "particles_soa", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "integers", count: 500000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "collision", count: 2000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "slices", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "handles", count: 400000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "spawn", count: 160000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "large_structs", count: 64000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "frame_arena", count: 400000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
+		{name: "particles_columns", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "particles_lanes", count: 500003, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+		{name: "sprites", count: 64000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, linkFile: "sprites_draw.c"},
+	}
+	if len(defaultWorkloads) != len(want) {
+		t.Fatalf("len(defaultWorkloads) = %d, want %d", len(defaultWorkloads), len(want))
+	}
+	for i, w := range want {
+		if defaultWorkloads[i] != w {
+			t.Errorf("defaultWorkloads[%d] = %+v, want %+v", i, defaultWorkloads[i], w)
+		}
+		if w.linkFile != "" {
+			if _, err := workloadFS.ReadFile("workloads/" + w.linkFile); err != nil {
+				t.Errorf("%s: read linkFile %s: %v", w.name, w.linkFile, err)
+			}
+		}
+		for _, f := range []struct {
+			suffix string
+			isC    bool
+		}{
+			{".chi", false},
+			{"_checked.c", true},
+			{"_unchecked.c", true},
+		} {
+			path := "workloads/" + w.name + f.suffix
+			raw, err := workloadFS.ReadFile(path)
+			if err != nil {
+				t.Errorf("read %s: %v", path, err)
+				continue
+			}
+			if _, err := patchSource(raw, f.isC, 64, 2, 5); err != nil {
+				t.Errorf("patchSource(%s): %v", path, err)
+			}
+		}
+	}
+}
