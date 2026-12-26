@@ -35,7 +35,7 @@ var laneBitNames = [...]string{"chd_ix", "chd_iy", "chd_im"}
 
 // 28.6. Only the scratch vectors have vector alignment. All operands are
 // materialized before the first load and each result is copied out before
-// another operator can run. A 21.9 pragma loop has no source of lanes
+// another operator can run. A 21.9 loop function has no source of lanes
 // among plain elements (1), conversions (2), or outside reads (4).
 func (g *generator) laneGroups(at lexer.Position, t check.Type, bits bool, op, a, b, mask string) string {
 	result := g.storage(at, t, "")

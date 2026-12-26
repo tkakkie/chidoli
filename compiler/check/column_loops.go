@@ -1,7 +1,9 @@
 package check
 
 import (
+	"maps"
 	"slices"
+	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/lexer"
@@ -10,9 +12,16 @@ import (
 // ColumnLoop is the rule 21.9 plan. Indices identifies the accesses
 // covered by the range guard. Body.Checks supplies the checked copy.
 type ColumnLoop struct {
-	Slices  []*ast.Name
-	Indices map[lexer.Position]bool
-	Pragma  bool
+	Slices   []*ast.Name
+	Indices  map[lexer.Position]bool
+	Function *LoopFunction
+}
+
+// LoopFunction lists the inputs beyond the two range bounds.
+type LoopFunction struct {
+	Names   []*ast.Name
+	Length  bool
+	Columns []int
 }
 
 func (b *Body) ColumnLoop(loop *ast.For) ColumnLoop { return b.columnLoops[loop] }
@@ -109,8 +118,7 @@ func (c *checker) finishColumnRange(r *columnRange) {
 		plan.Indices[n.Open] = true
 	}
 	if len(plan.Slices) == 1 && c.plainColumnType(c.runtimeType(plan.Slices[0]).elem) {
-		slice, _ := c.body.Name(plan.Slices[0])
-		plan.Pragma = c.independentBlock(r.loop.Body, r.loop, slice, plan.Indices)
+		plan.Function = c.planLoopFunction(r.loop, plan.Slices[0], plan.Indices)
 	}
 	if c.body.columnLoops == nil {
 		c.body.columnLoops = make(map[*ast.For]ColumnLoop)
@@ -153,8 +161,49 @@ func (c *checker) plainColumnType(t *checkedType) bool {
 	}
 }
 
-func (c *checker) independentBlock(block *ast.Block, loop *ast.For, slice lexer.Token, indices map[lexer.Position]bool) bool {
-	read := func(e ast.Expr) bool { return c.independentExpression(e, loop, slice, indices, false) }
+type loopInputs struct {
+	LoopFunction
+	loop    *ast.For
+	slice   lexer.Token
+	indices map[lexer.Position]bool
+	seen    map[lexer.Position]bool
+	columns map[int]bool
+	whole   bool
+}
+
+func (c *checker) planLoopFunction(loop *ast.For, slice *ast.Name, indices map[lexer.Position]bool) *LoopFunction {
+	name, _ := c.body.Name(slice)
+	in := loopInputs{
+		loop: loop, slice: name, indices: indices,
+		seen: make(map[lexer.Position]bool), columns: make(map[int]bool),
+	}
+	if !c.independentBlock(loop.Body, &in) {
+		return nil
+	}
+	count := len(in.columns)
+	if in.whole {
+		count = len(c.fields[c.runtimeType(slice).elem.record])
+	}
+	parameters := 2 + len(in.Names) + count
+	if in.Length {
+		parameters++
+	}
+	if parameters > 32 {
+		return nil
+	}
+	if in.whole {
+		in.Columns = make([]int, count)
+		for i := range in.Columns {
+			in.Columns[i] = i
+		}
+	} else {
+		in.Columns = slices.Sorted(maps.Keys(in.columns))
+	}
+	return &in.LoopFunction
+}
+
+func (c *checker) independentBlock(block *ast.Block, in *loopInputs) bool {
+	read := func(e ast.Expr) bool { return c.independentExpression(e, in, false) }
 	for _, stmt := range block.Stmts {
 		switch n := stmt.(type) {
 		case *ast.Binding:
@@ -163,13 +212,13 @@ func (c *checker) independentBlock(block *ast.Block, loop *ast.For, slice lexer.
 			}
 		case *ast.Assign:
 			if c.body.checks[n.Op.Position] != 0 ||
-				!c.independentExpression(n.Target, loop, slice, indices, true) || !read(n.Value) {
+				!c.independentExpression(n.Target, in, true) || !read(n.Value) {
 				return false
 			}
 		case *ast.If:
 			for branch := n; branch != nil; branch = branch.ElseIf {
-				if !read(branch.Cond) || !c.independentBlock(branch.Then, loop, slice, indices) ||
-					branch.Else != nil && !c.independentBlock(branch.Else, loop, slice, indices) {
+				if !read(branch.Cond) || !c.independentBlock(branch.Then, in) ||
+					branch.Else != nil && !c.independentBlock(branch.Else, in) {
 					return false
 				}
 			}
@@ -182,7 +231,7 @@ func (c *checker) independentBlock(block *ast.Block, loop *ast.For, slice lexer.
 	return true
 }
 
-func (c *checker) independentExpression(e ast.Expr, loop *ast.For, slice lexer.Token, indices map[lexer.Position]bool, write bool) bool {
+func (c *checker) independentExpression(e ast.Expr, in *loopInputs, write bool) bool {
 	type operand struct {
 		expr  ast.Expr
 		write bool
@@ -200,7 +249,7 @@ func (c *checker) independentExpression(e ast.Expr, loop *ast.For, slice lexer.T
 			if n.Move.Line != 0 || name.Text == "" || t == nil {
 				return false
 			}
-			if global == nil && loop.Position().Before(name.Position) {
+			if global == nil && in.loop.Position().Before(name.Position) {
 				continue
 			}
 			if write || !(t.numeric() || t.kind == boolKind || global == nil && t.vectorWidth != 0) {
@@ -209,17 +258,34 @@ func (c *checker) independentExpression(e ast.Expr, loop *ast.For, slice lexer.T
 			if local := c.locals[name.Text]; global == nil && local != nil && local.indirect {
 				return false
 			}
+			if global == nil && !in.seen[name.Position] {
+				in.seen[name.Position] = true
+				in.Names = append(in.Names, n)
+			}
 		case *ast.Field:
 			if !write && n.Name.Text == "len" {
 				if base, ok := ungroup(n.Base).(*ast.Name); ok {
-					if name, _ := c.body.Name(base); name.Position == slice.Position {
+					if name, _ := c.body.Name(base); name.Position == in.slice.Position {
+						in.Length = true
 						continue
 					}
 				}
 			}
+			if base, ok := ungroup(n.Base).(*ast.Index); ok && in.indices[base.Open] {
+				info := c.body.expression(n)
+				if info.token != nil {
+					for _, component := range info.token.Text {
+						in.columns[strings.IndexRune("xyzw", component)] = true
+					}
+				} else {
+					in.columns[int(info.index)] = true
+				}
+				continue
+			}
 			pending = append(pending, operand{n.Base, write})
 		case *ast.Index:
-			if indices[n.Open] {
+			if in.indices[n.Open] {
+				in.whole = true
 				continue
 			}
 			if c.body.checks[n.Open] != 0 {
