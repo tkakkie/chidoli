@@ -178,7 +178,7 @@ func readChiDirEntries(readDir string) (map[string]bool, error) {
 
 func readModuleFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
+	if err != nil || !info.Mode().IsRegular() {
 		return nil, &LoadError{IsUsage: true, Msg: fmt.Sprintf("cannot read %s", path)}
 	}
 	src, err := os.ReadFile(path)

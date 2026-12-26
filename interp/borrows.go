@@ -3,13 +3,15 @@ package interp
 import "fmt"
 
 type borrowRec struct {
-	isMut      bool
-	obj        any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, or *strView
-	poolStruct *poolStructObj // expands to all pools in poolStruct.pools
-	mapObj     *mapObj        // expands to keys and values tags and spans
-	mem        *memObj
-	start      int64
-	end        int64
+	isMut       bool
+	obj         any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, *strView, *soaSliceView, or soaColKey
+	poolStruct  *poolStructObj // expands to all pools in poolStruct.pools
+	mapObj      *mapObj        // expands to keys and values tags and spans
+	soaEmpty    *soaSliceView  // non-nil for a whole 0-length column slice; conflicts with soaColKey{sv, -1}
+	soaEmptyCol *soaSliceView  // non-nil for a column of a 0-length column slice; counts soaColKey{sv, -1} and conflicts with objs[sv]
+	mem         *memObj
+	start       int64
+	end         int64
 }
 
 // borrowIndex holds the pending borrows of one kind (mut or ref) for overlap
@@ -112,6 +114,9 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		vs, ve := m.valsSpan()
 		idx.addSpan(m.mem, vs, ve, steps)
 	}
+	if rec.soaEmptyCol != nil {
+		idx.addObj(soaColKey{sv: rec.soaEmptyCol, field: -1})
+	}
 	idx.addSpan(rec.mem, rec.start, rec.end, steps)
 }
 
@@ -144,6 +149,9 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 		vs, ve := m.valsSpan()
 		idx.removeSpan(m.mem, vs, ve, steps)
 	}
+	if rec.soaEmptyCol != nil {
+		idx.removeObj(soaColKey{sv: rec.soaEmptyCol, field: -1})
+	}
 	idx.removeSpan(rec.mem, rec.start, rec.end, steps)
 }
 
@@ -173,6 +181,14 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 			return true
 		}
 	}
+	if rec.soaEmpty != nil && idx.objs[soaColKey{sv: rec.soaEmpty, field: -1}] > 0 {
+		*comparisons++
+		return true
+	}
+	if rec.soaEmptyCol != nil && idx.objs[rec.soaEmptyCol] > 0 {
+		*comparisons++
+		return true
+	}
 	return idx.overlapsSpan(rec.mem, rec.start, rec.end, comparisons)
 }
 
@@ -187,12 +203,17 @@ func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
 }
 
 func soaSliceBorrowRec(sv *soaSliceView, isMut bool) borrowRec {
+	var soaEmpty *soaSliceView
+	if sv.length == 0 {
+		soaEmpty = sv
+	}
 	return borrowRec{
-		isMut: isMut,
-		obj:   sv,
-		mem:   sv.mem,
-		start: sv.off,
-		end:   sv.off + sv.totalSize,
+		isMut:    isMut,
+		obj:      sv,
+		soaEmpty: soaEmpty,
+		mem:      sv.mem,
+		start:    sv.off,
+		end:      sv.off + sv.totalSize,
 	}
 }
 
@@ -296,8 +317,8 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	}
 }
 
-// pushPoolStructBorrow checks arenas, checks borrow
-// conflicts, and registers rec in a single pass over rec.poolStruct's pools.
+// pushPoolStructBorrow checks arenas and borrow conflicts while recording each
+// pool in a single pass, rolling back what it recorded if a check stops.
 func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	ps := rec.poolStruct
 	dst := &ev.refBorrows
@@ -330,6 +351,20 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		dst.poolStructs[ps]++
 		return
 	}
+	added := 0
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		for j := range added {
+			if p := ps.poolAt(j); p != nil {
+				dst.removeObj(p)
+				start, end := p.rowsSpan()
+				dst.removeSpan(p.mem, start, end, &ev.indexSteps)
+			}
+		}
+	}()
 	n := ps.poolCount()
 	for i := range n {
 		ev.poolFieldVisits++
@@ -359,6 +394,7 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 		}
 		dst.addObj(p)
 		dst.addSpan(p.mem, start, end, &ev.indexSteps)
+		added = i + 1
 	}
 	ev.pendingBorrows = append(ev.pendingBorrows, rec)
 	dst.count++
@@ -367,6 +403,7 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	}
 	dst.poolStructs[ps] = 1
 	dst.addSpan(rec.mem, rec.start, rec.end, &ev.indexSteps)
+	committed = true
 }
 
 // makeTempSlice wraps a temporary array value as a sliceView for a ref []T
@@ -510,7 +547,11 @@ func (ev *evaluator) makeBorrow(p placeRef, pt *Type, isMut bool) (localSlot, bo
 				if p.soaLen > 0 {
 					rec = sliceBorrowRec(sv, isMut)
 				} else {
-					rec = borrowRec{isMut: isMut, obj: soaColKey{sv: soaSV, field: int(p.soaIndex)}}
+					rec = borrowRec{
+						isMut:       isMut,
+						obj:         soaColKey{sv: soaSV, field: int(p.soaIndex)},
+						soaEmptyCol: soaSV,
+					}
 				}
 			} else {
 				p.checkBytePlace("access to", true)

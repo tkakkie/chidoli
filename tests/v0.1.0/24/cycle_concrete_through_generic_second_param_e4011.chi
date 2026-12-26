@@ -1,0 +1,12 @@
+// rule: 24.2, 5.4
+// expect: compile-error E4011 line 8 column 8
+struct P[S, T] {
+    s: S
+    t: T
+}
+
+struct Q {
+    p: P[i32, Q]
+}
+
+fn main() {}

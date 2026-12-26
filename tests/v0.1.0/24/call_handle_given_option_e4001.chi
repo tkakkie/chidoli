@@ -1,0 +1,8 @@
+// rule: 24.4
+// expect: compile-error E4001 line 7 column 10
+fn take[T](h: Handle[T]) {}
+
+fn main() {
+    let o: Option[i64] = Some(1)
+    take(o)
+}

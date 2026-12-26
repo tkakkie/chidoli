@@ -1,0 +1,70 @@
+// rule: 10.8, 6.5, 30.1
+// expect: run
+// stdout:
+// 127
+// 0
+// 32767
+// 0
+// 2147483647
+// 0
+// 9223372036854775807
+// 0
+// end
+fn show_i8(r: Option[i8]) {
+    match r {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_i16(r: Option[i16]) {
+    match r {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_i32(r: Option[i32]) {
+    match r {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn show_i64(r: Option[i64]) {
+    match r {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print("none")
+        }
+    }
+}
+
+fn main() {
+    var a8: [2]i8 = [-127, -1]
+    show_i8(checked_div(a8[0], a8[1]))
+    show_i8(checked_rem(a8[0], a8[1]))
+    var a16: [2]i16 = [-32767, -1]
+    show_i16(checked_div(a16[0], a16[1]))
+    show_i16(checked_rem(a16[0], a16[1]))
+    var a32: [2]i32 = [-2147483647, -1]
+    show_i32(checked_div(a32[0], a32[1]))
+    show_i32(checked_rem(a32[0], a32[1]))
+    var a64: [2]i64 = [-9223372036854775807, -1]
+    show_i64(checked_div(a64[0], a64[1]))
+    show_i64(checked_rem(a64[0], a64[1]))
+}
