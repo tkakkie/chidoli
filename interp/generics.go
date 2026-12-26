@@ -1105,14 +1105,13 @@ func cloneStmt(st Stmt) Stmt {
 		arms := make([]*MatchArm, len(s.Arms))
 		for i, a := range s.Arms {
 			arms[i] = &MatchArm{
-				Module:     a.Module,
-				Union:      a.Union,
-				Case:       a.Case,
-				CasePos:    a.CasePos,
-				Binding:    a.Binding,
-				BindingPos: a.BindingPos,
-				Body:       cloneBlock(a.Body),
-				Slot:       -1,
+				Module:  a.Module,
+				Union:   a.Union,
+				Case:    a.Case,
+				CasePos: a.CasePos,
+				Binding: a.Binding,
+				Body:    cloneBlock(a.Body),
+				Slot:    -1,
 			}
 		}
 		return &MatchStmt{

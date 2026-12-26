@@ -157,12 +157,20 @@ fn main() {
 fn f(a: mut []f32, b: ref []f32) {
     assert(a.len == 0 and b.len == 0)
 }
+fn g(a: mut []f32, b: mut []f32) {
+    assert(a.len == 0 and b.len == 0)
+}
 fn main() {
     var z: soa [0]Dot = zeroed()
     f(mut z.x, z.vx)
+    g(mut z.x, mut z.vx)
     arena a(0) {
         var s: soa []Dot = alloc_zeroed(mut a, 0)
+        var s2: soa []Dot = alloc_zeroed(mut a, 0)
         f(mut s.x, s.vx)
+        g(mut s.x, mut s.vx)
+        f(mut s.x, s2.x)
+        g(mut s.x, mut s2.x)
     }
 }`,
 		},
@@ -257,6 +265,42 @@ fn main() {
     arena a(0) {
         var ps: soa []Dot = alloc_zeroed(mut a, 0)
         f(mut ps.x, ps.x)
+    }
+}`,
+		},
+		{
+			name: "col_and_whole_empty_soa_slice",
+			src: `struct Dot { x: f32
+    vx: f32 }
+fn f(a: mut []f32, b: ref soa []Dot) {}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        f(mut ps.x, ps)
+    }
+}`,
+		},
+		{
+			name: "whole_and_col_empty_soa_slice",
+			src: `struct Dot { x: f32
+    vx: f32 }
+fn f(a: mut soa []Dot, b: ref []f32) {}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        f(mut ps, ps.x)
+    }
+}`,
+		},
+		{
+			name: "col_and_len_empty_soa_slice",
+			src: `struct Dot { x: f32
+    vx: f32 }
+fn f(a: mut []f32, b: i64) {}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        f(mut ps.x, ps.len)
     }
 }`,
 		},

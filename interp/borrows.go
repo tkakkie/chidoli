@@ -7,6 +7,7 @@ type borrowRec struct {
 	obj        any            // *arenaObj, *listHeader, *poolObj, *mapObj, *sliceView, or *strView
 	poolStruct *poolStructObj // expands to all pools in poolStruct.pools
 	mapObj     *mapObj        // expands to keys and values tags and spans
+	soaEmpty   *soaSliceView  // non-nil only for a 0-length column slice; expands to its column keys
 	mem        *memObj
 	start      int64
 	end        int64
@@ -112,6 +113,11 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		vs, ve := m.valsSpan()
 		idx.addSpan(m.mem, vs, ve, steps)
 	}
+	if rec.soaEmpty != nil {
+		for i := range rec.soaEmpty.elemType.Fields {
+			idx.addObj(soaColKey{sv: rec.soaEmpty, field: i})
+		}
+	}
 	idx.addSpan(rec.mem, rec.start, rec.end, steps)
 }
 
@@ -144,6 +150,11 @@ func (idx *borrowIndex) remove(rec borrowRec, steps *uint64) {
 		vs, ve := m.valsSpan()
 		idx.removeSpan(m.mem, vs, ve, steps)
 	}
+	if rec.soaEmpty != nil {
+		for i := range rec.soaEmpty.elemType.Fields {
+			idx.removeObj(soaColKey{sv: rec.soaEmpty, field: i})
+		}
+	}
 	idx.removeSpan(rec.mem, rec.start, rec.end, steps)
 }
 
@@ -173,6 +184,14 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 			return true
 		}
 	}
+	if rec.soaEmpty != nil {
+		for i := range rec.soaEmpty.elemType.Fields {
+			if idx.objs[soaColKey{sv: rec.soaEmpty, field: i}] > 0 {
+				*comparisons++
+				return true
+			}
+		}
+	}
 	return idx.overlapsSpan(rec.mem, rec.start, rec.end, comparisons)
 }
 
@@ -187,12 +206,17 @@ func sliceBorrowRec(sv *sliceView, isMut bool) borrowRec {
 }
 
 func soaSliceBorrowRec(sv *soaSliceView, isMut bool) borrowRec {
+	var soaEmpty *soaSliceView
+	if sv.length == 0 {
+		soaEmpty = sv
+	}
 	return borrowRec{
-		isMut: isMut,
-		obj:   sv,
-		mem:   sv.mem,
-		start: sv.off,
-		end:   sv.off + sv.totalSize,
+		isMut:    isMut,
+		obj:      sv,
+		soaEmpty: soaEmpty,
+		mem:      sv.mem,
+		start:    sv.off,
+		end:      sv.off + sv.totalSize,
 	}
 }
 
@@ -296,8 +320,8 @@ func (ev *evaluator) pushPendingBorrow(rec borrowRec, callName string) {
 	}
 }
 
-// pushPoolStructBorrow checks arenas, checks borrow
-// conflicts, and registers rec in a single pass over rec.poolStruct's pools.
+// pushPoolStructBorrow checks arenas and borrow conflicts over all pools
+// before registering rec, so a failure leaves nothing behind.
 func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 	ps := rec.poolStruct
 	dst := &ev.refBorrows
@@ -357,6 +381,13 @@ func (ev *evaluator) pushPoolStructBorrow(rec borrowRec, callName string) {
 				internalf("conflicting borrows in call to %s", callName)
 			}
 		}
+	}
+	for i := range n {
+		p := ps.poolAt(i)
+		if p == nil {
+			continue
+		}
+		start, end := p.rowsSpan()
 		dst.addObj(p)
 		dst.addSpan(p.mem, start, end, &ev.indexSteps)
 	}

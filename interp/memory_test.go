@@ -263,6 +263,9 @@ func TestGenericInferCachesByArgTypes(t *testing.T) {
 
 	_, stats10 := checkSrcWithStats(t, mkProg(10))
 	cp200, stats200 := checkSrcWithStats(t, mkProg(200))
+	if stats10.unifyVisits == 0 {
+		t.Fatalf("unifyVisits = 0, want > 0")
+	}
 	if stats200.unifyVisits != stats10.unifyVisits {
 		t.Fatalf("unifyVisits grew with calls: 10 pairs = %d, 200 pairs = %d", stats10.unifyVisits, stats200.unifyVisits)
 	}
@@ -337,11 +340,11 @@ func TestCachedInferenceBindings(t *testing.T) {
 }
 
 fn second[A, B](p: Pair[A, B]) -> B {
-    return p.b
+    return copy(p.b)
 }
 
 fn f[A, B](a: A, p: Pair[A, B]) -> B {
-    return p.b
+    return copy(p.b)
 }
 
 fn main() {
@@ -1237,20 +1240,20 @@ fn main() {
 
 	t.Run("generic_each_side_of_256", func(t *testing.T) {
 		src := `fn dup[T](x: T) -> T {
-    let tmp: T = x
-    return tmp
+    let tmp: T = copy(x)
+    return copy(tmp)
 }
 
 fn main() {
     var a: [256]u8 = zeroed()
     a[0] = u8(11)
     a[255] = u8(22)
-    let ra = dup(a)
+    let ra = dup(copy(a))
 
     var b: [257]u8 = zeroed()
     b[0] = u8(33)
     b[256] = u8(44)
-    let rb = dup(b)
+    let rb = dup(copy(b))
 
     print(i64(ra[0]) + i64(ra[255]) + i64(rb[0]) + i64(rb[256]))
 }

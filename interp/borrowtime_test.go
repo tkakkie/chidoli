@@ -200,7 +200,12 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	}
 	ev.popBorrows(1)
 	checkAll(t, ev, false, "after the borrow of the empty pool ended")
-	if len(ev.refBorrows.poolStructs) != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
-		t.Fatalf("borrowIndex not empty after all borrows ended")
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.poolStructs) != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("refBorrows not empty after all borrows ended: count=%d poolStructs=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.poolStructs), len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+	if ev.mutBorrows.count != 0 || len(ev.mutBorrows.poolStructs) != 0 || len(ev.mutBorrows.objs) != 0 || len(ev.mutBorrows.spans) != 0 {
+		t.Fatalf("mutBorrows not empty after all borrows ended: count=%d poolStructs=%d objs=%d spans=%d",
+			ev.mutBorrows.count, len(ev.mutBorrows.poolStructs), len(ev.mutBorrows.objs), len(ev.mutBorrows.spans))
 	}
 }

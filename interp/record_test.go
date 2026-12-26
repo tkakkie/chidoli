@@ -179,11 +179,17 @@ func TestRecordHead(t *testing.T) {
 		}
 	}
 	for _, badVer := range []string{"", "v0.0.6", "v0.1.1", "v0.1.00"} {
-		if _, err := checkRecordVersion(strings.NewReader(testHead), badVer); err == nil {
-			t.Errorf("checkRecordVersion(%q): accepted", badVer)
+		wantErr := fmt.Sprintf("invalid record version %q", badVer)
+		data := recordPrefix(badVer) + testHash + "\n"
+		if _, err := checkRecordVersion(strings.NewReader(data), badVer); err == nil || err.Error() != wantErr {
+			t.Errorf("checkRecordVersion(%q): got err=%v, want %q", badVer, err, wantErr)
 		}
-		if _, err := OpenRecordVersion(filepath.Join(t.TempDir(), "x.rec"), badVer); err == nil {
-			t.Errorf("OpenRecordVersion(%q): accepted", badVer)
+		path := filepath.Join(t.TempDir(), "x.rec")
+		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenRecordVersion(path, badVer); err == nil || err.Error() != wantErr {
+			t.Errorf("OpenRecordVersion(%q): got err=%v, want %q", badVer, err, wantErr)
 		}
 	}
 }

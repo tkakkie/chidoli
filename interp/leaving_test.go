@@ -66,15 +66,15 @@ fn main() {
 func TestWaysOut(t *testing.T) {
 	t.Parallel()
 	for way, want := range map[string]string{
-		"0": "50 40 60 30 20 10 50 40 60 31 21 11 70 200 201",
-		"1": "41 30 20 10 70 200 201",
-		"2": "42 30 20 10 42 31 21 11 70 200 201",
-		"3": "43 30 20 10 100 100",
-		"4": "44 30 20 10 100 0",
+		"0": "50\n40\n60\n30\n20\n10\n50\n40\n60\n31\n21\n11\n70\n200\n201\n",
+		"1": "41\n30\n20\n10\n70\n200\n201\n",
+		"2": "42\n30\n20\n10\n42\n31\n21\n11\n70\n200\n201\n",
+		"3": "43\n30\n20\n10\n100\n100\n",
+		"4": "44\n30\n20\n10\n100\n0\n",
 	} {
 		out, stop, _ := runCollect(t, strings.Replace(waysOutSrc, "WAY", way, 1))
-		if got := strings.Join(strings.Fields(out), " "); stop != nil || got != want {
-			t.Errorf("way %s: got %q, stop %+v, want %q", way, got, stop, want)
+		if stop != nil || out != want {
+			t.Errorf("way %s: got %q, stop %+v, want %q", way, out, stop, want)
 		}
 	}
 }
@@ -115,7 +115,7 @@ fn main() {
     print(work(false))
 }
 `,
-			want: "10 11 20 2 1 3 10 11 20 4 2 1 5",
+			want: "10\n11\n20\n2\n1\n3\n10\n11\n20\n4\n2\n1\n5\n",
 		},
 		{
 			// The arena ends before the call registered in the block around it
@@ -143,7 +143,7 @@ fn main() {
     work(false)
 }
 `,
-			want: "1 2 3 1",
+			want: "1\n2\n3\n1\n",
 		},
 		{
 			// A call registered in the block of the arena runs before its end.
@@ -160,7 +160,7 @@ fn main() {
     }
 }
 `,
-			want: "2",
+			want: "2\n",
 			code: "R0502",
 			pos:  Pos{2, 5},
 		},
@@ -198,7 +198,7 @@ fn main() {
     show(6)
 }
 `,
-			want: "6 3 -6 0 600 3 -3 0 300 8 4 -8 2 800",
+			want: "6\n3\n-6\n0\n600\n3\n-3\n0\n300\n8\n4\n-8\n2\n800\n",
 		},
 		{
 			// What leave has evaluated of its statements is dropped, and what
@@ -254,7 +254,7 @@ fn main() {
     print(1000 + sum(1, mut k, or_nine(leave(Some(1), 0))))
 }
 `,
-			want: "70 1129 70 1129 70 1129 70 1129 171 70 1120",
+			want: "70\n1129\n70\n1129\n70\n1129\n70\n1129\n171\n70\n1120\n",
 		},
 		{
 			// Both the caller and the function that ? leaves have an assignment
@@ -287,7 +287,7 @@ fn main() {
     print(a[1])
 }
 `,
-			want: "1 9 5 9 9",
+			want: "1\n9\n5\n9\n9\n",
 		},
 		{
 			name: "result_error_keeps_its_value",
@@ -324,7 +324,7 @@ fn main() {
     }
 }
 `,
-			want: "true 5 34",
+			want: "true\n5\n34\n",
 		},
 		{
 			name: "stop_in_registered_call_runs_no_other",
@@ -338,7 +338,7 @@ fn main() {
     }
 }
 `,
-			want: "3",
+			want: "3\n",
 			code: "R0301",
 			pos:  Pos{5, 15},
 		},
@@ -347,8 +347,8 @@ fn main() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			out, stop, _ := runCollect(t, tc.src)
-			if got := strings.Join(strings.Fields(out), " "); got != tc.want {
-				t.Errorf("got %q, want %q", got, tc.want)
+			if out != tc.want {
+				t.Errorf("got %q, want %q", out, tc.want)
 			}
 			if tc.code == "" && stop != nil || tc.code != "" && (stop == nil || stop.Code != tc.code || stop.Pos != tc.pos) {
 				t.Errorf("stop = %+v, want %q at %v", stop, tc.code, tc.pos)

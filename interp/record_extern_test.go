@@ -252,7 +252,7 @@ fn main() {
         }
 
         var mp: Map[i32, i32] = alloc_map(mut mem, 4)
-        put(mut mp, 1, 100)
+        let prev = put(mut mp, 1, 100)
         fill_i32(mut mp.values)
         print(mp.values[0])
     }
@@ -1216,7 +1216,7 @@ func TestUnwrapSingleChainFromSource(t *testing.T) {
 	for i := 1; i < structs; i++ {
 		fmt.Fprintf(&b, "struct W%d {\n    v: [1]W%d\n}\n\n", i, i-1)
 	}
-	b.WriteString("extern \"touch\" fn touch(x: mut W499)\n\nfn main() {\n}\n")
+	b.WriteString("fn main() {\n}\n")
 
 	cp := mustCheck(t, b.String())
 	var mid, outer *Type
