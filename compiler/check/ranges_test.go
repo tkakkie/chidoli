@@ -2,11 +2,14 @@ package check
 
 import (
 	"fmt"
+	"math/big"
+	"math/rand"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
 func TestExpressionRanges(t *testing.T) {
@@ -56,6 +59,7 @@ fn main() {}
 		{"add", signed, "a + 2", "-7", "9"},
 		{"add cut", "let x: i8 = select(c, -10, 127)\n", "x + 1", "-9", "127"},
 		{"add signed limit", "", "n + 1", "-9223372036854775807", "9223372036854775807"},
+		{"add wholly below signed limit", "let x = -9223372036854775808\n", "x + -1", "-9223372036854775808", "9223372036854775807"},
 		{"subtract", signed + positiveDivisor, "a - b", "-13", "5"},
 		{"subtract signed limit", "", "n - 1", "-9223372036854775808", "9223372036854775806"},
 		{"subtract unsigned cut", "let x: u8 = select(c, 0, 10)\n", "x - 2", "0", "8"},
@@ -83,6 +87,7 @@ fn main() {}
 		{"right shift corners", signed + "let k: u64 = select(c, 1, 2)\n", "a >> k", "-5", "3"},
 		{"right shift huge", signed + "let k: u64 = 18446744073709551615\n", "a >> k", "-1", "0"},
 		{"right shift unsigned", "let x: u64 = 18446744073709551615\n", "x >> 63", "1", "1"},
+		{"right shift unsigned by width", "let x: u64 = 9223372036854775808\n", "x >> 64", "0", "0"},
 		{"convert cut", signed, "u8(a)", "0", "7"},
 		{"convert unsigned to signed", "", "i64(q)", "0", "9223372036854775807"},
 		{"convert negative empty cut", "let x = -1\n", "u64(x)", "0", "18446744073709551615"},
@@ -142,6 +147,100 @@ fn main() {}
 				t.Errorf("range = [%s, %s], want [%s, %s]", low, high, tc.low, tc.high)
 			}
 		})
+	}
+}
+
+// 30.1 and 30.2. Evaluate the arithmetic endpoints and intersect them
+// with the target range in exact arithmetic, using a fixed seed.
+func TestArithmeticRangesAgainstBigIntegers(t *testing.T) {
+	random := rand.New(rand.NewSource(30))
+	for _, name := range []string{"i8", "u8", "i64", "u64"} {
+		target := typeRange(primitives[name])
+		number := func(n uint64) *big.Int {
+			if target.typ.unsigned {
+				return new(big.Int).SetUint64(n)
+			}
+			return big.NewInt(int64(n))
+		}
+		minimum, maximum := number(target.low), number(target.high)
+		endpoint := func() *big.Int {
+			switch random.Intn(4) {
+			case 0:
+				return new(big.Int).Set(minimum)
+			case 1:
+				return new(big.Int).Set(maximum)
+			default:
+				return new(big.Int).Add(minimum, new(big.Int).SetUint64(random.Uint64()>>uint(64-target.typ.bits)))
+			}
+		}
+		bits := func(n *big.Int) uint64 {
+			if n.Sign() < 0 {
+				return uint64(n.Int64())
+			}
+			return n.Uint64()
+		}
+		for range 500 {
+			al, ah := endpoint(), endpoint()
+			bl, bh := endpoint(), endpoint()
+			if al.Cmp(ah) > 0 {
+				al, ah = ah, al
+			}
+			if bl.Cmp(bh) > 0 {
+				bl, bh = bh, bl
+			}
+			a := integerRange{bits(al), bits(ah), target.typ}
+			for _, op := range []lexer.Kind{"+", "-", "*", "/", ">>"} {
+				lowB, highB, rightType := bl, bh, target.typ
+				if op == ">>" {
+					lo, hi := random.Intn(80), random.Intn(80)
+					lowB, highB = big.NewInt(int64(min(lo, hi))), big.NewInt(int64(max(lo, hi)))
+					rightType = primitives["u32"]
+				}
+				b := integerRange{bits(lowB), bits(highB), rightType}
+				want, fits := target, false
+				if op != "/" || lowB.Sign() > 0 || highB.Sign() < 0 {
+					var lower, upper *big.Int
+					for _, x := range []*big.Int{al, ah} {
+						for _, y := range []*big.Int{lowB, highB} {
+							z := new(big.Int)
+							switch op {
+							case "+":
+								z.Add(x, y)
+							case "-":
+								z.Sub(x, y)
+							case "*":
+								z.Mul(x, y)
+							case "/":
+								z.Quo(x, y)
+							case ">>":
+								z.Rsh(x, uint(y.Uint64()))
+							}
+							if lower == nil || z.Cmp(lower) < 0 {
+								lower = z
+							}
+							if upper == nil || z.Cmp(upper) > 0 {
+								upper = z
+							}
+						}
+					}
+					fits = lower.Cmp(minimum) >= 0 && upper.Cmp(maximum) <= 0
+					if upper.Cmp(minimum) >= 0 && lower.Cmp(maximum) <= 0 {
+						want.low, want.high = bits(lower), bits(upper)
+						if lower.Cmp(minimum) < 0 {
+							want.low = target.low
+						}
+						if upper.Cmp(maximum) > 0 {
+							want.high = target.high
+						}
+					}
+				}
+				var work rangeArithmetic
+				if got, gotFits := work.arithmeticRange(op, target, a, b); got != want || gotFits != fits {
+					t.Fatalf("%s [%s,%s] %s [%s,%s]: got [%s,%s], fits %t, want [%s,%s], fits %t",
+						name, al, ah, op, lowB, highB, number(got.low), number(got.high), gotFits, number(want.low), number(want.high), fits)
+				}
+			}
+		}
 	}
 }
 

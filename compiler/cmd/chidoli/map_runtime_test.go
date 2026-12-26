@@ -233,6 +233,16 @@ static unsigned boolean_id(bool key) { return key; }
 
 int main(int argc, char **argv) {
     assert(argc == 2);
+    // 25.4. The arena budget (14.13) and the allocation precheck
+    // admit capacities up to 2^27 to this helper, without allocating.
+    assert(chd_map_places(0) == 0);
+    assert(chd_map_places(1) == 2);
+    assert(chd_map_places(2) == 4);
+    assert(chd_map_places(3) == 8);
+    assert(chd_map_places(65536) == 131072);
+    assert(chd_map_places(65537) == 262144);
+    assert(chd_map_places(INT64_C(1) << 26) == (UINT32_C(1) << 27));
+    assert(chd_map_places(INT64_C(1) << 27) == (UINT32_C(1) << 28));
     check_zero_and_wrapped_cluster();
     if (strcmp(argv[1], "signed") == 0)
         RUN_MAP(signed_map, int64_t, signed, 512, 1024, CHD_MAP_EQUAL);

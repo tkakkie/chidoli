@@ -41,53 +41,15 @@ var knownSameProgramPairs = []knownSameProgramPair{
 // spaces on each line and drops blank lines.
 func stripCommentsAndBlankLines(src []byte) string {
 	var out bytes.Buffer
-	n := len(src)
-	i := 0
-	for i < n {
-		c := src[i]
-		// String literal
-		if c == '"' {
-			out.WriteByte(c)
-			i++
-			for i < n && src[i] != '\n' {
-				ch := src[i]
-				out.WriteByte(ch)
-				i++
-				if ch == '\\' && i < n && src[i] != '\n' {
-					out.WriteByte(src[i])
-					i++
-				} else if ch == '"' {
-					break
-				}
+	for i := 0; i < len(src); {
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			if src[i] != '/' {
+				out.Write(src[i:end])
 			}
+			i = end
 			continue
 		}
-		// Byte literal
-		if c == '\'' {
-			out.WriteByte(c)
-			i++
-			for i < n && src[i] != '\n' {
-				ch := src[i]
-				out.WriteByte(ch)
-				i++
-				if ch == '\\' && i < n && src[i] != '\n' {
-					out.WriteByte(src[i])
-					i++
-				} else if ch == '\'' {
-					break
-				}
-			}
-			continue
-		}
-		// Line comment
-		if c == '/' && i+1 < n && src[i+1] == '/' {
-			i += 2
-			for i < n && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
-		out.WriteByte(c)
+		out.WriteByte(src[i])
 		i++
 	}
 
