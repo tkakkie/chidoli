@@ -49,12 +49,10 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
 }
 
 static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
-    // The high bits of a product give the place. One multiplication keeps
-    // sequences of equal steps nearly linear, so that rows of coordinates pile
-    // up; the fold between two of them breaks this.
-    k = (k ^ (k >> 15)) * UINT32_C(0x85ebca6b);
-    k = (k ^ (k >> 15)) * UINT32_C(0xc2b2ae35);
-    return k >> shift;
+    // Both factors depend on the key: with a constant factor, keys in equal steps
+    // (rows of coordinates, multiples) stay nearly linear and pile up. The constants
+    // had the shortest probes of many tried on such families of keys.
+    return ((k ^ UINT32_C(0x83348e50)) * (k ^ UINT32_C(0xea583743))) >> shift;
 }
 
 #define CHD_MAP_EQUAL(a, b) ((a) == (b))
