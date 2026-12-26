@@ -1,0 +1,32 @@
+// rule: 21.9, 7.6
+// expect: run
+// stdout:
+// 100
+// 200
+// 4
+// end
+struct P {
+    x: f32
+}
+
+fn make_s() -> i64 {
+    print(100)
+    return 0
+}
+
+fn make_e() -> i64 {
+    print(200)
+    return 4
+}
+
+fn work(ps: mut soa []P) {
+    for i in make_s()..make_e() {
+        ps[i].x = f32(i + 1)
+    }
+}
+
+fn main() {
+    var ps: soa [4]P = zeroed()
+    work(mut ps)
+    print(ps[3].x)
+}

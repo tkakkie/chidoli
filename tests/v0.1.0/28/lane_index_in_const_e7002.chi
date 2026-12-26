@@ -1,0 +1,6 @@
+// rule: 28.3, 6.9
+// expect: compile-error E7002 line 4 column 15
+let v: f32x4 = filled(1.0)
+let x: f32 = v[0]
+
+fn main() {}

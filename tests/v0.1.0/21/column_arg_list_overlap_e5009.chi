@@ -1,0 +1,21 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 19 column 18
+struct P {
+    x: f32
+    y: f32
+}
+
+fn add_cols(xs: mut []f32, ys: ref []f32) {
+    for i in 0..xs.len {
+        xs[i] += ys[i]
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var list: List[soa [2]P] = alloc_list(mut a, 2)
+        append(mut list, filled(P{x: 1.0, y: 2.0}))
+        append(mut list, filled(P{x: 10.0, y: 20.0}))
+        add_cols(mut list[0].x, list[1].x)
+    }
+}

@@ -1,0 +1,6 @@
+// rule: 28.5, 6.9
+// expect: compile-error E7002 line 4 column 16
+let v: f32x4 = filled(4.0)
+let r: f32x4 = sqrt(v)
+
+fn main() {}

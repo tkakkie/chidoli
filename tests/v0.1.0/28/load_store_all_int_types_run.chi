@@ -1,0 +1,44 @@
+// rule: 28.4
+// expect: run
+// stdout:
+// 10
+// 10
+// 18
+// 18
+// end
+fn main() {
+    var xs4: [6]f32 = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    var xs8: [10]f32 = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0]
+    let k_i8: i8 = 2
+    let k_i16: i16 = 2
+    let k_i32: i32 = 2
+    let k_i64: i64 = 2
+    let k_u8: u8 = 2
+    let k_u16: u16 = 2
+    let k_u32: u32 = 2
+    let k_u64: u64 = 2
+    let one4: f32x4 = filled(1.0)
+    let one8: f32x8 = filled(1.0)
+
+    let a4 = load4(xs4, k_i8) + one4
+    store4(mut xs4, k_i16, a4)
+    let b4 = load4(xs4, k_i32) + one4
+    store4(mut xs4, k_i64, b4)
+    let c4 = load4(xs4, k_u8) + one4
+    store4(mut xs4, k_u16, c4)
+    let d4 = load4(xs4, k_u32) + one4
+    store4(mut xs4, k_u64, d4)
+    print(load4(xs4, k_i8)[0] + load4(xs4, k_u64)[0] - 2.0)
+    print(xs4[5] + 1.0)
+
+    let a8 = load8(xs8, k_i8) + one8
+    store8(mut xs8, k_i16, a8)
+    let b8 = load8(xs8, k_i32) + one8
+    store8(mut xs8, k_i64, b8)
+    let c8 = load8(xs8, k_u8) + one8
+    store8(mut xs8, k_u16, c8)
+    let d8 = load8(xs8, k_u32) + one8
+    store8(mut xs8, k_u64, d8)
+    print(load8(xs8, k_i8)[7] + 5.0)
+    print(xs8[9] + 5.0)
+}

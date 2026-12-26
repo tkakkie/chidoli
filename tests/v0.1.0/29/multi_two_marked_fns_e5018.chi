@@ -1,0 +1,17 @@
+// rule: 29.3, 17.1
+// expect: compile-error E5018 line 6 column 5
+// expect: compile-error E5018 line 11 column 5
+@noalloc
+fn first() {
+    arena a(64) {}
+}
+
+@noalloc
+fn second() {
+    arena b(64) {}
+}
+
+fn main() {
+    first()
+    second()
+}

@@ -1,0 +1,28 @@
+// rule: 28.4, 11.3, 5.5, 11.2
+// expect: stop R0401 line 21 column 9
+//
+// Stack budget (11.3): 67,108,864 bytes.
+// cost(main) = 256 + 32 (var xs) + 32 (zeroed()) + 8 (116305) + 16 (mut xs) = 344.
+// cost(dive) = 256 + 8 (n) + 16 (mut xs) + 16 (v4) + 32 (v8)
+//            + 17 (n > 0: 8 + 8 + 1)
+//            + 40 (load4(xs, 0): 16 result + 16 ref xs + 8)
+//            + 40 (store4(mut xs, 0, v4): 16 mut xs + 8 + 16 v4)
+//            + 56 (load8(xs, 0): 32 result + 16 ref xs + 8)
+//            + 56 (store8(mut xs, 0, v8): 16 mut xs + 8 + 32 v8)
+//            + 40 (dive(n - 1, mut xs): 24 + 16 mut xs)
+//            = 577.
+// 344 + 116,306 * 577 = 67,108,906 > 67,108,864 (n = 116305 fails on the 116,306th call).
+fn dive(n: i64, xs: mut []f32) {
+    if n > 0 {
+        let v4 = load4(xs, 0)
+        store4(mut xs, 0, v4)
+        let v8 = load8(xs, 0)
+        store8(mut xs, 0, v8)
+        dive(n - 1, mut xs)
+    }
+}
+
+fn main() {
+    var xs: [8]f32 = zeroed()
+    dive(116305, mut xs)
+}

@@ -550,7 +550,7 @@ func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
 		cur := work[len(work)-1]
 		work = work[:len(work)-1]
 		switch x := cur.(type) {
-		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr:
+		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr:
 		case *IdentExpr:
 			targetMod := mod
 			if x.Module != "" {
@@ -935,7 +935,7 @@ func (c *checker) isLiteralExpr(e Expr) bool {
 			b.litState = boolToMemo(res)
 		}
 		return res
-	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
+	case *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
 		*CaseValueExpr, *QuestionExpr, *MoveExpr:
 		return false
 	default:
@@ -1121,6 +1121,8 @@ func exprPos(e Expr) Pos {
 		case *BoolLitExpr:
 			return x.Pos
 		case *StringLitExpr:
+			return x.Pos
+		case *ByteLitExpr:
 			return x.Pos
 		case *IdentExpr:
 			return x.Pos
@@ -1345,6 +1347,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *StringLitExpr:
 		x.Typ = TypeStr
 		return TypeStr
+	case *ByteLitExpr:
+		x.Typ = TypeU8
+		return TypeU8
 	case *IdentExpr:
 		if x.Module == "" {
 			if lv, ok := c.lookupLocal(x.Name); ok {
@@ -2116,7 +2121,7 @@ func isPlace(e Expr, visits *uint64) bool {
 				cur = x.Base
 				continue
 			}
-		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
+		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
 			*CaseValueExpr, *QuestionExpr, *MoveExpr:
 			res = false
 		default:
@@ -2252,7 +2257,7 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 				return cost + exprCost(cur, curExcl, placeVisits)
 			}
 		}
-	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr, *MoveExpr:
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *IdentExpr, *MoveExpr:
 		return self
 	case *UnaryExpr:
 		return self + exprCost(x.Operand, false, placeVisits)

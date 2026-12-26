@@ -1,0 +1,73 @@
+// rule: 25.1, 25.3
+// expect: run
+// stdout:
+// -1
+// 2
+// 20
+// 30
+// 20
+// 30
+// 20
+// -1
+// 2
+// 40
+// 40
+// 30
+// -1
+// 3
+// 40
+// 50
+// 40
+// 50
+// 30
+// 3
+// 60
+// end
+fn show(o: Option[i64]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    arena a(512) {
+        var p: Pool[i64] = alloc_pool(mut a, 4)
+        let h = insert(mut p, 1)
+        let g = insert(mut p, 2)
+        let f = insert(mut p, 3)
+
+        var m: Map[Handle[i64], i64] = alloc_map(mut a, 4)
+        let r1 = put(mut m, h, 10)
+        clear(mut m)
+        show(get(m, h))
+        let r2 = put(mut m, g, 20)
+        let r3 = put(mut m, h, 30)
+        print(m.keys.len)
+        print(m.values[0])
+        print(m.values[1])
+        show(get(m, g))
+        show(get(m, h))
+
+        let r4 = put(mut m, f, 40)
+        show(remove(mut m, g))
+        show(get(m, g))
+        print(m.keys.len)
+        print(m.values[0])
+        show(get(m, f))
+        show(get(m, h))
+        show(put(mut m, g, 50))
+        print(m.keys.len)
+        print(m.values[0])
+        print(m.values[2])
+        show(get(m, f))
+        show(get(m, g))
+        show(put(mut m, h, 60))
+        print(m.keys.len)
+        show(get(m, h))
+    }
+}

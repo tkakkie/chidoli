@@ -1,0 +1,8 @@
+// rule: 21.10, 22.6
+// expect: compile-error E4005 line 7 column 16
+fn take_v2(xs: ref []Vec2) {}
+
+fn main() {
+    var vs: soa [3]Vec3 = zeroed()
+    take_v2(vs.xy)
+}

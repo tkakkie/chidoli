@@ -1,0 +1,24 @@
+// rule: 29.1, 16.2
+// expect: run
+// stdout:
+// 15
+// 16
+// end
+@noalloc  // comment on mark line
+// comment after mark
+
+fn triple(n: i64) -> i64 {
+    return n * 3
+}
+
+@noalloc  // another comment
+// first comment
+// second comment
+fn inc(n: i64) -> i64 {
+    return n + 1
+}
+
+fn main() {
+    print(triple(5))
+    print(inc(15))
+}

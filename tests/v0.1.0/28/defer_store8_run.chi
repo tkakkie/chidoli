@@ -1,0 +1,27 @@
+// rule: 28.4, 7.12
+// expect: run
+// stdout:
+// 1
+// 11
+// 21
+// 31
+// 41
+// 51
+// 61
+// 71
+// 81
+// end
+fn write_on_exit(xs: mut []f32) {
+    var v = load8([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0], 0)
+    defer store8(mut xs, 0, v)
+    print(xs[0])
+    v += filled(1.0)
+}
+
+fn main() {
+    var xs: [8]f32 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+    write_on_exit(mut xs)
+    for i in 0..8 {
+        print(xs[i])
+    }
+}

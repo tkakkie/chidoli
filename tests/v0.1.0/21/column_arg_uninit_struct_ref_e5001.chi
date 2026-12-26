@@ -1,0 +1,17 @@
+// rule: 21.10, 8.1
+// expect: compile-error E5001 line 16 column 11
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    cells: soa [3]Cell
+}
+
+fn total(xs: ref []f32) {}
+
+fn main() {
+    var c: Chunk
+    total(c.cells.heat)
+}

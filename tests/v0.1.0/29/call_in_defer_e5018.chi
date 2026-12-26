@@ -1,0 +1,14 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 9 column 11
+fn make() {
+    arena a(64) {}
+}
+
+@noalloc
+fn f() {
+    defer make()
+}
+
+fn main() {
+    f()
+}

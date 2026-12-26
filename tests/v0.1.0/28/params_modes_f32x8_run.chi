@@ -1,0 +1,45 @@
+// rule: 28.1, 6.19, 6.20
+// expect: run
+// stdout:
+// 3
+// 10
+// 11
+// 18
+// false
+// true
+// false
+// true
+// end
+fn add_val(a: f32x8, b: ref f32x8) -> f32x8 {
+    return a + b
+}
+
+fn add_in_place(dst: mut f32x8, delta: ref f32x8) {
+    dst += delta
+}
+
+fn flip_mask(m: mut boolx8, keep: ref boolx8) -> boolx8 {
+    m = ~m
+    return m & keep
+}
+
+fn main() {
+    var v = load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0)
+    let d: f32x8 = filled(2.0)
+    let s = add_val(v, d)
+    print(s[0])
+    print(s[7])
+
+    add_in_place(mut v, filled(10.0))
+    print(v[0])
+    print(v[7])
+
+    let z: f32x8 = zeroed()
+    var m = load8([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0], 0) > z
+    let keep: boolx8 = filled(true)
+    let res = flip_mask(mut m, keep)
+    print(m[0])
+    print(m[7])
+    print(res[0])
+    print(res[7])
+}

@@ -1,0 +1,12 @@
+// rule: 21.10, 6.9, 5.3
+// expect: compile-error E7002 line 10 column 19
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+let ps: soa [3]Dot = zeroed()
+
+fn take(a: ref [ps.x]i32) {}
+
+fn main() {}

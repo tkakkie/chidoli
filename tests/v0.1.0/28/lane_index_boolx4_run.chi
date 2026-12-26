@@ -1,0 +1,39 @@
+// rule: 28.3, 6.12, 6.20
+// expect: run
+// stdout:
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// end
+fn show_ref(b: ref bool) {
+    print(b)
+}
+
+fn main() {
+    let z: f32x4 = zeroed()
+    let m = load4([1.0, -1.0, 2.0, -2.0], 0) > z
+    print(m[0])
+    print(m[1])
+    print(m[2])
+    print(m[3])
+
+    let i0: i8 = 0
+    let i1: u8 = 1
+    let i2: i32 = 2
+    let i3: u64 = 3
+    print(m[i0])
+    print(m[i1])
+    print(m[i2])
+    print(m[i3])
+
+    let dyn_k = clock_ns() + 2
+    print(m[dyn_k])
+    show_ref(m[3])
+}

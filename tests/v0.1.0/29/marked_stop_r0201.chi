@@ -1,0 +1,11 @@
+// rule: 29.2, 29.5, 11.2
+// expect: stop R0201 line 5 column 14
+@noalloc
+fn read_bad(xs: ref []i64) -> i64 {
+    return xs[4]
+}
+
+fn main() {
+    let xs: [2]i64 = [1, 2]
+    print(read_bad(xs))
+}

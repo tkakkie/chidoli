@@ -1,0 +1,7 @@
+// rule: 28.4, 6.20
+// expect: compile-error E4021 line 6 column 12
+fn main() {
+    var xs: [4]f32 = zeroed()
+    let v: f32x4 = zeroed()
+    store4(xs, 0, v)
+}

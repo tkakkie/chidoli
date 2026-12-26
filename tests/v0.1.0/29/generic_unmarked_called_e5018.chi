@@ -1,0 +1,15 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 10 column 12
+fn wrap[T](x: T) -> T {
+    arena a(64) {}
+    return copy(x)
+}
+
+@noalloc
+fn f() -> i64 {
+    return wrap(1)
+}
+
+fn main() {
+    print(f())
+}

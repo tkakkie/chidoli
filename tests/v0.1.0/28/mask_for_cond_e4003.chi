@@ -1,0 +1,6 @@
+// rule: 28.2, 7.5
+// expect: compile-error E4003 line 5 column 9
+fn main() {
+    let m: boolx4 = zeroed()
+    for m {}
+}

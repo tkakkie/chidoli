@@ -1,0 +1,11 @@
+// rule: 21.10, 6.9
+// expect: compile-error E7002 line 9 column 13
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+let ps: soa [3]Dot = zeroed()
+let bad = ps.x
+
+fn main() {}

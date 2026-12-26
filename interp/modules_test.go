@@ -632,7 +632,7 @@ fn main() {
 
 	hash := fmt.Sprintf("%x", RecordProgramHash(prog.Modules))
 	recPath := filepath.Join(dir, "ok.rec")
-	if err := os.WriteFile(recPath, []byte(fmt.Sprintf("chidoli-record v0.0.7\nprogram %s\ncall abs -3 = 3\ncall abs -4 = 4\n", hash)), 0o644); err != nil {
+	if err := os.WriteFile(recPath, []byte(fmt.Sprintf("chidoli-record v0.1.0\nprogram %s\ncall abs -3 = 3\ncall abs -4 = 4\n", hash)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -650,7 +650,7 @@ fn main() {
 
 	// Mismatched second call with matching hash: R0601 at `size_of` (6:13), no "not the one" note.
 	badCallPath := filepath.Join(dir, "bad_call.rec")
-	if err := os.WriteFile(badCallPath, []byte(fmt.Sprintf("chidoli-record v0.0.7\nprogram %s\ncall abs -3 = 3\ncall abs -9 = 9\n", hash)), 0o644); err != nil {
+	if err := os.WriteFile(badCallPath, []byte(fmt.Sprintf("chidoli-record v0.1.0\nprogram %s\ncall abs -3 = 3\ncall abs -9 = 9\n", hash)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rec2, err := OpenRecord(badCallPath, nil)

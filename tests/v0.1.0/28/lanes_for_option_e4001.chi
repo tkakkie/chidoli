@@ -1,0 +1,6 @@
+// rule: 28.1, 7.1
+// expect: compile-error E4001 line 5 column 28
+fn main() {
+    let v: f32x4 = zeroed()
+    let o: Option[f32x4] = v
+}

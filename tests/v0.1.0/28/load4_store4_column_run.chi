@@ -1,0 +1,41 @@
+// rule: 28.4, 21.10
+// expect: run
+// stdout:
+// 1
+// 4
+// 3
+// 6
+// 1
+// 20
+// 30
+// 40
+// 50
+// 6
+// 100
+// 105
+// end
+struct Dot {
+    x: f32
+    y: f32
+}
+
+fn main() {
+    var ps: soa [6]Dot = zeroed()
+    for i in 0..6 {
+        ps[i].x = f32(i + 1)
+        ps[i].y = f32(100 + i)
+    }
+    let first = load4(ps.x, 0)
+    print(first[0])
+    print(first[3])
+    let last = load4(ps.x, 2)
+    print(last[0])
+    print(last[3])
+    let patch = load4([20.0, 30.0, 40.0, 50.0], 0)
+    store4(mut ps.x, 1, patch)
+    for i in 0..6 {
+        print(ps[i].x)
+    }
+    print(ps[0].y)
+    print(ps[5].y)
+}

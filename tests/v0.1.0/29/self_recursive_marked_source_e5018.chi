@@ -1,0 +1,13 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 8 column 5
+@noalloc
+fn f(n: i64) {
+    if n > 0 {
+        f(n - 1)
+    }
+    arena a(64) {}
+}
+
+fn main() {
+    f(2)
+}

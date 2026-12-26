@@ -1,0 +1,18 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 5 column 5
+@noalloc
+fn f(a: mut Arena) {
+    take(mut a)
+}
+
+fn take(a: mut Arena) {
+    let bytes: [2]u8 = [72, 105]
+    let s = copy_string(mut a, bytes)
+    print(s)
+}
+
+fn main() {
+    arena storage(256) {
+        f(mut storage)
+    }
+}

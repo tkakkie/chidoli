@@ -1,0 +1,7 @@
+// rule: 28.3, 11.2
+// expect: stop R0201 line 6 column 12
+fn main() {
+    let v: f32x8 = zeroed()
+    let i: u64 = 18446744073709551615
+    print(v[i])
+}

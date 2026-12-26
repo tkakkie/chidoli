@@ -1,0 +1,14 @@
+// rule: 23.4, 7.10
+// expect: compile-error E4024 line 11 column 9
+import s
+
+union Shape {
+    Dot
+}
+
+fn main() {
+    match s.Shape.Ring(1) {
+        Shape.Dot {}
+        s.Shape.Ring(n) {}
+    }
+}
