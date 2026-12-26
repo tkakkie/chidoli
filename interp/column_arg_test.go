@@ -491,8 +491,9 @@ fn main() {
 func TestColumnArgInvalidUses(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name string
-		src  string
+		name    string
+		src     string
+		wantErr string
 	}{
 		{
 			name: "as_value",
@@ -501,6 +502,7 @@ fn main() {
     var ps: soa [2]Dot = zeroed()
     let v = ps.x
 }`,
+			wantErr: "E4005: column can only be passed as a slice argument at 4:13",
 		},
 		{
 			name: "dot_len",
@@ -509,6 +511,7 @@ fn main() {
     var ps: soa [2]Dot = zeroed()
     print(ps.x.len)
 }`,
+			wantErr: "E4005: column has no field \"len\" at 4:16",
 		},
 		{
 			name: "index_column",
@@ -517,6 +520,7 @@ fn main() {
     var ps: soa [2]Dot = zeroed()
     print(ps.x[0])
 }`,
+			wantErr: "E4005: cannot index column at 4:15",
 		},
 		{
 			name: "nested_column",
@@ -527,6 +531,7 @@ fn main() {
     var ps: soa [2]Outer = zeroed()
     f(ps.c.x)
 }`,
+			wantErr: "E4005: column has no field \"x\" at 6:12",
 		},
 		{
 			name: "non_place_base",
@@ -536,6 +541,7 @@ fn f(xs: ref []f32) {}
 fn main() {
     f(make().x)
 }`,
+			wantErr: "E4005: column \"x\" requires a place at 5:14",
 		},
 		{
 			name: "unknown_field",
@@ -545,6 +551,7 @@ fn main() {
     var ps: soa [2]Dot = zeroed()
     f(ps.y)
 }`,
+			wantErr: "E4005: unknown field \"y\" at 5:10",
 		},
 		{
 			name: "wrong_elem_type",
@@ -554,6 +561,7 @@ fn main() {
     var ps: soa [2]Dot = zeroed()
     f(ps.x)
 }`,
+			wantErr: "E4001: column element type mismatch at 5:7",
 		},
 		{
 			name: "for_soa_slice_param",
@@ -563,6 +571,7 @@ fn main() {
     var ps: soa [2]Dot = zeroed()
     f(ps.x)
 }`,
+			wantErr: "E4005: column can only be passed as a slice argument at 5:7",
 		},
 		{
 			name: "assign_rhs",
@@ -572,6 +581,7 @@ fn main() {
     var v: f32 = 0.0
     v = ps.x
 }`,
+			wantErr: "E4005: column can only be passed as a slice argument at 5:9",
 		},
 	}
 	for _, tc := range cases {
@@ -585,8 +595,9 @@ fn main() {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			if _, err := Check(prog); err == nil {
-				t.Fatalf("expected Check error for %s, got nil", tc.name)
+			_, err = Check(prog)
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("%s: Check error = %v, want substring %q", tc.name, err, tc.wantErr)
 			}
 		})
 	}
