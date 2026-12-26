@@ -78,10 +78,7 @@ fn main() {}
 	tree := parse(t, source)
 	var codes []string
 	c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-	c.declare(tree)
-	c.prepare(c.cycles(tree.Decls))
-	c.sizeDeclarations(tree)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	if !slices.Equal(codes, []string{"E4001"}) {
 		t.Fatalf("diagnostics = %v, want only the failed overlay", codes)
 	}
