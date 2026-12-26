@@ -35,6 +35,16 @@ func TestOSArenaMmapAndFree(t *testing.T) {
 		t.Fatalf("mapped memory did not retain written bytes")
 	}
 
+	// A direct Munmap on a live buffer must succeed, proving it is an OS mapping
+	// rather than ordinary heap memory.
+	directBuf, err := osAllocArena(size)
+	if err != nil {
+		t.Fatalf("osAllocArena(%d) for direct munmap failed: %v", size, err)
+	}
+	if err := syscall.Munmap(directBuf); err != nil {
+		t.Fatalf("first direct syscall.Munmap failed: %v", err)
+	}
+
 	// Freeing must unmap the slice, so a second Munmap of the same slice fails.
 	osFreeArena(buf)
 	if err := syscall.Munmap(buf); err == nil {

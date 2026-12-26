@@ -579,7 +579,7 @@ func (p *parser) parseMatchStmt() *MatchStmt {
 		if p.peek().Kind == TokLParen {
 			p.next()
 			b := p.expect(TokIdent)
-			arm.Binding, arm.BindingPos = b.Text, b.Pos
+			arm.Binding = b.Text
 			p.expect(TokRParen)
 		}
 		arm.Body = p.parseBlock()

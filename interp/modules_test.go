@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -139,6 +140,69 @@ func TestModulesLookupAndErrors(t *testing.T) {
 		var le *LoadError
 		if !errors.As(err, &le) || !le.IsUsage {
 			t.Fatalf("got err=%v, want usage LoadError", err)
+		}
+	})
+
+	t.Run("non_regular_module_is_usage_error", func(t *testing.T) {
+		dir := t.TempDir()
+		devLink := filepath.Join(dir, "dev.chi")
+		if err := os.Symlink("/dev/null", devLink); err != nil {
+			t.Fatalf("Symlink: %v", err)
+		}
+		fifoMain := filepath.Join(dir, "pipe.chi")
+		if err := syscall.Mkfifo(fifoMain, 0o600); err != nil {
+			t.Fatalf("Mkfifo: %v", err)
+		}
+		for _, tc := range []struct {
+			name, path string
+		}{
+			{"main_device_link", devLink},
+			{"main_fifo", fifoMain},
+		} {
+			_, err := LoadProgram(tc.path)
+			var le *LoadError
+			if !errors.As(err, &le) || !le.IsUsage {
+				t.Errorf("%s: got err=%v, want usage LoadError", tc.name, err)
+			}
+		}
+
+		// Imported module: symlink to device and FIFO.
+		impDevDir := t.TempDir()
+		writeFiles(t, impDevDir, map[string]string{
+			"main.chi": "import helper\n\nfn main() {}\n",
+		})
+		if err := os.Symlink("/dev/null", filepath.Join(impDevDir, "helper.chi")); err != nil {
+			t.Fatalf("Symlink: %v", err)
+		}
+		if _, err := LoadProgram(filepath.Join(impDevDir, "main.chi")); err == nil {
+			t.Errorf("imported device link: accepted")
+		} else if varLE := new(*LoadError); !errors.As(err, varLE) || !(*varLE).IsUsage {
+			t.Errorf("imported device link: got err=%v, want usage LoadError", err)
+		}
+
+		impFifoDir := t.TempDir()
+		writeFiles(t, impFifoDir, map[string]string{
+			"main.chi": "import helper\n\nfn main() {}\n",
+		})
+		if err := syscall.Mkfifo(filepath.Join(impFifoDir, "helper.chi"), 0o600); err != nil {
+			t.Fatalf("Mkfifo: %v", err)
+		}
+		if _, err := LoadProgram(filepath.Join(impFifoDir, "main.chi")); err == nil {
+			t.Errorf("imported fifo: accepted")
+		} else if varLE := new(*LoadError); !errors.As(err, varLE) || !(*varLE).IsUsage {
+			t.Errorf("imported fifo: got err=%v, want usage LoadError", err)
+		}
+
+		// A symlink to a regular file stays valid (12.3, 23.2).
+		realMain := filepath.Join(dir, "real.chi")
+		writeFiles(t, dir, map[string]string{"real.chi": "fn main() {\n    print(7)\n}\n"})
+		linkMain := filepath.Join(dir, "link.chi")
+		if err := os.Symlink(realMain, linkMain); err != nil {
+			t.Fatalf("Symlink: %v", err)
+		}
+		out, stop := runModuleProg(t, linkMain, RunOptions{})
+		if stop != nil || out != "7\n" {
+			t.Errorf("symlink to regular main: got out=%q stop=%+v, want 7\\n", out, stop)
 		}
 	})
 
