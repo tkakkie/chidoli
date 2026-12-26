@@ -49,10 +49,10 @@ static inline uint32_t chd_map_integer_hash(uint64_t k) {
 }
 
 static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
-    // Fold in the upper half of the product before taking the high bits.
-    // The low bits alone preserve power-of-two strides in the keys.
-    uint64_t product = (uint64_t)k * UINT64_C(0x0e9846af9b1a615d);
-    return (uint32_t)(product ^ (product >> 32)) >> shift;
+    // Fold high key bits down before multiplying, then take the high bits.
+    // Both steps spread keys whose low bits have power-of-two strides.
+    uint32_t product = (k ^ (k >> 15)) * UINT32_C(0x85ebca6b);
+    return product >> shift;
 }
 
 #define CHD_MAP_EQUAL(a, b) ((a) == (b))
@@ -63,6 +63,7 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
 
 // Hashing and row access are typed. Value pointers refer to the caller's
 // temporaries. The arena and the probing code need no extra storage per row.
+// Inline removal so loops can keep the map header and table mask in registers.
 #define CHD_DEFINE_MAP(M, K, V, HOME, EQUAL) \
     typedef struct { uint32_t *table; K *keys; V *values; int64_t len, cap; } M; \
     static M M##_alloc(chd_arena *arena, int64_t n, int line, int column) { \
@@ -112,7 +113,7 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
         __builtin_memcpy(&m->values[row - 1], value, sizeof(V)); \
         return found; \
     } \
-    static uint32_t M##_remove(M *m, K key, V *out) { \
+    static inline __attribute__((always_inline)) uint32_t M##_remove(M *m, K key, V *out) { \
         if (m->len == 0) return 0; \
         unsigned shift = chd_map_shift(m->cap); \
         uint32_t mask = UINT32_MAX >> shift; \
