@@ -87,6 +87,10 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 
 func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w workloadSpec) string {
 	t.Helper()
+	linkPath, linkObj, err := prepareLinkFile(cc, dir, w.linkFile)
+	if err != nil {
+		t.Fatalf("%s (count=%d): %v", w.name, w.count, err)
+	}
 	files := [3]struct {
 		srcName string
 		outName string
@@ -115,9 +119,16 @@ func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w work
 		if f.isC {
 			args := append([]string{"-I", dir}, cFlags...)
 			args = append(args, "-o", outPath, srcPath)
+			if linkObj != "" {
+				args = append(args, linkObj)
+			}
 			cmd = exec.Command(cc, args...)
 		} else {
-			cmd = exec.Command(compilerBin, chidoliBuildArgs(srcPath, outPath)...)
+			args := chidoliBuildArgs(srcPath, outPath)
+			if linkPath != "" {
+				args = append(args, "--link", linkPath)
+			}
+			cmd = exec.Command(compilerBin, args...)
 		}
 		cmd.Dir = dir
 		if out, err := cmd.CombinedOutput(); err != nil {
