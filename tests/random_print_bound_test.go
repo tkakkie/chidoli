@@ -6,7 +6,12 @@ import (
 	"testing"
 )
 
-const maxPrintBlockSize = 64
+// The bounds of the test are its own, apart from the constants of the generator.
+// 325 was the most in one function over 7,500 programs.
+const (
+	printBlockLimit = 64
+	printFuncLimit  = 400
+)
 
 type printBlockStat struct {
 	maxDirectPrintRun int
@@ -109,35 +114,71 @@ func scanPrintBlocks(src string) printBlockStat {
 	return st
 }
 
+// Long bodies take a C compiler with a sanitizer minutes (#957).
 func TestRandomPrintBlockBound(t *testing.T) {
-	seeds := []uint64{1, 42, 3322, 100, 2025, 7777}
-	count := 100
-	checked := 0
-	for _, seed := range seeds {
-		for idx := 0; idx < count; idx++ {
-			src := generateRandomProgram(seed, idx)
-			checked++
-			got := scanPrintBlocks(src)
-			if got.maxDirectPrintRun > maxPrintBlockSize {
-				t.Errorf("seed=%d idx=%d: direct print run of %d at line %d exceeds bound %d (maxFunc=%s:%d)",
-					seed, idx, got.maxDirectPrintRun, got.maxDirectPrintLn, maxPrintBlockSize, got.maxFuncName, got.maxFuncPrints)
-			}
-			if got.maxLoopPrints > maxPrintBlockSize {
-				t.Errorf("seed=%d idx=%d: loop body has %d prints at line %d, exceeds bound %d (maxFunc=%s:%d)",
-					seed, idx, got.maxLoopPrints, got.maxLoopLn, maxPrintBlockSize, got.maxFuncName, got.maxFuncPrints)
-			}
+	check := func(kind string, seed uint64, idx int, src string) {
+		got := scanPrintBlocks(src)
+		if got.maxDirectPrintRun > printBlockLimit {
+			t.Errorf("%s seed=%d idx=%d: %d prints in a row at line %d, limit %d", kind, seed, idx, got.maxDirectPrintRun, got.maxDirectPrintLn, printBlockLimit)
+		}
+		if got.maxLoopPrints > printBlockLimit {
+			t.Errorf("%s seed=%d idx=%d: %d prints in the loop at line %d, limit %d", kind, seed, idx, got.maxLoopPrints, got.maxLoopLn, printBlockLimit)
+		}
+		if got.maxFuncPrints > printFuncLimit {
+			t.Errorf("%s seed=%d idx=%d: %d prints in %s at line %d, limit %d", kind, seed, idx, got.maxFuncPrints, got.maxFuncName, got.maxFuncLn, printFuncLimit)
 		}
 	}
-	t.Logf("checked %d generated programs against print bound %d", checked, maxPrintBlockSize)
+	for _, seed := range []uint64{1, 42, 3322, 100, 2025, 7777} {
+		for idx := range 100 {
+			check("program", seed, idx, generateRandomProgram(seed, idx))
+			check("checks", seed, idx, generateChecksProgram(seed, idx))
+			check("resources", seed, idx, generateRandomResourceProgram(seed, idx).src)
+			m := generateRandomModuleProgram(seed, idx)
+			check("main of modules", seed, idx, m.mainSrc)
+			check("module", seed, idx, m.modSrc)
+		}
+	}
 }
 
-func TestRandomPrintBlockBoundSeed3322Idx44(t *testing.T) {
-	src := generateRandomProgram(3322, 44)
-	got := scanPrintBlocks(src)
-	t.Logf("seed=3322 idx=44: len=%d lines=%d maxDirectPrintRun=%d (line %d) maxLoopPrints=%d (line %d) maxFuncPrints=%d (%s line %d)",
-		len(src), strings.Count(src, "\n")+1, got.maxDirectPrintRun, got.maxDirectPrintLn,
-		got.maxLoopPrints, got.maxLoopLn, got.maxFuncPrints, got.maxFuncName, got.maxFuncLn)
-	if got.maxDirectPrintRun > maxPrintBlockSize || got.maxLoopPrints > maxPrintBlockSize {
-		t.Fatalf("%s", fmt.Sprintf("exceeds bound %d", maxPrintBlockSize))
+// Every leaf of a wide value is printed once, by helper functions, and a loop
+// over columns also reads some of them directly.
+func TestRandomPrintHelpersKeepLeaves(t *testing.T) {
+	for _, leaves := range []int{printHelperMin - 1, printHelperMin, maxPrintBlockSize, maxPrintBlockSize + 1, 2*maxPrintBlockSize + 3} {
+		fields := make([]genField, leaves)
+		for i := range fields {
+			fields[i] = genField{fmt.Sprintf("f%d", i), genType{kind: gkPrim, prim: intPrims[3]}}
+		}
+		wide := genType{kind: gkStruct}
+		for _, tc := range []struct {
+			name, helperExpr, inPlace string
+			direct                    int // Leaves that a wide value also prints in place.
+			emit                      func(g *structGen)
+		}{
+			{"value", "x", "w", 0, func(g *structGen) { g.emitPrintFields("w", wide, "    ") }},
+			{"element of columns", "xs[i]", "c[2]", 0, func(g *structGen) { g.emitPrintSoaElem("c", "2", wide, "    ") }},
+			{"all of columns", "xs[i]", "c[v1]", 3, func(g *structGen) { g.emitPrintAll("c", wide, true, "    ") }},
+			{"all of a slice", "x", "c[v1]", 0, func(g *structGen) { g.emitPrintAll("c", wide, false, "    ") }},
+		} {
+			g := &structGen{structs: []genStruct{{"W", fields}}}
+			tc.emit(g)
+			body, helpers := g.buf.String(), g.printHelpers.String()
+			expr, src, direct := tc.inPlace, body, 0
+			if leaves >= printHelperMin {
+				expr, src, direct = tc.helperExpr, helpers, tc.direct
+				for _, line := range strings.Split(helpers, "\n") {
+					if name, _, ok := strings.Cut(strings.TrimPrefix(line, "fn "), "("); ok && strings.HasPrefix(line, "fn ") && strings.Count(body, name+"(") != 1 {
+						t.Errorf("%s, %d leaves: %s is not called once", tc.name, leaves, name)
+					}
+				}
+				if n := strings.Count(body, "print("); n != direct {
+					t.Errorf("%s, %d leaves: %d printed in place, want %d", tc.name, leaves, n, direct)
+				}
+			}
+			for i := range fields {
+				if n := strings.Count(src, fmt.Sprintf("print(%s.f%d)\n", expr, i)); n != 1 {
+					t.Errorf("%s, %d leaves: leaf %d is printed %d times", tc.name, leaves, i, n)
+				}
+			}
+		}
 	}
 }

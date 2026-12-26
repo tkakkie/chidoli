@@ -2,6 +2,7 @@ package tests
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -2698,55 +2699,54 @@ func (g *structGen) emitPrintFieldsRaw(expr string, t genType, ind string, out *
 	}
 }
 
-// emitPrintVia prints the leaves of a value of type t: in place if there are at
-// most minLeaves, else through helper functions of maxPrintBlockSize leaves each,
-// one set for each key. With minLeaves 0 it always uses helpers. Long bodies take
-// Clang with a sanitizer minutes (#957).
-func (g *structGen) emitPrintVia(key, paramDecl, helperExpr, callArgs, inlineExpr string, t genType, ind string, minLeaves int, wrapLoop bool) {
-	if minLeaves > 0 {
-		var items []string
-		savedSeq := g.varSeq
-		g.collectPrintItems(inlineExpr, t, ind, &items)
-		if len(items) <= minLeaves {
-			for _, s := range items {
-				g.buf.WriteString(s)
-			}
-			return
+// maxPrintBlockSize is the largest number of leaves that one helper function prints.
+const maxPrintBlockSize = 64
+
+// printHelperMin is the number of leaves from which a value is printed by helper
+// functions, so that values printed one after the other stay within the bound.
+const printHelperMin = maxPrintBlockSize/4 + 1
+
+// emitPrintVia prints the leaves of the value inline: in place if there are few,
+// else through helper functions of at most maxPrintBlockSize leaves each, one set
+// for each key. Long bodies take Clang with a sanitizer minutes (#957).
+func (g *structGen) emitPrintVia(key, params, helperExpr, args, inline string, t genType, ind string) {
+	var items []string
+	savedSeq := g.varSeq
+	g.collectPrintItems(inline, t, ind, &items)
+	if len(items) < printHelperMin {
+		for _, s := range items {
+			g.buf.WriteString(s)
 		}
-		g.varSeq = savedSeq
+		return
 	}
+	g.varSeq = savedSeq
 	if g.printHelperSeen == nil {
 		g.printHelperSeen = make(map[string][]string)
 	}
 	fns, ok := g.printHelperSeen[key]
 	if !ok {
-		var items []string
-		bodyInd, hdr, ftr := "    ", "", ""
-		if wrapLoop {
-			bodyInd, hdr, ftr = "        ", "    for i in 0..xs.len {\n", "    }\n"
-		}
-		g.collectPrintItems(helperExpr, t, bodyInd, &items)
-		prefix := fmt.Sprintf("pr_%d", len(g.printHelperSeen))
-		for start, chunk := 0, 0; start < len(items); start, chunk = start+maxPrintBlockSize, chunk+1 {
-			name := fmt.Sprintf("%s_%d", prefix, chunk)
+		items = nil
+		g.collectPrintItems(helperExpr, t, "    ", &items)
+		for chunk := range slices.Chunk(items, maxPrintBlockSize) {
+			name := fmt.Sprintf("pr_%d_%d", len(g.printHelperSeen), len(fns))
 			fns = append(fns, name)
-			fmt.Fprintf(&g.printHelpers, "fn %s(%s) {\n%s%s%s}\n\n", name, paramDecl, hdr, strings.Join(items[start:min(start+maxPrintBlockSize, len(items))], ""), ftr)
+			fmt.Fprintf(&g.printHelpers, "fn %s(%s) {\n%s}\n\n", name, params, strings.Join(chunk, ""))
 		}
 		g.printHelperSeen[key] = fns
 	}
 	for _, fn := range fns {
-		g.wf("%s%s(%s)\n", ind, fn, callArgs)
+		g.wf("%s%s(%s)\n", ind, fn, args)
 	}
 }
 
 func (g *structGen) emitPrintFields(expr string, t genType, ind string) {
 	tName := g.typeName(t)
-	g.emitPrintVia("val_"+tName, "x: ref "+tName, "x", expr, expr, t, ind, maxPrintBlockSize/4, false)
+	g.emitPrintVia("val_"+tName, "x: ref "+tName, "x", expr, expr, t, ind)
 }
 
 func (g *structGen) emitPrintSoaElem(seq, idxExpr string, elemT genType, ind string) {
 	tName := g.typeName(elemT)
-	g.emitPrintVia("soaat_"+tName, "xs: ref soa []"+tName+", i: i64", "xs[i]", seq+", "+idxExpr, fmt.Sprintf("%s[%s]", seq, idxExpr), elemT, ind, maxPrintBlockSize/4, false)
+	g.emitPrintVia("soaat_"+tName, "xs: ref soa []"+tName+", i: i64", "xs[i]", seq+", "+idxExpr, fmt.Sprintf("%s[%s]", seq, idxExpr), elemT, ind)
 }
 
 func (g *structGen) emitMutFieldBody(name string, t genType, ind string) {
@@ -2833,28 +2833,23 @@ func (g *structGen) emitIndexMutField(name string, t genType, idxVar, baseVar, i
 // emitPrintAll prints every element of seq as emitPrintFields does, which shows
 // the first and the last element of an array inside it.
 func (g *structGen) emitPrintAll(seq string, elemT genType, isSoa bool, ind string) {
-	var items []string
-	savedSeq := g.varSeq
-	g.collectPrintItems("__seq[__i]", elemT, ind+"    ", &items)
-	g.varSeq = savedSeq
-	if len(items) <= maxPrintBlockSize {
-		li := g.freshVar()
-		g.wf("%sfor %s in 0..%s.len {\n", ind, li, seq)
-		if isSoa {
-			// An element of columns cannot be lent as a whole.
-			g.emitPrintSoaElem(seq, li, elemT, ind+"    ")
-		} else {
-			g.emitPrintFields(fmt.Sprintf("%s[%s]", seq, li), elemT, ind+"    ")
-		}
-		g.wf("%s}\n", ind)
-		return
-	}
-	tName := g.typeName(elemT)
-	prefix, param := "slall_", "xs: ref []"+tName
+	li := g.freshVar()
+	g.wf("%sfor %s in 0..%s.len {\n", ind, li, seq)
 	if isSoa {
-		prefix, param = "soaall_", "xs: ref soa []"+tName
+		// Loops that read columns directly stay in the programs for wide elements too.
+		var items []string
+		savedSeq := g.varSeq
+		g.collectPrintItems(fmt.Sprintf("%s[%s]", seq, li), elemT, ind+"    ", &items)
+		g.varSeq = savedSeq
+		if n := len(items); n >= printHelperMin {
+			g.buf.WriteString(items[0] + items[n/2] + items[n-1])
+		}
+		// An element of columns cannot be lent as a whole.
+		g.emitPrintSoaElem(seq, li, elemT, ind+"    ")
+	} else {
+		g.emitPrintFields(fmt.Sprintf("%s[%s]", seq, li), elemT, ind+"    ")
 	}
-	g.emitPrintVia(prefix+tName, param, "xs[i]", seq, "", elemT, ind, 0, true)
+	g.wf("%s}\n", ind)
 }
 
 // distinctExpr returns a random value for place. If t is primitive, it differs
