@@ -32,6 +32,21 @@ func mustPanic(t *testing.T, name string, f func()) {
 	f()
 }
 
+func mustPanicMsg(t *testing.T, name, want string, f func()) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Errorf("%s: no panic", name)
+			return
+		}
+		if got := fmt.Sprint(r); !strings.Contains(got, want) {
+			t.Errorf("%s: panic %q, want substring %q", name, got, want)
+		}
+	}()
+	f()
+}
+
 func TestBuiltinTable(t *testing.T) {
 	t.Parallel()
 	for k := CallPrint; k < callKindEnd; k++ {
@@ -223,28 +238,29 @@ func TestUnexpectedKindFailsLoudly(t *testing.T) {
 	bad := &Type{Kind: TypeKind(99), Size: 4, Align: 4}
 	buf := make([]byte, 16)
 	ev := &evaluator{}
-	mustPanic(t, "storage", func() { bad.storage() })
-	mustPanic(t, "IsSigned", func() { bad.IsSigned() })
-	mustPanic(t, "IsFloat", func() { bad.IsFloat() })
-	mustPanic(t, "IsView", func() { bad.IsView() })
-	mustPanic(t, "IsTagged", func() { bad.IsTagged() })
-	mustPanic(t, "readVal", func() { readVal(buf, 0, bad) })
-	mustPanic(t, "writeVal", func() { writeVal(buf, 0, bad, Value{}) })
-	mustPanic(t, "zeroVal", func() { zeroVal(bad) })
-	mustPanic(t, "newValueSlot", func() { ev.newValueSlot(bad, Value{}) })
-	mustPanic(t, "newUninitSlot", func() { ev.newUninitSlot(bad) })
-	mustPanic(t, "distinct of bad", func() { NewDistinctType("D", bad).storage() })
+	mustPanicMsg(t, "storage", "unexpected type kind: 99", func() { bad.storage() })
+	mustPanicMsg(t, "IsSigned", "unexpected type kind: 99", func() { bad.IsSigned() })
+	mustPanicMsg(t, "IsFloat", "unexpected type kind: 99", func() { bad.IsFloat() })
+	mustPanicMsg(t, "IsView", "unexpected type kind: 99", func() { bad.IsView() })
+	mustPanicMsg(t, "IsTagged", "unexpected type kind: 99", func() { bad.IsTagged() })
+	mustPanicMsg(t, "readVal", "unexpected type kind: 99", func() { readVal(buf, 0, bad) })
+	mustPanicMsg(t, "writeVal", "unexpected type kind: 99", func() { writeVal(buf, 0, bad, Value{}) })
+	mustPanicMsg(t, "zeroVal", "unexpected type kind: 99", func() { zeroVal(bad) })
+	// newValueSlot and newUninitSlot call typ.storage() before their own default branch.
+	mustPanicMsg(t, "newValueSlot", "unexpected type kind: 99", func() { ev.newValueSlot(bad, Value{}) })
+	mustPanicMsg(t, "newUninitSlot", "unexpected type kind: 99", func() { ev.newUninitSlot(bad) })
+	mustPanicMsg(t, "distinct of bad", "unexpected type kind: 99", func() { NewDistinctType("D", bad).storage() })
 
 	// Kinds that are known but have no bytes are not stored as none.
-	mustPanic(t, "readVal str", func() { readVal(buf, 0, TypeStr) })
-	mustPanic(t, "writeVal arena", func() { writeVal(buf, 0, TypeArena, Value{}) })
-	mustPanic(t, "zeroVal slice", func() { zeroVal(NewSliceType(TypeU8)) })
+	mustPanicMsg(t, "readVal str", "read of type kind", func() { readVal(buf, 0, TypeStr) })
+	mustPanicMsg(t, "writeVal arena", "write of type kind", func() { writeVal(buf, 0, TypeArena, Value{}) })
+	mustPanicMsg(t, "zeroVal slice", "zero value of type kind", func() { zeroVal(NewSliceType(TypeU8)) })
 	// A value of the wrong size is never stored as a composite.
-	mustPanic(t, "writeVal short", func() { writeVal(buf, 0, NewOptionType(TypeI64), Value{ref: make([]byte, 8)}) })
-	mustPanic(t, "writeVal scalar as bytes", func() { writeVal(buf, 0, NewArrayType(TypeU8, 2), Value{u: 1}) })
+	mustPanicMsg(t, "writeVal short", "value of 8 bytes stored as type kind", func() { writeVal(buf, 0, NewOptionType(TypeI64), Value{ref: make([]byte, 8)}) })
+	mustPanicMsg(t, "writeVal scalar as bytes", "value of 0 bytes stored as type kind", func() { writeVal(buf, 0, NewArrayType(TypeU8, 2), Value{u: 1}) })
 	// A call of a kind that is not a built-in is not lowered, even without
 	// arguments.
-	mustPanic(t, "lowerCall unknown kind", func() {
+	mustPanicMsg(t, "lowerCall unknown kind", "unexpected CallKind 250: nothing", func() {
 		lowerExpr(&CallExpr{Name: "nothing", Kind: CallKind(250)})
 	})
 }
@@ -1056,6 +1072,52 @@ func TestArithmeticBuiltinsAndBoundaries(t *testing.T) {
 		shStop("i8", "u64", ">>", "1", "256", "R0103"),
 		shStop("i64", "u64", ">>", "1", u64High, "R0103"),
 		shStop("u64", "u64", ">>", "1", u64Max, "R0103"),
+	}
+
+	// Table covering the exact limits of all eight integer types.
+	type intLimit struct {
+		typ    string
+		signed bool
+		bits   int
+		min    string
+		max    string
+	}
+	intLimits := []intLimit{
+		{typ: "i8", signed: true, bits: 8, min: "-128", max: "127"},
+		{typ: "i16", signed: true, bits: 16, min: "-32768", max: "32767"},
+		{typ: "i32", signed: true, bits: 32, min: "-2147483648", max: "2147483647"},
+		{typ: "i64", signed: true, bits: 64, min: i64Min, max: i64Max},
+		{typ: "u8", signed: false, bits: 8, min: "0", max: "255"},
+		{typ: "u16", signed: false, bits: 16, min: "0", max: "65535"},
+		{typ: "u32", signed: false, bits: 32, min: "0", max: "4294967295"},
+		{typ: "u64", signed: false, bits: 64, min: "0", max: u64Max},
+	}
+	for _, lim := range intLimits {
+		bits := fmt.Sprintf("%d", lim.bits)
+		bitsM1 := fmt.Sprintf("%d", lim.bits-1)
+		rows = append(rows,
+			chk(lim.typ, "checked_add", lim.max, "1", "none"),
+			val(lim.typ, "saturating_add", lim.max, "1", lim.max),
+			wshlStop(lim.typ, "u8", "1", bits),
+		)
+		if lim.signed {
+			rows = append(rows,
+				val(lim.typ, "wrapping_add", lim.max, "1", lim.min),
+				val(lim.typ, "wrapping_sub", lim.min, "1", lim.max),
+				unary(lim.typ, "wrapping_neg", lim.min, lim.min),
+				chk(lim.typ, "checked_sub", lim.min, "1", "none"),
+				chk(lim.typ, "checked_div", lim.min, "-1", "none"),
+				val(lim.typ, "saturating_sub", lim.min, "1", lim.min),
+				wshlVal(lim.typ, "u8", "1", bitsM1, lim.min),
+			)
+		} else {
+			rows = append(rows,
+				val(lim.typ, "wrapping_add", lim.max, "1", "0"),
+				val(lim.typ, "wrapping_sub", "0", "1", lim.max),
+				chk(lim.typ, "checked_sub", "0", "1", "none"),
+				val(lim.typ, "saturating_sub", "0", "1", "0"),
+			)
+		}
 	}
 
 	for i, r := range rows {
