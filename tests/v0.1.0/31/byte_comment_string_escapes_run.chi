@@ -1,0 +1,16 @@
+// rule: 31.1
+// expect: run
+// stdout:
+// 3
+// 39
+// 59
+// end
+// ' not a byte literal
+fn main() {
+    let s = "'a'"
+    let q = '\''
+    let sc = ';'  // ' no E1005
+    print(s.len)
+    print(q)
+    print(sc)
+}

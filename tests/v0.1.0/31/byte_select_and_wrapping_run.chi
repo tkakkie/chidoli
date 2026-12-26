@@ -1,0 +1,13 @@
+// rule: 31.2, 10.2
+// expect: run
+// stdout:
+// 65
+// 66
+// 65
+// end
+fn main() {
+    let t = true
+    print(select(t, 'A', 'B'))
+    print(select(false, 'A', 66))
+    print(select(t, 65, 'B'))
+}

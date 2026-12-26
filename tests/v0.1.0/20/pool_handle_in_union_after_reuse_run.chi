@@ -1,0 +1,52 @@
+// rule: 20.2, 20.3
+// expect: run
+// stdout:
+// true
+// false
+// true
+// end
+struct Item {
+    v: i64
+}
+
+union Cmd {
+    Use(Handle[Item])
+}
+
+fn main() {
+    arena a(2048) {
+        var p: Pool[Item] = alloc_pool(mut a, 2)
+        let h1 = insert(mut p, Item{v: 10})
+        let c = Cmd.Use(h1)
+        let gone = remove(mut p, h1)
+        let h2 = insert(mut p, Item{v: 99})
+        match c {
+            Cmd.Use(old) {
+                match get(p, old) {
+                    Some(x) {
+                        print(false)
+                    }
+                    None {
+                        print(true)
+                    }
+                }
+                match remove(mut p, old) {
+                    Some(x) {
+                        print(true)
+                    }
+                    None {
+                        print(false)
+                    }
+                }
+            }
+        }
+        match get(p, h2) {
+            Some(x) {
+                print(x.v == 99)
+            }
+            None {
+                print(false)
+            }
+        }
+    }
+}

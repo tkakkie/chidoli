@@ -1,0 +1,15 @@
+// rule: 25.3, 29.2
+// expect: stop R0508 line 7 column 14
+@noalloc
+fn fill_over(m: mut Map[u8, i64]) {
+    let p1 = put(mut m, 'a', 1)
+    let p2 = put(mut m, 'b', 2)
+    let p3 = put(mut m, 'c', 3)
+}
+
+fn main() {
+    arena ar(2048) {
+        var m: Map[u8, i64] = alloc_map(mut ar, 2)
+        fill_over(mut m)
+    }
+}

@@ -1,0 +1,22 @@
+// rule: 30.2, 20.1
+// expect: stop R0201 line 19 column 25
+// stdout:
+// 2
+// end
+struct E {
+    v: i64
+}
+
+fn main() {
+    arena ar(2048) {
+        var p: Pool[E] = alloc_pool(mut ar, 4)
+        let h1 = insert(mut p, E{v: 1})
+        let h2 = insert(mut p, E{v: 2})
+        let n = p.rows.len
+        for i in 0..n {
+            let h = handle_at(p, 0)
+            let gone = remove(mut p, h)
+            print(p.rows[i].v)
+        }
+    }
+}

@@ -1,0 +1,31 @@
+// rule: 8.7, 20.1
+// expect: run
+// stdout:
+// 7
+// 8
+// end
+struct E {
+    v: i64
+}
+
+struct W {
+    enemies: Pool[E]
+    random: i64
+}
+
+fn think(e: mut E, r: mut i64) {
+    r += 1
+    e.v = r
+}
+
+fn main() {
+    arena ar(2048) {
+        var w = W{enemies: alloc_pool(mut ar, 4), random: 6}
+        let h = insert(mut w.enemies, E{v: 0})
+        for i in 0..w.enemies.rows.len {
+            think(mut w.enemies.rows[i], mut w.random)
+        }
+        print(w.enemies.rows[0].v)
+        print(w.random + 1)
+    }
+}

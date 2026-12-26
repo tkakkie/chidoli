@@ -1,0 +1,36 @@
+// rule: 20.1, 21.3
+// expect: run
+// stdout:
+// 1
+// 0
+// end
+struct E {
+    v: i64
+}
+
+struct Slot {
+    h: Handle[E]
+}
+
+fn is_alive(p: ref Pool[E], h: Handle[E]) -> bool {
+    match get(p, h) {
+        Some(v) {
+            return true
+        }
+        None {
+            return false
+        }
+    }
+}
+
+fn main() {
+    arena ar(2048) {
+        var p: Pool[E] = alloc_pool(mut ar, 4)
+        var slots: soa [2]Slot = zeroed()
+        let h1 = insert(mut p, E{v: 10})
+        slots[0].h = h1
+        print(select(is_alive(p, slots[0].h), 1, 0))
+        let gone = remove(mut p, h1)
+        print(select(is_alive(p, slots[0].h), 1, 0))
+    }
+}

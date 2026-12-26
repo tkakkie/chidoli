@@ -1,0 +1,19 @@
+// rule: 28.5, 29.2
+// expect: run
+// stdout:
+// false
+// true
+// end
+@noalloc
+fn check_v(v: f32x4) {
+    let one: f32x4 = filled(1.0)
+    let m = v == one
+    print(all_of(m))
+    print(any_of(m))
+}
+
+fn main() {
+    let xs: [4]f32 = [1.0, 1.0, 1.0, 2.0]
+    let v = load4(xs, 0)
+    check_v(v)
+}

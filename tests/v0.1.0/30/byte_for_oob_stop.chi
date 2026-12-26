@@ -1,0 +1,10 @@
+// rule: 30.2, 6.12, 31.3
+// expect: stop R0201 line 7 column 15
+fn main() {
+    let a: [25]i32 = zeroed()
+    var s: i32 = 0
+    for b in 'a'..('z' + 1) {
+        s += a[b - 'a']
+    }
+    print(s)
+}

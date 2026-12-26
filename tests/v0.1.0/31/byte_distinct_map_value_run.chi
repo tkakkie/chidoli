@@ -1,0 +1,21 @@
+// rule: 31.2, 25.1, 5.15
+// expect: run
+// stdout:
+// 35
+// end
+type Key = distinct u8
+
+fn main() {
+    arena ar(2048) {
+        var m: Map[Key, u8] = alloc_map(mut ar, 8)
+        let p1 = put(mut m, Key('a'), '#')
+        match get(m, Key('a')) {
+            Some(b) {
+                print(b)
+            }
+            None {
+                print(0)
+            }
+        }
+    }
+}
