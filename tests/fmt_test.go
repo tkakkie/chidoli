@@ -140,41 +140,27 @@ func precededByMove(src []byte, startOff int) bool {
 	if startOff > 0 && isWordByte(src[startOff-1]) {
 		return false
 	}
+	prefix := src[:startOff]
 	lastWasMove := false
 	for i := 0; i < startOff; {
-		b := src[i]
+		b := prefix[i]
 		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
 			i++
 			continue
 		}
-		if b == '/' && i+1 < startOff && src[i+1] == '/' {
-			for i < startOff && src[i] != '\n' {
-				i++
+		if end, ok := skipChidoliLiteralOrComment(prefix, i); ok {
+			if b != '/' {
+				lastWasMove = false
 			}
-			continue
-		}
-		if b == '"' {
-			lastWasMove = false
-			i++
-			for i < startOff && src[i] != '\n' {
-				if src[i] == '\\' && i+1 < startOff && src[i+1] != '\n' {
-					i += 2
-					continue
-				}
-				if src[i] == '"' {
-					i++
-					break
-				}
-				i++
-			}
+			i = end
 			continue
 		}
 		if isWordByte(b) {
 			start := i
-			for i < startOff && isWordByte(src[i]) {
+			for i < startOff && isWordByte(prefix[i]) {
 				i++
 			}
-			lastWasMove = string(src[start:i]) == "move"
+			lastWasMove = string(prefix[start:i]) == "move"
 			continue
 		}
 		lastWasMove = false
@@ -198,7 +184,7 @@ func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	if precededByMove(src, startOff) {
 		return false, nil
 	}
-	s := string(src[startOff:])
+	s := src[startOff:]
 	if len(s) == 0 || s[0] < 'a' || s[0] > 'z' {
 		return false, nil
 	}
@@ -206,7 +192,7 @@ func isPhase5E5008(src []byte, line, col int) (bool, error) {
 	for i < len(s) && isWordByte(s[i]) {
 		i++
 	}
-	if s[:i] == "true" || s[:i] == "false" {
+	if string(s[:i]) == "true" || string(s[:i]) == "false" {
 		return false, nil
 	}
 	hasPhase5Step := false
@@ -230,11 +216,11 @@ path:
 					i++
 					continue
 				}
-				if s[i] == '/' && i+1 < len(s) && s[i+1] == '/' {
-					for i < len(s) && s[i] != '\n' {
-						i++
+				if s[i] == '/' {
+					if end, ok := skipChidoliLiteralOrComment(s, i); ok {
+						i = end
+						continue
 					}
-					continue
 				}
 				break
 			}
@@ -245,32 +231,15 @@ path:
 			for i < len(s) && isWordByte(s[i]) {
 				i++
 			}
-			field := s[start:i]
+			field := string(s[start:i])
 			if field == "len" || isSwizzleName(field) {
 				hasPhase5Step = true
 			}
 		case '[':
 			depth := 1
 			for i++; i < len(s) && depth > 0; {
-				if s[i] == '/' && i+1 < len(s) && s[i+1] == '/' {
-					for i < len(s) && s[i] != '\n' {
-						i++
-					}
-					continue
-				}
-				if s[i] == '"' {
-					i++
-					for i < len(s) && s[i] != '\n' {
-						if s[i] == '\\' && i+1 < len(s) && s[i+1] != '\n' {
-							i += 2
-							continue
-						}
-						if s[i] == '"' {
-							i++
-							break
-						}
-						i++
-					}
+				if end, ok := skipChidoliLiteralOrComment(s, i); ok {
+					i = end
 					continue
 				}
 				if s[i] == '[' {
@@ -288,7 +257,7 @@ path:
 			break path
 		}
 	}
-	rest := s[i:]
+	rest := string(s[i:])
 	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
 		rest = strings.TrimSuffix(rest[:nl], "\r")
 	}
@@ -303,42 +272,31 @@ path:
 
 // eachToken calls f with the byte offset and the text of each token of src
 // until f returns false. It leaves out white space, line breaks and comments.
-// A word is one token, a string is the token `"`, and every other byte is a
-// token of its own.
+// A word is one token, a string is `"`, a byte literal is `'`, and every other
+// byte is a token of its own.
 func eachToken(src []byte, f func(off int, tok string) bool) {
 	n := len(src)
 	for i := 0; i < n; {
 		start := i
-		switch b := src[i]; {
-		case b == ' ' || b == '\t' || b == '\r' || b == '\n':
+		b := src[i]
+		if b == ' ' || b == '\t' || b == '\r' || b == '\n' {
 			i++
 			continue
-		case b == '/' && i+1 < n && src[i+1] == '/':
-			for i < n && src[i] != '\n' {
-				i++
-			}
-			continue
-		case b == '"':
-			i++
-			for i < n && src[i] != '\n' {
-				if src[i] == '\\' && i+1 < n && src[i+1] != '\n' {
-					i += 2
-					continue
-				}
-				i++
-				if src[i-1] == '"' {
-					break
+		}
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			i = end
+			if b != '/' {
+				if !f(start, string(b)) {
+					return
 				}
 			}
-			if !f(start, `"`) {
-				return
-			}
 			continue
-		case isWordByte(b):
+		}
+		if isWordByte(b) {
 			for i < n && isWordByte(src[i]) {
 				i++
 			}
-		default:
+		} else {
 			i++
 		}
 		if !f(start, string(src[start:i])) {
@@ -480,30 +438,15 @@ func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 			i++
 			continue
 		}
-		if b == '/' && i+1 < n && src[i+1] == '/' {
-			for i < n && src[i] != '\n' {
-				i++
-			}
-			continue
-		}
 		tokStart := i
-		if b == '"' {
-			count++
-			if target > 0 && count == target {
-				return count, tokStart, true
-			}
-			i++
-			for i < n && src[i] != '\n' {
-				if src[i] == '\\' && i+1 < n && src[i+1] != '\n' {
-					i += 2
-					continue
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			if b != '/' {
+				count++
+				if target > 0 && count == target {
+					return count, tokStart, true
 				}
-				if src[i] == '"' {
-					i++
-					break
-				}
-				i++
 			}
+			i = end
 			continue
 		}
 		if (b >= '0' && b <= '9') || (b == '.' && i+1 < n && src[i+1] >= '0' && src[i+1] <= '9') {
@@ -584,7 +527,7 @@ func scanLexTokens(src []byte, target int) (count, offset int, reached bool) {
 		case '+', '-', '*', '/', '%', '&', '|', '^', '~', '<', '>', '=',
 			'(', ')', '[', ']', '{', '}', ',', ':', '.', '?',
 			// 2.10 error characters and 2.11 ";" (12.6 counts each as one token).
-			'!', ';', '\'', '@', '#', '$', '\\', '`':
+			'!', ';', '@', '#', '$', '\\', '`':
 			count++
 			if target > 0 && count == target {
 				return count, tokStart, true
@@ -2249,6 +2192,9 @@ func TestIsPhase5E5008(t *testing.T) {
 		{"index_multiline_len", "fn main() {\n    a[\n        0\n    ].len = 1\n}\n", 2, 5, true, ""},
 		{"index_multiline_mut_arg", "fn main() {\n    f(mut a[\n        0\n    ].len)\n}\n", 2, 11, true, ""},
 		{"index_multiline_comment_rbracket", "fn main() {\n    a[ // ]\n        0\n    ].len = 1\n}\n", 2, 5, true, ""},
+		{"move_after_double_quote_byte_lit", "fn main() {\n    take('\"', move x.len)\n}\n", 2, 20, false, ""},
+		{"index_lbracket_byte_lit", "fn main() {\n    var v: f32x4 = filled(1.0)\n    v['['] = 1.0\n}\n", 3, 5, true, ""},
+		{"index_rbracket_byte_lit", "fn main() {\n    var v: f32x4 = filled(1.0)\n    v[']'] = 1.0\n}\n", 3, 5, true, ""},
 		{"out_of_range_line", "fn main() {}\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "fn main() {}\n", 1, 20, false, "out of range"},
 	}
@@ -2299,6 +2245,17 @@ func TestIsPhase4GlobalConstE9001(t *testing.T) {
 		{"struct_ident_256", "struct A" + id255 + " {\n    x: i32\n}\n", 1, 8, false, ""},
 		// Rules 12.6, 13.3: file over 1,000,000 tokens whose 1,000,001st token is a global name.
 		{"over_tokens_global_name", "let a = -" + strings.Repeat("1+", 499_997) + "1\nlet x = 1\n", 2, 5, false, ""},
+		// Rules 12.6, 16.4, 31.1: '(' inside a byte literal does not open a bracket.
+		{
+			"after_lparen_byte_lit",
+			"let x = '('\n" +
+				"let a: [16777216]u8 = zeroed()\n" +
+				"let b: [16777216]u8 = zeroed()\n" +
+				"let c: [16777216]u8 = zeroed()\n" +
+				"let d: [16777216]u8 = zeroed()\n" +
+				"fn main() {}\n",
+			5, 5, true, "",
+		},
 		{"out_of_range_line", "let e: u8 = 0\n", 9, 1, false, "out of range"},
 		{"out_of_range_col", "let e: u8 = 0\n", 1, 20, false, "out of range"},
 	}
@@ -2338,6 +2295,20 @@ func TestIsPhase1To3Error(t *testing.T) {
 		{"e5008_phase3", "fn main() {\n    (a)[0] = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, true, ""},
 		{"e5008_phase5", "fn main() {\n    a.len = 1\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
 		{"e5008_phase5_swizzle", "fn main() {\n    v.xy = a\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 5}, false, ""},
+		{"e5008_move_after_double_quote_byte_lit", "fn main() {\n    take('\"', move x.len)\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 2, column: 20}, true, ""},
+		{"e5008_lane_lbracket_byte_lit", "fn main() {\n    var v: f32x4 = filled(1.0)\n    v['['] = 1.0\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 3, column: 5}, false, ""},
+		{"e5008_lane_rbracket_byte_lit", "fn main() {\n    var v: f32x4 = filled(1.0)\n    v[']'] = 1.0\n}\n", testHeader{kind: expectCompileError, code: "E5008", line: 3, column: 5}, false, ""},
+		{
+			"e9001_global_const_after_lparen_byte_lit",
+			"let x = '('\n" +
+				"let a: [16777216]u8 = zeroed()\n" +
+				"let b: [16777216]u8 = zeroed()\n" +
+				"let c: [16777216]u8 = zeroed()\n" +
+				"let d: [16777216]u8 = zeroed()\n" +
+				"fn main() {}\n",
+			testHeader{kind: expectCompileError, code: "E9001", line: 5, column: 5},
+			false, "",
+		},
 		{"e9001_phase1_to_3", "fn main() {\n    let x = - - a\n}\n", testHeader{kind: expectCompileError, code: "E9001", line: 2, column: 15}, true, ""},
 		{"e9001_phase4", "let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 5}, false, ""},
 		{"e9001_phase4_pub_let", "pub let e: u8 = 0\n", testHeader{kind: expectCompileError, code: "E9001", line: 1, column: 9}, false, ""},
@@ -2531,7 +2502,8 @@ func TestCountLexTokens(t *testing.T) {
 		{"ops_2char_valid", "== != <= >= << >> -> .. += -= *= /= %= &= |= ^=", 16},
 		{"ops_2char_error_12_6", "&& || ++ -- := ?. ?? /*a", 9},
 		{"ops_1char_valid", "+ - * / % & | ^ ~ < > = ( ) [ ] { } , : . ?", 22},
-		{"ops_1char_error_12_6", "! ; ' @ # $ \\ `", 8},
+		// Under 12.6 and 31.1, ' starts an unclosed byte literal running to EOL: ! ; '<rest> = 3 tokens.
+		{"ops_1char_error_12_6", "! ; ' @ # $ \\ `", 3},
 		{"noalloc_mark_29_1", "@noalloc", 1},
 		{"noalloc_space_29_1", "@ noalloc", 2},
 		{"noalloc_suffix_29_1", "@noallocs", 2},
@@ -2566,6 +2538,24 @@ func TestCountLexTokens(t *testing.T) {
 		line, col := lineColAt(overLimit, off)
 		if line != 4 || col != 5 {
 			t.Fatalf("1,000,001st token at %d:%d, want 4:5 (x)", line, col)
+		}
+	})
+	t.Run("byte_literals_31_1", func(t *testing.T) {
+		t.Parallel()
+		lits := []string{`'\n'`, `'\t'`, `'\''`, `'\\'`}
+		for b := byte(0x20); b <= 0x7E; b++ {
+			if b == '\'' || b == '\\' {
+				continue
+			}
+			lits = append(lits, "'"+string(b)+"'")
+		}
+		for _, lit := range lits {
+			if got := countLexTokens([]byte(lit)); got != 1 {
+				t.Fatalf("countLexTokens(%q) = %d, want 1", lit, got)
+			}
+			if got := countLexTokens([]byte(lit + " x")); got != 2 {
+				t.Fatalf("countLexTokens(%q) = %d, want 2", lit+" x", got)
+			}
 		}
 	})
 }

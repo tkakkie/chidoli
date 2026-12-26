@@ -753,25 +753,16 @@ func countSimpleTokens(src []byte) int {
 	n := 0
 	for i := 0; i < len(src); {
 		b := src[i]
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			if b != '/' {
+				n++
+			}
+			i = end
+			continue
+		}
 		switch {
 		case b == ' ' || b == '\n':
 			i++
-		case b == '/' && i+1 < len(src) && src[i+1] == '/':
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-		case b == '"':
-			i++
-			for i < len(src) && src[i] != '\n' {
-				c := src[i]
-				i++
-				if c == '\\' && i < len(src) && src[i] != '\n' {
-					i++
-				} else if c == '"' {
-					break
-				}
-			}
-			n++
 		case (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9'):
 			for i < len(src) && ((src[i] >= 'a' && src[i] <= 'z') || (src[i] >= '0' && src[i] <= '9')) {
 				i++

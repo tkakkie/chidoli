@@ -1042,28 +1042,53 @@ type execResult struct {
 	startErr            error
 }
 
+// skipChidoliLiteralOrComment returns the index after the string literal,
+// byte literal, or line comment starting at src[i], and true. If src[i] does
+// not start one, it returns (i, false).
+//
+// A literal ends after its closing quote on the same line (backslash escapes
+// skip the next byte before a newline), or at the newline or end of src if
+// unclosed (rules 2.14, 31.1, 12.6). A line comment ends at the newline or
+// end of src (rule 2.2).
+func skipChidoliLiteralOrComment(src []byte, i int) (int, bool) {
+	if i >= len(src) {
+		return i, false
+	}
+	switch src[i] {
+	case '/':
+		if i+1 < len(src) && src[i+1] == '/' {
+			i += 2
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			return i, true
+		}
+	case '"', '\'':
+		quote := src[i]
+		i++
+		for i < len(src) && src[i] != '\n' {
+			c := src[i]
+			i++
+			if c == '\\' && i < len(src) && src[i] != '\n' {
+				i++
+			} else if c == quote {
+				return i, true
+			}
+		}
+		return i, true
+	}
+	return i, false
+}
+
 // declaresExtern reports whether src contains a standalone "extern" keyword
-// token outside line comments and string literals (rules 2.4, 3.21).
+// token outside line comments, string literals, and byte literals (rules 2.4, 3.21, 31.1).
 func declaresExtern(src []byte) bool {
 	for i := 0; i < len(src); {
-		b := src[i]
-		switch {
-		case b == '/' && i+1 < len(src) && src[i+1] == '/':
-			for i < len(src) && src[i] != '\n' {
-				i++
-			}
-		case b == '"':
-			i++
-			for i < len(src) && src[i] != '\n' {
-				c := src[i]
-				i++
-				if c == '\\' && i < len(src) && src[i] != '\n' {
-					i++
-				} else if c == '"' {
-					break
-				}
-			}
-		case isIdentStart(b):
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			i = end
+			continue
+		}
+		if isIdentStart(src[i]) {
 			start := i
 			for i < len(src) && isIdentPart(src[i]) {
 				i++
@@ -1071,9 +1096,9 @@ func declaresExtern(src []byte) bool {
 			if string(src[start:i]) == "extern" {
 				return true
 			}
-		default:
-			i++
+			continue
 		}
+		i++
 	}
 	return false
 }

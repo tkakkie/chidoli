@@ -184,6 +184,7 @@ func TestRandomDifferential(t *testing.T) {
 	interpBin := buildImpl(t, interpDir, "interp")
 	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout, sanitize: cfg.sanitize}
 	interpRunner := testRunner{kind: implInterp, bin: interpBin, timeout: processTimeout}
+	ver := compilerVersion(t)
 
 	indices := []int{cfg.only}
 	if !cfg.hasOnly {
@@ -227,7 +228,7 @@ func TestRandomDifferential(t *testing.T) {
 					src, fileName := generateChecksProgram(cfg.seed, idx), fmt.Sprintf("checks_%d.chi", idx)
 					runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
 				default:
-					src, fileName := generateRandomProgram(cfg.seed, idx), fmt.Sprintf("rand_%d.chi", idx)
+					src, fileName := generateRandomProgramForVersion(cfg.seed, idx, ver), fmt.Sprintf("rand_%d.chi", idx)
 					runRandomDifferential(t, cfg, compRunner, interpRunner, idx, src, fileName)
 				}
 			})
@@ -641,31 +642,21 @@ func hasSiblingFieldCall(src string) bool {
 }
 
 func extractCallArgs(s string) ([]string, bool) {
+	src := []byte(s)
 	var args []string
 	depth := 0
-	inStr := false
-	esc := false
 	start := 0
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if inStr {
-			if esc {
-				esc = false
-			} else if c == '\\' {
-				esc = true
-			} else if c == '"' {
-				inStr = false
-			}
+	for i := 0; i < len(src); {
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			i = end
 			continue
 		}
-		switch c {
-		case '"':
-			inStr = true
+		switch src[i] {
 		case '(', '[', '{':
 			depth++
 		case ')', ']', '}':
 			if depth == 0 {
-				if c != ')' {
+				if src[i] != ')' {
 					return nil, false
 				}
 				tail := strings.TrimSpace(s[start:i])
@@ -681,6 +672,7 @@ func extractCallArgs(s string) ([]string, bool) {
 				start = i + 1
 			}
 		}
+		i++
 	}
 	return nil, false
 }
@@ -2582,5 +2574,106 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 		if n == 0 {
 			t.Errorf("default random programs (count=%d) never emitted %s", defaultRandomCount, k)
 		}
+	}
+}
+
+func TestRandomByteLiteralsVersion(t *testing.T) {
+	t.Parallel()
+	var sawConst, sawGlobal, sawIndex bool
+	for i := 0; i < 60; i++ {
+		if i%2 == 1 {
+			continue // views generator
+		}
+		oldSrc := generateRandomProgramForVersion(1, i, "v0.0.7")
+		toks, err := interp.Lex([]byte(oldSrc))
+		if err != nil {
+			t.Fatalf("v0.0.7 index %d lex: %v", i, err)
+		}
+		for _, tok := range toks {
+			if tok.Kind == interp.TokByte {
+				t.Fatalf("v0.0.7 index %d emitted byte literal %q", i, tok.Text)
+			}
+		}
+
+		src := generateRandomProgramForVersion(1, i, "v0.1.0")
+		toks, err = interp.Lex([]byte(src))
+		if err != nil {
+			t.Fatalf("v0.1.0 index %d lex: %v\n%s", i, err, src)
+		}
+		prog, err := interp.Parse(toks)
+		if err != nil {
+			t.Fatalf("v0.1.0 index %d parse: %v\n%s", i, err, src)
+		}
+		if _, err := interp.Check(prog); err != nil {
+			t.Fatalf("v0.1.0 index %d check: %v\n%s", i, err, src)
+		}
+		if _, err := predictChecks(src, fmt.Sprintf("rand_%d.chi", i)); err != nil {
+			t.Fatalf("v0.1.0 index %d predictChecks: %v\n%s", i, err, src)
+		}
+		for _, g := range prog.Globals {
+			if _, ok := g.Init.(*interp.ByteLitExpr); ok {
+				sawGlobal = true
+			}
+		}
+		var walkE func(interp.Expr)
+		walkE = func(e interp.Expr) {
+			if e == nil {
+				return
+			}
+			switch x := e.(type) {
+			case *interp.ByteLitExpr:
+				sawConst = true
+			case *interp.IndexExpr:
+				if _, ok := x.Index.(*interp.ByteLitExpr); ok {
+					sawIndex = true
+				}
+				walkE(x.Base)
+				walkE(x.Index)
+			case *interp.ParenExpr:
+				walkE(x.Inner)
+			case *interp.UnaryExpr:
+				walkE(x.Operand)
+			case *interp.BinaryExpr:
+				walkE(x.Left)
+				walkE(x.Right)
+			case *interp.FieldExpr:
+				walkE(x.Base)
+			case *interp.CallExpr:
+				for _, a := range x.Args {
+					walkE(a)
+				}
+			case *interp.StructLitExpr:
+				for _, f := range x.Fields {
+					walkE(f.Value)
+				}
+			case *interp.ArrayLitExpr:
+				for _, el := range x.Elems {
+					walkE(el)
+				}
+			case *interp.CaseValueExpr:
+				for _, a := range x.Args {
+					walkE(a)
+				}
+			case *interp.QuestionExpr:
+				walkE(x.Operand)
+			}
+		}
+		walkStmts(prog, func(_ int, s interp.Stmt, _ string) bool {
+			switch st := s.(type) {
+			case *interp.LetDecl:
+				walkE(st.Init)
+			case *interp.AssignStmt:
+				walkE(st.Target)
+				walkE(st.Value)
+			case *interp.CallStmt:
+				walkE(st.Call)
+			case *interp.ReturnStmt:
+				walkE(st.Value)
+			}
+			return false
+		})
+	}
+	if !sawConst || !sawGlobal || !sawIndex {
+		t.Fatalf("v0.1.0 random generator missing byte literals: const=%v global=%v index=%v", sawConst, sawGlobal, sawIndex)
 	}
 }
