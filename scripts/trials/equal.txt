@@ -1,3 +1,6 @@
 # Faults that change no meaning, so no test can notice them. The trials
 # (main.go) leave them out. An entry is the line that the report of a run
 # prints, below a comment with the reason; an empty line ends the comment.
+
+# idx was declared in the same turn of the loop, so it is 0 already.
+interp/check.go | parseSwizzle@699ca7b9 | statement left out | idx = 0
