@@ -1,0 +1,38 @@
+// rule: 6.14
+// expect: run
+// stdout:
+// 0
+// 127
+// 0
+// 32767
+// 0
+// 65535
+// 0
+// 65535
+// 0
+// 255
+// 0
+// 65535
+// 0
+// 65535
+// end
+fn main() {
+    var a_i8: [2]u16 = [0, 127]
+    var a_i16: [2]u16 = [0, 32767]
+    var a_w: [2]u16 = [0, 65535]
+    var a_u8: [2]u16 = [0, 255]
+    print(i8(a_i8[0]))
+    print(i8(a_i8[1]))
+    print(i16(a_i16[0]))
+    print(i16(a_i16[1]))
+    print(i32(a_w[0]))
+    print(i32(a_w[1]))
+    print(i64(a_w[0]))
+    print(i64(a_w[1]))
+    print(u8(a_u8[0]))
+    print(u8(a_u8[1]))
+    print(u32(a_w[0]))
+    print(u32(a_w[1]))
+    print(u64(a_w[0]))
+    print(u64(a_w[1]))
+}

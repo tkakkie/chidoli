@@ -1,0 +1,7 @@
+// rule: 17.1, 17.2, 13.3
+// expect: compile-error E3001 line 3 column 9
+let a = missing
+
+fn main() {
+    print(a == 9300000000000000000)
+}

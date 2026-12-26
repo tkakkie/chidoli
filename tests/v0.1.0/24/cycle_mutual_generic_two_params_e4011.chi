@@ -1,0 +1,13 @@
+// rule: 24.2, 5.4
+// expect: compile-error E4011 line 3 column 8
+struct A[S, T] {
+    s: S
+    b: B[T, S]
+}
+
+struct B[U, V] {
+    u: U
+    a: A[V, U]
+}
+
+fn main() {}
