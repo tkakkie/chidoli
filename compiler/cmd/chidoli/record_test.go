@@ -184,7 +184,7 @@ fn main() {
 	recordRun(t, bin, nested, 0, "2\n", "", "--replay", "r")
 }
 
-// 18.4, 11.2. Each result is a valid record value for some other type.
+// 18.4, 11.2. Each result is made of valid record values but does not fit the type.
 func TestReplayResultType(t *testing.T) {
 	bin := testCLI(t)
 	linkDir(t)
