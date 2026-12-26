@@ -1,4 +1,4 @@
-// rule: 31.2, 6.2
+// rule: 31.2, 6.2, 7.5
 // expect: compile-error E4003 line 4 column 8
 fn main() {
     if 'a' {
