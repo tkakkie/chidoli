@@ -134,7 +134,7 @@ Rejected: `let d = a--b` (E1003).
 
 **2.10** These character sequences are error **E1003**, with the help text
 from section 13.5 where one is listed: `&&`, `||`, `!` (not followed by `=`), `++`, `--`, `:=`,
-`..=`, `?.`, `??`, `@` (except in the mark `@noalloc`, 29.1), `$`, `#`, `` ` ``, and `\` outside a string literal. Inside a
+`..=`, `?.`, `??`, `@` (except in the mark `@noalloc`, 29.1), `$`, `#`, `` ` ``, and `\` outside a string or byte literal. Inside a
 string or byte literal (31.1) none of them is an error of this rule. A `&` is also error **E1003**
 when the token before it (counting the `NL` of 2.12) is not an identifier, a
 literal, `true`, `false`, `)`, `]`, `}` or `?`, or when there is no token before it — that is, when it cannot be the binary

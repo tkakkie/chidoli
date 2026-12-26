@@ -4,7 +4,7 @@
 
 **6.1** Every expression is checked with an optional **expected type** that
 comes from its context. A **literal expression** is an expression built only
-from numeric literals, unary `-` and `~`, the binary operators
+from number literals, unary `-` and `~`, the binary operators
 `+ - * / % & | ^`, and parentheses. Number literals have no type of their own; a
 literal expression gets its type from, in this order of priority:
 
@@ -62,7 +62,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element or lane type of the expected type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` | Expect `i64` |
-| Array length `N` in `[N]T` | No expected type (a literal is `i64`) |
+| Array length `N` in `[N]T` | No expected type (a number is `i64`) |
 | `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
 
 Within a pair, the operand that is not a literal expression is typed first
@@ -112,7 +112,7 @@ is `i32`). Rejected: `let a = [1, true]` (E4001 at `true`).
 error **E4004**. A literal with a folded sign (below) whose type is unsigned
 is error **E4002**, as for any unary `-` on an unsigned type (6.4), even when
 its value is `-0`; this check comes before E4004. A literal that is E4001
-(6.1) is not checked here: `let x: u8 = -1.0` is E4001 at the `-`. A unary `-` whose operand is directly a numeric literal
+(6.1) is not checked here: `let x: u8 = -1.0` is E4001 at the `-`. A unary `-` whose operand is directly a number literal
 token (not a parenthesized expression) is part of the literal, whatever
 whitespace or comments separate them: `let x: i8 = -128` and
 `let x: i8 = - 128` are accepted, `let x: i8 = -(128)` is E4004 because `128`
@@ -321,7 +321,7 @@ not a place.
 
 **6.14** `T(x)`, where `T` is a numeric primitive type, converts `x` to `T`.
 It takes exactly one argument (**E4007**). The argument must have a numeric
-type different from `T`; otherwise error **E4014**. A literal argument is `i64` or `f64` (6.2).
+type different from `T`; otherwise error **E4014**. A number literal is `i64` or `f64` (6.2).
 
 | From | To | Result |
 | --- | --- | --- |
@@ -337,7 +337,7 @@ are error **E4014**. Examples: `u8(-0.5)` is `0`;
 `u64(-1.0)` stops with R0104.
 
 Accepted: `f32(n)` with `n: i64`, `i32(2.5)` (which is `2`).
-Rejected: `i64(1)` (E4014, the literal is already `i64`), `f32(1, 2)` (E4007).
+Rejected: `i64(1)` (E4014, the number is already `i64`), `f32(1, 2)` (E4007).
 
 ## Composite literals
 
