@@ -9,7 +9,7 @@ import (
 )
 
 // Version identifies the Chidoli release in records and stored result keys.
-const Version = "v0.0.7"
+const Version = "v0.1.0"
 
 // RecordHeader is the first line written by run --record and read by run --replay.
 const RecordHeader = "chidoli-record " + Version + "\n"
