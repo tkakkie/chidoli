@@ -5,8 +5,8 @@ The v0.1.0 sample, a small game of four modules and one C file in one directory:
 accept each file. The player walks and shoots, enemies come out of nests, wander, hunt and are stunned, and what spawns and deletes is collected in a list of commands
 that is applied at the end of each update. Neither the update nor the drawing takes new memory (29).
 
-The program prints `4` (the nests), `321` (the frames until the player has no health), `50` (the score), `0` (the health), `27` (the enemies) and `3458353707`, a
-number made from every picture.
+If the C function `screen_open` gets its memory, the program prints `4` (the nests), `321` (the frames until the player has no health), `50` (the score), `0` (the health), `27` (the enemies) and `3458353707`, a
+number made from every picture. Otherwise it prints `4` and `no screen`.
 
 `level.chi`:
 
