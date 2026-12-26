@@ -1667,12 +1667,15 @@ v0.1.0/06/array_literal_valid.chi
 v0.1.0/06/borrow_eval_order_valid.chi
 v0.1.0/06/borrow_pool_rows_as_slice_valid.chi
 v0.1.0/06/call_valid.chi
+v0.1.0/06/const_bitwise_cmp_valid.chi
 v0.1.0/06/const_eval_conv_f32_rounding_valid.chi
 v0.1.0/06/const_eval_shift_max_valid.chi
 v0.1.0/06/const_expr_valid.chi
 v0.1.0/06/const_float_specials_valid.chi
 v0.1.0/06/const_forward_ref_and_non_cycle_valid.chi
+v0.1.0/06/const_neg_div_rem_bitnot_shr_valid.chi
 v0.1.0/06/const_vs_runtime_eval_valid.chi
+v0.1.0/06/conv_exact_limits_dynamic_valid.chi
 v0.1.0/06/conv_f32_to_int_boundaries_valid.chi
 v0.1.0/06/conv_f64_to_int_neg_fraction_valid.chi
 v0.1.0/06/conv_float_to_float_valid.chi
@@ -1692,6 +1695,7 @@ v0.1.0/06/conv_int_to_int_neighbors_unsigned_valid.chi
 v0.1.0/06/conv_int_to_int_valid.chi
 v0.1.0/06/distinct_constant_minus_one_divisor_r0101.chi
 v0.1.0/06/distinct_constant_zero_divisor_r0102.chi
+v0.1.0/06/div_rem_i64_min_plus_one_by_neg_one_valid.chi
 v0.1.0/06/eval_order_assign_index_stop_before_rhs.chi
 v0.1.0/06/eval_order_assign_nested_index_stop.chi
 v0.1.0/06/eval_order_assign_valid.chi
@@ -1734,6 +1738,8 @@ v0.1.0/06/non_place_field_and_index_valid.chi
 v0.1.0/06/shift_all_types_valid.chi
 v0.1.0/06/shift_int_literal.chi
 v0.1.0/06/shift_signed_unsigned_valid.chi
+v0.1.0/06/shl_signed_min_dynamic_valid.chi
+v0.1.0/06/shl_unsigned_top_bit_dynamic_valid.chi
 v0.1.0/06/short_circuit_valid.chi
 v0.1.0/06/stop_add_i16_over_max.chi
 v0.1.0/06/stop_add_i16_under_min.chi
@@ -1965,6 +1971,7 @@ v0.1.0/06/str_index_u8_valid.chi
 v0.1.0/06/struct_literal_valid.chi
 v0.1.0/07/arena_control_flow_valid.chi
 v0.1.0/07/arena_nested_return_reads_both.chi
+v0.1.0/07/arena_outer_two_inner_reads_outer_run.chi
 v0.1.0/07/assign_compound_rem_zero_stop.chi
 v0.1.0/07/assign_compound_shr_amount_stop.chi
 v0.1.0/07/assign_compound_sub_underflow_stop.chi
@@ -2183,6 +2190,7 @@ v0.1.0/10/checked_div_i32_limits_valid.chi
 v0.1.0/10/checked_div_i64_limits_valid.chi
 v0.1.0/10/checked_div_i8_limits_valid.chi
 v0.1.0/10/checked_div_min_by_minus_one_valid.chi
+v0.1.0/10/checked_div_rem_min_plus_one_dynamic_valid.chi
 v0.1.0/10/checked_div_u16_limits_valid.chi
 v0.1.0/10/checked_div_u32_limits_valid.chi
 v0.1.0/10/checked_div_u64_limits_valid.chi
@@ -2314,6 +2322,7 @@ v0.1.0/10/saturating_mul_i32_limits_valid.chi
 v0.1.0/10/saturating_mul_i64_limits_valid.chi
 v0.1.0/10/saturating_mul_i8_limits_valid.chi
 v0.1.0/10/saturating_mul_negative_values_both_directions_valid.chi
+v0.1.0/10/saturating_mul_overflow_all_signs_dynamic_valid.chi
 v0.1.0/10/saturating_mul_u16_limits_valid.chi
 v0.1.0/10/saturating_mul_u32_limits_valid.chi
 v0.1.0/10/saturating_mul_u64_limits_valid.chi
@@ -2645,6 +2654,7 @@ v0.1.0/23/stop_in_generic_body_r0201/main.chi
 v0.1.0/23/stop_in_module_fn_r0201/main.chi
 v0.1.0/23/type_passed_without_import_run/main.chi
 v0.1.0/24/body_allowed_forms_run.chi
+v0.1.0/24/body_zeroed_result_handle_type_param_run.chi
 v0.1.0/24/call_open_arg_evaluated_first_r0102.chi
 v0.1.0/24/call_settle_nested_and_eval_order_run.chi
 v0.1.0/24/call_settle_not_open_first_run.chi
@@ -2692,6 +2702,7 @@ v0.1.0/25/alloc_map_value_align_2_r0503.chi
 v0.1.0/25/alloc_map_value_align_4_r0503.chi
 v0.1.0/25/alloc_map_zero_cap_oom_r0503.chi
 v0.1.0/25/map_cached_len_remove_r0201.chi
+v0.1.0/25/map_cap_65537_fill_read_remove_run.chi
 v0.1.0/25/map_full_and_empty_run.chi
 v0.1.0/25/map_generic_handle_key_run.chi
 v0.1.0/25/map_generic_noalloc_byte_run.chi
@@ -2768,6 +2779,9 @@ v0.1.0/28/arith_f32x8_run.chi
 v0.1.0/28/cmp_f32x4_run.chi
 v0.1.0/28/cmp_f32x8_run.chi
 v0.1.0/28/compound_assign_oob_before_rhs_r0201.chi
+v0.1.0/28/const_lanes_f32_rounding_run.chi
+v0.1.0/28/const_lanes_neg_zero_run.chi
+v0.1.0/28/const_mask_bitor_truth_table_run.chi
 v0.1.0/28/const_ops_f32x4_run.chi
 v0.1.0/28/const_ops_f32x8_run.chi
 v0.1.0/28/containers_f32x4_run.chi
@@ -2939,6 +2953,7 @@ v0.1.0/30/array_length_zero_run.chi
 v0.1.0/30/array_loop_empty_never_runs_run.chi
 v0.1.0/30/array_loop_end_over_r0201.chi
 v0.1.0/30/array_loop_minus_one_r0201.chi
+v0.1.0/30/array_loop_neg_end_never_runs_run.chi
 v0.1.0/30/array_loop_neg_start_r0201.chi
 v0.1.0/30/array_loop_offsets_run.chi
 v0.1.0/30/array_loop_plus_one_r0201.chi
@@ -3056,6 +3071,7 @@ v0.1.0/30/op_assign_shl_r0103.chi
 v0.1.0/30/op_assign_shr_r0103.chi
 v0.1.0/30/op_assign_sub_r0101.chi
 v0.1.0/30/parens_list_len_clear_r0201.chi
+v0.1.0/30/pool_struct_field_len_r0201.chi
 v0.1.0/30/rem_i16_neg_one_inside_r0101.chi
 v0.1.0/30/rem_i32_neg_one_inside_r0101.chi
 v0.1.0/30/rem_i64_min_neg_add_r0101.chi
