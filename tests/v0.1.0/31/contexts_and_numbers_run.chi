@@ -2,6 +2,7 @@
 // expect: run
 // stdout:
 // 57
+// 57
 // 5
 // 158
 // 53
@@ -13,6 +14,17 @@
 // 65
 // 65
 // 65
+// 65
+// 97
+// 512
+// 97
+// 130
+// 130
+// 191
+// 97
+// 97
+// 97
+// 65
 // end
 struct Pair {
     byte: u8
@@ -22,9 +34,14 @@ fn id_u8(x: u8) -> u8 {
     return x
 }
 
+fn ret_a() -> u8 {
+    return 'a'
+}
+
 fn main() {
     let b: u8 = '5'
     print('0' + 9)
+    print(9 + '0')
     print(b - '0')
     print(~'a')
     print(i64(b))
@@ -43,4 +60,29 @@ fn main() {
     print(v)
     let w: u8 = wrapping_add('A', 0)
     print(w)
+    var r: u8 = 0
+    r = 'A'
+    print(r)
+    r += ' '
+    print(r)
+    var s: u16 = 1
+    s <<= '\t'
+    print(s)
+    print(ret_a())
+    let lsh: u8 = 'A' << 1
+    print(lsh)
+    let ws: u8 = wrapping_shl('A', 1)
+    print(ws)
+    let wn: u8 = wrapping_neg('A')
+    print(wn)
+    let fl: [2]u8 = filled('a')
+    print(fl[0])
+    arena buf(64) {
+        let af: []u8 = alloc_filled(mut buf, 2, 'a')
+        print(af[1])
+        var lst: List[u8] = alloc_list(mut buf, 2)
+        append(mut lst, 'a')
+        print(lst[0])
+    }
+    print('A')
 }
