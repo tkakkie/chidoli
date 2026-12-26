@@ -126,8 +126,10 @@ func TestColumnArgBorrowExclusivity(t *testing.T) {
 	}{
 		{
 			name: "disjoint_soa_array_cols",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref []f32) {
     a[0] += b[0]
 }
@@ -139,8 +141,10 @@ fn main() {
 		},
 		{
 			name: "disjoint_soa_array_elem_other_field",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref f32) {
     a[0] += b
 }
@@ -152,17 +156,74 @@ fn main() {
 		},
 		{
 			name: "disjoint_empty_soa_array_and_slice",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref []f32) {
+    assert(a.len == 0 and b.len == 0)
+}
+fn g(a: mut []f32, b: mut []f32) {
     assert(a.len == 0 and b.len == 0)
 }
 fn main() {
     var z: soa [0]Dot = zeroed()
     f(mut z.x, z.vx)
+    g(mut z.x, mut z.vx)
     arena a(0) {
         var s: soa []Dot = alloc_zeroed(mut a, 0)
+        var s2: soa []Dot = alloc_zeroed(mut a, 0)
         f(mut s.x, s.vx)
+        g(mut s.x, mut s.vx)
+        f(mut s.x, s2.x)
+        g(mut s.x, mut s2.x)
+    }
+}`,
+		},
+		{
+			name: "empty_soa_slice_borrow_release",
+			src: `struct Dot {
+    x: f32
+    v: f32
+}
+fn look(ps: ref soa []Dot) {
+    assert(ps.len == 0)
+}
+fn f(a: mut []f32, b: ref []f32) {
+    assert(a.len == 0 and b.len == 0)
+}
+fn g(ps: mut soa []Dot) {
+    assert(ps.len == 0)
+}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        look(ps)
+        f(mut ps.x, ps.v)
+        g(mut ps)
+        f(mut ps.x, ps.v)
+    }
+}`,
+		},
+		{
+			// The borrow of qs.x is pending while that of ps.x ends, so what
+			// the inner call leaves behind is looked at.
+			name: "empty_soa_slice_inner_borrow_release",
+			src: `struct Dot {
+    x: f32
+    v: f32
+}
+fn count(a: mut []f32) -> i64 {
+    return a.len
+}
+fn outer(a: mut []f32, n: i64, ps: ref soa []Dot) {
+    assert(a.len == 0 and n == 0 and ps.len == 0)
+}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        var qs: soa []Dot = alloc_zeroed(mut a, 0)
+        outer(mut qs.x, count(mut ps.x), ps)
     }
 }`,
 		},
@@ -176,24 +237,32 @@ fn main() {
 		})
 	}
 
+	const conflictMsg = "conflicting borrows in call to f"
+	const mutReadMsg = "read of place with pending mut borrow"
 	conflictCases := []struct {
-		name string
-		src  string
+		name    string
+		src     string
+		wantMsg string
 	}{
 		{
 			name: "same_col_soa_array",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref []f32) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(mut ps.x, ps.x)
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "same_col_soa_slice",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref []f32) {}
 fn main() {
     arena a(64) {
@@ -201,11 +270,14 @@ fn main() {
         f(mut ps.x, ps.x)
     }
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "col_and_elem_soa_slice",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref f32) {}
 fn main() {
     arena a(64) {
@@ -213,11 +285,14 @@ fn main() {
         f(mut ps.x, ps[1].x)
     }
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "col_and_whole_soa_slice",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref soa []Dot) {}
 fn main() {
     arena a(64) {
@@ -225,11 +300,14 @@ fn main() {
         f(mut ps.x, ps)
     }
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "col_and_len_soa_slice",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: i64) {}
 fn main() {
     arena a(64) {
@@ -237,21 +315,27 @@ fn main() {
         f(mut ps.x, ps.len)
     }
 }`,
+			wantMsg: mutReadMsg,
 		},
 		{
 			name: "same_col_empty_soa_array",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref []f32) {}
 fn main() {
     var ps: soa [0]Dot = zeroed()
     f(mut ps.x, ps.x)
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "same_col_empty_soa_slice",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref []f32) {}
 fn main() {
     arena a(0) {
@@ -259,54 +343,112 @@ fn main() {
         f(mut ps.x, ps.x)
     }
 }`,
+			wantMsg: conflictMsg,
+		},
+		{
+			name: "col_and_whole_empty_soa_slice",
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
+fn f(a: mut []f32, b: ref soa []Dot) {}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        f(mut ps.vx, ps)
+    }
+}`,
+			wantMsg: conflictMsg,
+		},
+		{
+			name: "whole_and_col_empty_soa_slice",
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
+fn f(a: mut soa []Dot, b: ref []f32) {}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        f(mut ps, ps.vx)
+    }
+}`,
+			wantMsg: conflictMsg,
+		},
+		{
+			name: "col_and_len_empty_soa_slice",
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
+fn f(a: mut []f32, b: i64) {}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        f(mut ps.x, ps.len)
+    }
+}`,
+			wantMsg: mutReadMsg,
 		},
 		{
 			name: "col_and_same_field_elem",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref f32) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(mut ps.x, ps[1].x)
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "col_and_whole_soa_array",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, b: ref soa []Dot) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(mut ps.x, ps)
 }`,
+			wantMsg: conflictMsg,
 		},
 		{
 			name: "col_and_soa_len",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, n: i64) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(mut ps.x, ps.len)
 }`,
+			wantMsg: mutReadMsg,
 		},
 		{
 			name: "col_and_empty_soa_array_len",
-			src: `struct Dot { x: f32
-    vx: f32 }
+			src: `struct Dot {
+    x: f32
+    vx: f32
+}
 fn f(a: mut []f32, n: i64) {}
 fn main() {
     var ps: soa [0]Dot = zeroed()
     f(mut ps.x, ps.len)
 }`,
+			wantMsg: mutReadMsg,
 		},
 	}
 	for _, tc := range conflictCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, stop, _ := runCollect(t, tc.src)
-			if stop == nil || !stop.IsInternal {
-				t.Fatalf("got stop = %+v, want internal borrow conflict", stop)
+			if stop == nil || !stop.IsInternal || stop.Msg != tc.wantMsg {
+				t.Fatalf("got stop = %+v, want internal stop %q", stop, tc.wantMsg)
 			}
 		})
 	}
@@ -365,7 +507,9 @@ fn main() {
 	}
 
 	// Without --replay, an out-of-bounds index in ps stops with R0201 before IsExtern.
-	const oobSrc = `struct Dot { x: i32 }
+	const oobSrc = `struct Dot {
+    x: i32
+}
 extern "c_use" fn c_use(xs: ref []i32)
 fn main() {
     var groups: [1]soa [0]Dot = zeroed()
@@ -378,7 +522,9 @@ fn main() {
 	}
 
 	// Without --replay, a valid call stops with IsExtern after evaluating arguments.
-	const extSrc = `struct Dot { x: i32 }
+	const extSrc = `struct Dot {
+    x: i32
+}
 extern "c_use" fn c_use(xs: ref []i32)
 fn pick() -> i64 {
     print(42)
@@ -482,91 +628,111 @@ func TestColumnArgInvalidUses(t *testing.T) {
 	}{
 		{
 			name: "as_value",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     let v = ps.x
 }`,
-			wantErr: "E4005: column can only be passed as a slice argument at 4:13",
+			wantErr: "E4005: column can only be passed as a slice argument at 6:13",
 		},
 		{
 			name: "dot_len",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     print(ps.x.len)
 }`,
-			wantErr: "E4005: column has no field \"len\" at 4:16",
+			wantErr: "E4005: column has no field \"len\" at 6:16",
 		},
 		{
 			name: "index_column",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     print(ps.x[0])
 }`,
-			wantErr: "E4005: cannot index column at 4:15",
+			wantErr: "E4005: cannot index column at 6:15",
 		},
 		{
 			name: "nested_column",
-			src: `struct Inner { x: f32 }
-struct Outer { c: soa [2]Inner }
+			src: `struct Inner {
+    x: f32
+}
+struct Outer {
+    c: soa [2]Inner
+}
 fn f(xs: ref []f32) {}
 fn main() {
     var ps: soa [2]Outer = zeroed()
     f(ps.c.x)
 }`,
-			wantErr: "E4005: column has no field \"x\" at 6:12",
+			wantErr: "E4005: column has no field \"x\" at 10:12",
 		},
 		{
 			name: "non_place_base",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn make() -> soa [2]Dot { return zeroed() }
 fn f(xs: ref []f32) {}
 fn main() {
     f(make().x)
 }`,
-			wantErr: "E4005: column \"x\" requires a place at 5:14",
+			wantErr: "E4005: column \"x\" requires a place at 7:14",
 		},
 		{
 			name: "unknown_field",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn f(xs: ref []f32) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(ps.y)
 }`,
-			wantErr: "E4005: unknown field \"y\" at 5:10",
+			wantErr: "E4005: unknown field \"y\" at 7:10",
 		},
 		{
 			name: "wrong_elem_type",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn f(xs: ref []i64) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(ps.x)
 }`,
-			wantErr: "E4001: column element type mismatch at 5:7",
+			wantErr: "E4001: column element type mismatch at 7:7",
 		},
 		{
 			name: "for_soa_slice_param",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn f(xs: ref soa []Dot) {}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     f(ps.x)
 }`,
-			wantErr: "E4005: column can only be passed as a slice argument at 5:7",
+			wantErr: "E4005: column can only be passed as a slice argument at 7:7",
 		},
 		{
 			name: "assign_rhs",
-			src: `struct Dot { x: f32 }
+			src: `struct Dot {
+    x: f32
+}
 fn main() {
     var ps: soa [2]Dot = zeroed()
     var v: f32 = 0.0
     v = ps.x
 }`,
-			wantErr: "E4005: column can only be passed as a slice argument at 5:9",
+			wantErr: "E4005: column can only be passed as a slice argument at 7:9",
 		},
 	}
 	for _, tc := range cases {
@@ -662,8 +828,8 @@ func TestNoallocInvalid(t *testing.T) {
 	}{
 		{name: "same_line_fn", src: "@noalloc fn f() {}\nfn main() {}\n"},
 		{name: "double_mark", src: "@noalloc\n@noalloc\nfn main() {}\n"},
-		{name: "before_struct", src: "@noalloc\nstruct Dot { x: f32 }\nfn main() {}\n"},
-		{name: "before_pub_struct", src: "@noalloc\npub struct Dot { x: f32 }\nfn main() {}\n"},
+		{name: "before_struct", src: "@noalloc\nstruct Dot {\n    x: f32\n}\nfn main() {}\n"},
+		{name: "before_pub_struct", src: "@noalloc\npub struct Dot {\n    x: f32\n}\nfn main() {}\n"},
 		{name: "at_eof", src: "fn main() {}\n@noalloc"},
 		{name: "pub_before_mark", src: "pub @noalloc\nfn main() {}\n"},
 		{name: "space_after_at", src: "@ noalloc\nfn main() {}\n"},

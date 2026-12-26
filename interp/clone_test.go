@@ -104,6 +104,7 @@ func fillNonZero(t *testing.T, v reflect.Value, seq *int) {
 			}
 			key := st.Name() + "." + f.Name
 			if _, isChecker := cloneCheckerFields[key]; isChecker {
+				fillCheckerField(t, v.Field(i), seq)
 				continue
 			}
 			fillNonZero(t, v.Field(i), seq)
@@ -116,16 +117,47 @@ func fillNonZero(t *testing.T, v reflect.Value, seq *int) {
 		*seq++
 		switch v.Type() {
 		case reflect.TypeOf((*Expr)(nil)).Elem():
-			v.Set(reflect.ValueOf(&IdentExpr{Name: fmt.Sprintf("e%d", *seq), Pos: Pos{Line: *seq, Col: *seq + 1}}))
+			e := &IdentExpr{}
+			fillNonZero(t, reflect.ValueOf(e).Elem(), seq)
+			v.Set(reflect.ValueOf(e))
 		case reflect.TypeOf((*Stmt)(nil)).Elem():
-			v.Set(reflect.ValueOf(&BreakStmt{Pos: Pos{Line: *seq, Col: *seq + 1}}))
+			s := &BreakStmt{}
+			fillNonZero(t, reflect.ValueOf(s).Elem(), seq)
+			v.Set(reflect.ValueOf(s))
 		case reflect.TypeOf((*TypeExpr)(nil)).Elem():
+			// Its Args are types again, so filling it whole would never end.
 			v.Set(reflect.ValueOf(&NamedTypeExpr{Name: fmt.Sprintf("T%d", *seq), Pos: Pos{Line: *seq, Col: *seq + 1}}))
 		default:
 			t.Fatalf("unhandled interface type in fillNonZero: %s", v.Type())
 		}
 	default:
 		t.Fatalf("unhandled kind in fillNonZero: %s (%s)", v.Kind(), v.Type())
+	}
+}
+
+func fillCheckerField(t *testing.T, v reflect.Value, seq *int) {
+	t.Helper()
+	if v.Kind() == reflect.Ptr {
+		// Use a shallow non-nil pointer so cyclic checker types do not recurse.
+		v.Set(reflect.New(v.Type().Elem()))
+		return
+	}
+	fillNonZero(t, v, seq)
+}
+
+func fillUnexportedCheckerFields(node any) {
+	switch e := node.(type) {
+	case *ParenExpr:
+		e.litState = memoTrue
+		e.placeState = memoTrue
+	case *UnaryExpr:
+		e.litState = memoTrue
+	case *BinaryExpr:
+		e.litState = memoTrue
+	case *FieldExpr:
+		e.placeState = memoTrue
+	case *IndexExpr:
+		e.placeState = memoTrue
 	}
 }
 
@@ -175,6 +207,9 @@ func assertClonedStruct(t *testing.T, path string, orig, cloned reflect.Value) {
 			fpath := path + "." + f.Name
 			key := st.Name() + "." + f.Name
 			if _, isChecker := cloneCheckerFields[key]; isChecker {
+				if orig.Field(i).IsZero() {
+					t.Fatalf("%s: original checker field was not set to a non-zero value", fpath)
+				}
 				if key == "MatchArm.Slot" {
 					if cloned.Field(i).Int() != -1 {
 						t.Fatalf("%s: got %d, want -1", fpath, cloned.Field(i).Int())
@@ -262,6 +297,7 @@ func TestCloneASTReflection(t *testing.T) {
 	}
 	for _, e := range exprs {
 		fillNonZero(t, reflect.ValueOf(e).Elem(), &seq)
+		fillUnexportedCheckerFields(e)
 		got := cloneExpr(e)
 		name := reflect.TypeOf(e).Elem().Name()
 		assertClonedStruct(t, name, reflect.ValueOf(e), reflect.ValueOf(got))

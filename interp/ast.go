@@ -263,13 +263,12 @@ type MatchStmt struct {
 // MatchArm is one arm. Union is empty for Some, None, Ok and Err. Binding is
 // the payload name, empty if there is none.
 type MatchArm struct {
-	Module     string
-	Union      string
-	Case       string
-	CasePos    Pos
-	Binding    string
-	BindingPos Pos
-	Body       *Block
+	Module  string
+	Union   string
+	Case    string
+	CasePos Pos
+	Binding string
+	Body    *Block
 	// Set by the checker.
 	CaseIdx     int
 	Slot        int

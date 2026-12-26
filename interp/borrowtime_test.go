@@ -200,7 +200,157 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	}
 	ev.popBorrows(1)
 	checkAll(t, ev, false, "after the borrow of the empty pool ended")
-	if len(ev.refBorrows.poolStructs) != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
-		t.Fatalf("borrowIndex not empty after all borrows ended")
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.poolStructs) != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("refBorrows not empty after all borrows ended: count=%d poolStructs=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.poolStructs), len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+	if ev.mutBorrows.count != 0 || len(ev.mutBorrows.poolStructs) != 0 || len(ev.mutBorrows.objs) != 0 || len(ev.mutBorrows.spans) != 0 {
+		t.Fatalf("mutBorrows not empty after all borrows ended: count=%d poolStructs=%d objs=%d spans=%d",
+			ev.mutBorrows.count, len(ev.mutBorrows.poolStructs), len(ev.mutBorrows.objs), len(ev.mutBorrows.spans))
+	}
+}
+
+// TestEmptySoaSliceBorrowIsConstant checks that borrowing a 0-length column
+// slice records only its own key (not one key per field), and that borrowing
+// columns of a 0-length slice records only the column key and the shared
+// "some column" key, leaving nothing behind when popped.
+func TestEmptySoaSliceBorrowIsConstant(t *testing.T) {
+	t.Parallel()
+	const numFields = 2000
+	const repeats = 100
+	sv := &soaSliceView{
+		elemType: &Type{Kind: TyStruct, Fields: make([]StructField, numFields)},
+		length:   0,
+	}
+	wholeRef := soaSliceBorrowRec(sv, false)
+	wholeMut := soaSliceBorrowRec(sv, true)
+	col0Mut := borrowRec{isMut: true, obj: soaColKey{sv: sv, field: 0}, soaEmptyCol: sv}
+	colLastRef := borrowRec{isMut: false, obj: soaColKey{sv: sv, field: numFields - 1}, soaEmptyCol: sv}
+
+	ev := &evaluator{}
+	ev.pushPendingBorrow(wholeRef, "take")
+	if len(ev.refBorrows.objs) != 1 || ev.refBorrows.objs[sv] != 1 {
+		t.Fatalf("whole empty slice borrow recorded %d keys (objs[sv]=%d), want 1 key", len(ev.refBorrows.objs), ev.refBorrows.objs[sv])
+	}
+	if ev.indexSteps != 0 {
+		t.Fatalf("whole empty slice borrow indexSteps = %d, want 0", ev.indexSteps)
+	}
+
+	for range repeats {
+		ev.pushPendingBorrow(wholeRef, "take")
+	}
+	if len(ev.refBorrows.objs) != 1 || ev.refBorrows.objs[sv] != 1+repeats {
+		t.Fatalf("repeated empty slice borrows recorded %d keys (objs[sv]=%d), want 1 key with count %d",
+			len(ev.refBorrows.objs), ev.refBorrows.objs[sv], 1+repeats)
+	}
+	if ev.indexSteps != 0 {
+		t.Fatalf("repeated empty slice borrows indexSteps = %d, want 0", ev.indexSteps)
+	}
+
+	ev.popBorrows(repeats)
+	if len(ev.refBorrows.objs) != 1 || ev.refBorrows.objs[sv] != 1 {
+		t.Fatalf("after popping %d: keys=%d objs[sv]=%d, want 1 and 1", repeats, len(ev.refBorrows.objs), ev.refBorrows.objs[sv])
+	}
+
+	ev.popBorrows(1)
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("refBorrows not empty after final removal: count=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+
+	ev.pushPendingBorrow(col0Mut, "take")
+	ev.pushPendingBorrow(colLastRef, "take")
+	if len(ev.mutBorrows.objs) != 2 || len(ev.refBorrows.objs) != 2 {
+		t.Fatalf("column borrows recorded mut=%d ref=%d keys, want 2 and 2", len(ev.mutBorrows.objs), len(ev.refBorrows.objs))
+	}
+	if !ev.mutBorrows.conflicts(wholeRef, &ev.borrowChecks) {
+		t.Fatalf("expected whole ref to conflict with pending mut column")
+	}
+	if !ev.refBorrows.conflicts(wholeMut, &ev.borrowChecks) {
+		t.Fatalf("expected whole mut to conflict with pending ref column")
+	}
+	ev.popBorrows(2)
+	if ev.mutBorrows.count != 0 || len(ev.mutBorrows.objs) != 0 || len(ev.mutBorrows.spans) != 0 {
+		t.Fatalf("mutBorrows not empty after column removals: count=%d objs=%d spans=%d",
+			ev.mutBorrows.count, len(ev.mutBorrows.objs), len(ev.mutBorrows.spans))
+	}
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("refBorrows not empty after column removals: count=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+}
+
+// TestEmptySoaColumnBorrowsShareKey checks that columns of one empty column
+// slice count the key they share: when one of them ends, the whole slice still
+// conflicts with the others. The slice has no element type, so a lookup that
+// walked its fields would panic.
+func TestEmptySoaColumnBorrowsShareKey(t *testing.T) {
+	t.Parallel()
+	for _, isMut := range []bool{false, true} {
+		sv := &soaSliceView{}
+		someColumn := soaColKey{sv: sv, field: -1}
+		column := func(field int) borrowRec {
+			return borrowRec{isMut: isMut, obj: soaColKey{sv: sv, field: field}, soaEmptyCol: sv}
+		}
+		ev := &evaluator{}
+		idx := &ev.refBorrows
+		if isMut {
+			idx = &ev.mutBorrows
+		}
+		whole := soaSliceBorrowRec(sv, !isMut)
+
+		ev.pushPendingBorrow(column(0), "take")
+		ev.pushPendingBorrow(column(3), "take")
+		if idx.objs[someColumn] != 2 {
+			t.Fatalf("mut %v: shared key counts %d columns, want 2", isMut, idx.objs[someColumn])
+		}
+		if idx.conflicts(column(1), &ev.borrowChecks) {
+			t.Fatalf("mut %v: a third column conflicts", isMut)
+		}
+		ev.popBorrows(1)
+		if idx.objs[someColumn] != 1 || !idx.conflicts(whole, &ev.borrowChecks) {
+			t.Fatalf("mut %v: the whole slice is free while a column is borrowed (shared key counts %d)",
+				isMut, idx.objs[someColumn])
+		}
+		if idx.conflicts(column(3), &ev.borrowChecks) {
+			t.Fatalf("mut %v: the column whose borrow ended still conflicts", isMut)
+		}
+		ev.popBorrows(1)
+		if idx.count != 0 || len(idx.objs) != 0 || idx.conflicts(whole, &ev.borrowChecks) {
+			t.Fatalf("mut %v: records left behind: count %d, %d keys", isMut, idx.count, len(idx.objs))
+		}
+	}
+}
+
+// TestPoolStructRefusedBorrowLeavesNothing checks that a refused borrow of a
+// whole pool struct takes back what it recorded for the pools before the
+// conflict, in the table it wrote to, and keeps the borrow that was pending.
+func TestPoolStructRefusedBorrowLeavesNothing(t *testing.T) {
+	t.Parallel()
+	for _, isMut := range []bool{false, true} {
+		ps, pools := makeTestPoolStruct(3)
+		ev := &evaluator{}
+		ev.pushPendingBorrow(poolBorrowRec(pools[1], true), "take")
+		func() {
+			defer func() {
+				se, ok := recover().(*StopError)
+				if !ok || !strings.Contains(se.Msg, "conflicting borrows") {
+					t.Fatalf("mut %v: no conflict: %v", isMut, se)
+				}
+			}()
+			ev.pushPendingBorrow(poolStructBorrowRec(ps, isMut), "take")
+		}()
+		if r := &ev.refBorrows; r.count != 0 || len(r.poolStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
+			t.Fatalf("mut %v: refBorrows keeps count %d, %d structs, %d objects, %d spans",
+				isMut, r.count, len(r.poolStructs), len(r.objs), len(r.spans))
+		}
+		if m := &ev.mutBorrows; m.count != 1 || len(m.poolStructs) != 0 || len(m.objs) != 1 || m.objs[pools[1]] != 1 {
+			t.Fatalf("mut %v: mutBorrows is not the pending borrow alone: count %d, %d structs, objects %v",
+				isMut, m.count, len(m.poolStructs), m.objs)
+		}
+		ev.popBorrows(1)
+		if m := &ev.mutBorrows; m.count != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
+			t.Fatalf("mut %v: mutBorrows not empty at the end", isMut)
+		}
 	}
 }

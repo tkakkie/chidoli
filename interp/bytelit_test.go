@@ -30,7 +30,7 @@ func TestLexByteLiterals(t *testing.T) {
 	})
 
 	t.Run("punctuation_and_delimiters_inside", func(t *testing.T) {
-		cases := []byte{';', '/', '"', '(', ')', '[', ']', '{', '}', '&', '@'}
+		cases := []byte{' ', '~', ';', '/', '"', '(', ')', '[', ']', '{', '}', '&', '@'}
 		for _, b := range cases {
 			src := []byte{'\'', b, '\''}
 			toks, err := Lex(src)
@@ -110,6 +110,8 @@ func TestLexByteLiterals(t *testing.T) {
 			{"non_ascii", []byte("'é'")},
 			{"tab", []byte("'\t'")},
 			{"control", []byte{'\'', 0x01, '\''}},
+			{"control_0x1f", []byte{'\'', 0x1F, '\''}},
+			{"del_0x7f", []byte{'\'', 0x7F, '\''}},
 			{"invalid_utf8", []byte{'\'', 0xFF, '\''}},
 			{"bom", []byte{'\'', 0xEF, 0xBB, 0xBF, '\''}},
 		}
