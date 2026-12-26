@@ -86,7 +86,7 @@ struct Handle[T] {
 A handle is a pool id, index and generation, 32 bits each, 12 bytes in
 total. The pool id prevents silently returning an element of a different pool
 of the same type (for example idle enemies and active enemies). Compressing to
-8 bytes are considered when D34 says so. Pool ids are issued by an
+8 bytes is asked again when D34 says so. Pool ids are issued by an
 internal runtime counter and never reused; this counter is the one exception
 to the ban on global mutable state.
 
@@ -122,9 +122,8 @@ being read, the write-back overwrites it. The latter does not corrupt memory,
 but it is a hard-to-find logic bug.
 
 `with_mut`, which borrows an element exclusively for a block, is not in the
-language. D34 says when it is designed: once updates through handles take more
-than 5% of the frame time of a sample, which each acceptance measures, or once
-an overwrite accident is recorded. If added, it validates the handle
+language. D34 says what each acceptance measures and what makes `with_mut` part
+of the next version. If added, it validates the handle
 at the start, forbids deletion and relocation in the same pool inside the
 block, and the borrow cannot leave the block.
 

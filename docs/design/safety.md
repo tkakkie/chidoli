@@ -192,9 +192,8 @@ validation-only function exists for checking first. Words are represented as
 Early versions cannot express "the callee builds a variable-length result in
 an arena and returns it". This is common in arena-centric code, so the first
 extension candidate is decided in advance: **a returned view may only derive
-from the first parameter.** It adds no annotations. It is designed once a
-sample must write the same code twice, or copy a result, because of the
-restriction (D34).
+from the first parameter.** It adds no annotations. D34 says which need of
+a sample makes it part of the next version, and D2 what form it takes.
 
 ## Static guarantees versus run-time checks
 
