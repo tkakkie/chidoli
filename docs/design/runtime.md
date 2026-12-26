@@ -122,8 +122,8 @@ being read, the write-back overwrites it. The latter does not corrupt memory,
 but it is a hard-to-find logic bug.
 
 `with_mut`, which borrows an element exclusively for a block, is not in the
-language. D34 says what each acceptance measures and what makes `with_mut` part
-of the next version. If added, it validates the handle
+language. D34 says what each acceptance measures and what starts the design of
+`with_mut` in the next version. If added, it validates the handle
 at the start, forbids deletion and relocation in the same pool inside the
 block, and the borrow cannot leave the block.
 
