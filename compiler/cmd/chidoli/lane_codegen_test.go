@@ -366,7 +366,7 @@ func translateStackSource(t *testing.T, source string) (string, cgen.StackFrames
 	return code.String(), frames
 }
 
-func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, margin bool, cc string, flags []string) {
+func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, margin bool, cc string, flags []string) int64 {
 	t.Helper()
 	dir := t.TempDir()
 	path := testFile(t, filepath.Join(dir, "lanes.c"), code, 0600)
@@ -387,6 +387,7 @@ func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, mar
 		t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
 	}
 	t.Logf("frame including call allowance = %d, limit = %d", u.total, limit)
+	return u.total
 }
 
 // 11.8 and 28.6. The local vectors are no part of the cost of 11.3, so the

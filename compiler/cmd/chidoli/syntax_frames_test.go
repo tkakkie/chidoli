@@ -69,17 +69,23 @@ fn lane(x: f32x8) -> f32x8 {
 
 `
 
-// 11.8 item 1, at -O0. Separate translation units keep each row within
+// Rules 11.3 and 11.8 item 1, at -O0. Separate translation units keep each row within
 // the file limits of 12.6 and make failures identify the repeated syntax.
 func TestSyntaxFrames(t *testing.T) {
 	rows := []struct {
 		name, signature, before, repeat, after string
 	}{
+		// Small operands give these statements little per-repeat frame budget.
+		{"parameter-binding", "(k: u8)", "", "    let x@ = k\n", ""},
+		{"parameter-assignment", "(x: mut u8, k: u8)", "", "    x = k\n", ""},
+		{"empty-if", "(flag: bool)", "", "    if flag {}\n", ""},
+		{"loop-with-break", "(flag: bool)", "", "    for flag {\n        break\n    }\n", ""},
 		{"binding", "(w: ref []W, k: u8)", "", "    let x@ = (w[ix(k)].rows[ix(k)].a)\n", ""},
 		{"array-and-struct", "(w: ref []W, k: u8)", "", "    let x@: [2]D = [D{a: w[ix(k)].rows[k].a}, D{a: ix(k)}]\n", ""},
 		{"copy-place", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].grid[ix(j)][ix(k)] = w[ix(j)].grid[ix(k)][ix(j)]\n", ""},
 		{"column-copy", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].rows[ix(j)] = w[ix(j)].rows[ix(k)]\n", ""},
 		{"column-write", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].rows[ix(j)] = D{a: ix(k)}\n", ""},
+		{"pinned-column-write", "(w: mut []W, v: D, k: u8, j: u8)", "", "    w[ix(k)].rows[ix(j)] = v\n", ""},
 		{"column-mixed-write", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].rows[j] = D{a: ix(k)}\n", ""},
 		{"column-read", "(w: ref []W, k: u8, j: u8)", "", "    let x@ = w[ix(k)].rows[ix(j)]\n", ""},
 		{"column-helper", "(w: mut []W, k: u8, j: u8)", "", "    w[ix(k)].wide[ix(j)] = w[ix(j)].wide[ix(k)]\n", ""},
@@ -137,9 +143,15 @@ func TestSyntaxFrames(t *testing.T) {
 		{"indexed-lanes", "(ps: mut soa []D, xs: mut []f32x8, b: f32x8, n: i64)", "    for i in 0..n {\n        ps[i].a = 1\n", "        xs[i] += b\n", "    }\n"},
 		{"indexed-masks", "(ps: mut soa []D, xs: mut []boolx8, b: boolx8, n: i64)", "    for i in 0..n {\n        ps[i].a = 1\n", "        xs[i] &= b\n", "    }\n"},
 	}
-	counts := []int{100}
-	if os.Getenv("CHIDOLI_ALL") == "1" {
-		counts = append(counts, 1600, 4000)
+	all := os.Getenv("CHIDOLI_ALL") == "1"
+	if !all {
+		t.Log("set CHIDOLI_ALL=1 to extend the sweep to 1600 and 4000 repetitions for every row")
+	}
+	targets := []struct{ arch, triple string }{{runtime.GOARCH, ""}}
+	cc, family := compilerName(), unknownCompiler
+	if runtime.GOOS == "darwin" {
+		cc, family = "clang", clangCompiler
+		targets = []struct{ arch, triple string }{{"arm64", "arm64-apple-macos14"}, {"amd64", "x86_64-apple-macos14"}}
 	}
 	covered := make(map[string]bool)
 	for _, row := range rows {
@@ -153,13 +165,49 @@ func TestSyntaxFrames(t *testing.T) {
 			return src.String()
 		}
 		collectFrameSyntax(t, source(1), covered)
-		for _, count := range counts {
-			t.Run(fmt.Sprintf("%s/%d", row.name, count), func(t *testing.T) {
-				t.Parallel()
+		t.Run(row.name, func(t *testing.T) {
+			t.Parallel()
+			// Both counts are past the dedicated call slots. The difference
+			// removes the fixed part of the frame budget and the frame itself.
+			counts := []int{80, 128}
+			switch row.name {
+			case "call":
+				counts = []int{150, 1600}
+			case "pinned-column-write":
+				counts = []int{100, 300}
+			}
+			if all {
+				if row.name != "call" {
+					counts = append(counts, 1600)
+				}
+				counts = append(counts, 4000)
+			}
+			type measurement struct {
+				count       int
+				frame, cost int64
+			}
+			previous := make([]measurement, len(targets))
+			for _, count := range counts {
 				code, frames := translateStackSource(t, source(count))
-				checkWorkStackFrame(t, code, frames, false, compilerName(), cCompilerFlags(false, unknownCompiler, runtime.GOARCH))
-			})
-		}
+				for i, target := range targets {
+					t.Run(fmt.Sprintf("%s/%d", target.arch, count), func(t *testing.T) {
+						flags := cCompilerFlags(false, family, target.arch)
+						if target.triple != "" {
+							flags = append(flags, "-target", target.triple)
+						}
+						frame := checkWorkStackFrame(t, code, frames, true, cc, flags)
+						cost := frames.Costs["chdu_work"]
+						if prev := previous[i]; prev.count != 0 {
+							growth, limit := frame-prev.frame, 4*(cost-prev.cost)
+							if growth > limit {
+								t.Errorf("frame grew by %d bytes from %d to %d repetitions, limit %d", growth, prev.count, count, limit)
+							}
+						}
+						previous[i] = measurement{count, frame, cost}
+					})
+				}
+			}
+		})
 	}
 	checkFrameSyntaxCoverage(t, covered)
 }
@@ -212,6 +260,7 @@ func checkFrameSyntaxCoverage(t *testing.T, covered map[string]bool) {
 		t.Fatalf("find syntax definitions: %v", err)
 	}
 	fset := token.NewFileSet()
+	found := make(map[string]bool)
 	for _, path := range paths {
 		file, err := goparser.ParseFile(fset, path, nil, goparser.SkipObjectResolution)
 		if err != nil {
@@ -222,6 +271,7 @@ func checkFrameSyntaxCoverage(t *testing.T, covered map[string]bool) {
 			if !ok || method.Recv == nil || (method.Name.Name != "stmt" && method.Name.Name != "expr") {
 				continue
 			}
+			found[method.Name.Name] = true
 			receiver := method.Recv.List[0].Type
 			if pointer, ok := receiver.(*goast.StarExpr); ok {
 				receiver = pointer.X
@@ -233,6 +283,11 @@ func checkFrameSyntaxCoverage(t *testing.T, covered map[string]bool) {
 			if !covered[name.Name] {
 				t.Errorf("no frame row covers %s", name.Name)
 			}
+		}
+	}
+	for _, kind := range []string{"stmt", "expr"} {
+		if !found[kind] {
+			t.Errorf("no syntax kinds with marker method %s", kind)
 		}
 	}
 }

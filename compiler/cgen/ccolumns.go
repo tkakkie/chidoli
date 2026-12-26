@@ -62,16 +62,12 @@ func (g *generator) columnEntry(p cPlace, field string, ft check.Type, offset st
 	return g.elementPlace(fmt.Sprintf("%s.%s[%s]", p.designator, user(field), p.index), ft)
 }
 
-func (g *generator) holdColumnBase(at lexer.Position, p cPlace, mode lexer.Kind) cPlace {
+func (g *generator) holdColumnBase(at lexer.Position, p cPlace) cPlace {
 	if p.sequence.Kind() == check.ArrayKind && p.sequence.Length() == 0 {
 		return p
 	}
 	ptr := g.temp()
-	qualifier := ""
-	if mode == "ref" || p.sequence.Kind() == check.SliceKind {
-		qualifier = "const "
-	}
-	g.emit(at, "%s%s *%s = %s;", qualifier, g.cType(p.sequence), ptr, cLvalue(p.designator).address())
+	g.emit(at, "const %s *%s = %s;", g.cType(p.sequence), ptr, cLvalue(p.designator).address())
 	p.designator = "(*" + ptr + ")"
 	return p
 }
@@ -152,7 +148,7 @@ func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
 }
 
 func (g *generator) swizzleColumns(at lexer.Position, p cPlace, t check.Type, swizzle string) string {
-	p = g.holdColumnBase(at, p, "ref")
+	p = g.holdColumnBase(at, p)
 	result := cLvalue(g.storage(at, t, ""))
 	for i := range len(swizzle) {
 		out, _ := g.program.Field(t, i)
