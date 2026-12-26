@@ -439,7 +439,8 @@ func TestStackCompilerProbeFailure(t *testing.T) {
 	}
 }
 
-// Rule 14.9. Check both compiler families and supported architectures.
+// Rules 14.9 and 14.10. Check the full flags for external and generated C
+// across both compiler families and supported architectures.
 func TestStackCompilerFlags(t *testing.T) {
 	llvmFlags := []string{"-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"}
 	for _, tc := range []struct {
@@ -467,17 +468,24 @@ printf '%s\n' "$BANNER"
 			for _, arch := range []string{"arm64", "amd64"} {
 				for _, sanitize := range []bool{false, true} {
 					linkFlags := slices.Grow(cCompilerFlags(sanitize, family, arch), len(llvmFlags))
+					wantFlags := strings.Fields("-std=c11 -O2 -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-optimize-sibling-calls -fno-finite-loops -fstack-usage -pthread")
+					if arch == "amd64" {
+						wantFlags = append(wantFlags, "-mno-red-zone")
+					}
+					if runtime.GOOS == "linux" {
+						wantFlags = append(wantFlags, "-fstack-clash-protection")
+					}
+					if family == gccCompiler || arch == "arm64" {
+						wantFlags = append(wantFlags, tc.flags...)
+					}
+					if sanitize {
+						wantFlags = append(wantFlags, "-fsanitize=undefined,float-cast-overflow", "-fno-sanitize-recover=all")
+					}
+					if !slices.Equal(linkFlags, wantFlags) {
+						t.Errorf("%s sanitize=%t: C compiler flags = %v, want %v", arch, sanitize, linkFlags, wantFlags)
+					}
 					flags := generatedCFlags(linkFlags, family)
 					linkArgs := append(linkFlags, "-c", "link.c")
-					for _, flag := range []string{"-mno-outline", "-fno-partial-inlining", "-fno-ipa-icf"} {
-						want := slices.Contains(tc.flags, flag) && (flag != "-mno-outline" || arch == "arm64")
-						if slices.Contains(flags, flag) != want {
-							t.Errorf("%s flags %v, want %s present = %t", arch, flags, flag, want)
-						}
-					}
-					if !slices.Contains(flags, "-fstack-usage") {
-						t.Error("build omitted -fstack-usage")
-					}
 					var wantLLVM []string
 					if family == clangCompiler {
 						wantLLVM = llvmFlags
@@ -493,6 +501,22 @@ printf '%s\n' "$BANNER"
 				}
 			}
 		})
+	}
+}
+
+// 14.9. The link invocation adds the library and platform stack flag.
+func TestLinkCompilerFlags(t *testing.T) {
+	dir := t.TempDir()
+	cc := testFile(t, filepath.Join(dir, "cc"), "#!/bin/sh\nprintf '%s\\n' \"$@\"\n", 0700)
+	program, exe := filepath.Join(dir, "p.o"), filepath.Join(dir, "p")
+	var out bytes.Buffer
+	code, err := interrupts(nil).linkC(cc, program, exe, &out, nil, []string{"extra.o"})
+	want := []string{program, "extra.o", "-o", exe, "-lm"}
+	if runtime.GOOS == "darwin" {
+		want = append([]string{"-Wl,-stack_size,0x14800000"}, want...)
+	}
+	if code != 0 || err != nil || out.String() != strings.Join(want, "\n")+"\n" {
+		t.Fatalf("link exited %d (%v), arguments %q, want %v", code, err, &out, want)
 	}
 }
 
