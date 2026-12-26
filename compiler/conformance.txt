@@ -2162,6 +2162,7 @@ v0.0.7/12/program_empty_main.chi
 v0.0.7/12/program_main_bare_return.chi
 v0.0.7/12/program_main_called_recursively.chi
 v0.0.7/12/program_main_output_and_return.chi
+v0.0.7/16/
 v0.0.7/17/assign_element_unknown_index_e5003.chi
 v0.0.7/17/assign_element_unknown_local_index_e5003.chi
 v0.0.7/17/assign_element_unknown_type_e5003.chi
@@ -3931,6 +3932,7 @@ v0.1.0/02/disallowed_hash.chi
 v0.1.0/02/disallowed_inc.chi
 v0.1.0/02/disallowed_inclusive_range.chi
 v0.1.0/02/disallowed_or_or.chi
+v0.1.0/02/disallowed_single_quote.chi
 v0.1.0/02/disallowed_unary_amp.chi
 v0.1.0/02/disallowed_unary_amp_mut.chi
 v0.1.0/02/disallowed_walrus.chi
@@ -8110,10 +8112,16 @@ v0.1.0/30/wrapping_shl_i8_width_r0103.chi
 v0.1.0/30/wrapping_shl_u32_width_r0103.chi
 v0.1.0/30/wrapping_shl_u64_width_r0103.chi
 v0.1.0/30/wrapping_shl_u8_width_r0103.chi
+v0.1.0/31/add_i64_left_e4001.chi
 v0.1.0/31/add_number_overflow_e4004.chi
 v0.1.0/31/all_bytes_run.chi
+v0.1.0/31/alloc_zeroed_count_e4001.chi
 v0.1.0/31/arena_capacity_e4001.chi
 v0.1.0/31/arg_i64_e4001.chi
+v0.1.0/31/array_elem_i64_e4001.chi
+v0.1.0/31/assign_i64_e4001.chi
+v0.1.0/31/assign_target_e5008.chi
+v0.1.0/31/char_and_non_ascii_e1001.chi
 v0.1.0/31/closed_bom_e1001.chi
 v0.1.0/31/closed_control_e1001.chi
 v0.1.0/31/closed_invalid_utf8_e1001.chi
@@ -8130,7 +8138,10 @@ v0.1.0/31/distinct_init_e4001.chi
 v0.1.0/31/empty_e1009.chi
 v0.1.0/31/eq_str_e4001.chi
 v0.1.0/31/field_i64_e4001.chi
+v0.1.0/31/if_cond_e4003.chi
 v0.1.0/31/let_i64_e4001.chi
+v0.1.0/31/let_i64_literal_add_e4001.chi
+v0.1.0/31/mut_arg_e5008.chi
 v0.1.0/31/negate_e4002.chi
 v0.1.0/31/newline_operator_after_byte_e2007.chi
 v0.1.0/31/not_closed_crlf_e1009.chi
@@ -8143,6 +8154,7 @@ v0.1.0/31/order_e1009_before_syntax_error.chi
 v0.1.0/31/order_e1009_before_type_error.chi
 v0.1.0/31/overflow_r0101.chi
 v0.1.0/31/return_i64_e4001.chi
+v0.1.0/31/three_quotes_e1009.chi
 v0.1.0/31/two_chars_e1009.chi
 v0.1.0/31/two_escapes_e1009.chi
 v0.1.0/31/unclosed_non_ascii_e1009.chi
