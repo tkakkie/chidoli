@@ -172,6 +172,7 @@ func TestDiagnostics(t *testing.T) {
 	}{
 		{"BOM", "\ufefflet x = 0", "E1001", 1, 1, ""},
 		{"UTF-8", "x\r\n//é\xff", "E1001", 2, 5, ""},
+		{"UTF-8 surrogate U+DFFF", "//\xed\xbf\xbf", "E1001", 1, 3, ""},
 		{"replacement rune", "//\ufffd\x00", "E1001", 1, 6, ""},
 		{"non-ASCII", "x é", "E1001", 1, 3, ""},
 		{"lone CR in comment", "//x\r\t", "E1001", 1, 4, ""},
