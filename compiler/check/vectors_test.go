@@ -69,9 +69,7 @@ func TestVectorOperatorTyping(t *testing.T) {
 			tree := parse(t, source)
 			var got []lexer.Diagnostic
 			c := newChecker(tree, func(d lexer.Diagnostic) { got = append(got, d) })
-			c.declare(tree)
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if tt.code == "" {
 				if len(got) != 0 {
 					t.Fatalf("unexpected diagnostics: %+v", got)
