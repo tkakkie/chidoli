@@ -27,6 +27,9 @@ func TestInlinedFunctions(t *testing.T) {
 		return "fn leaf() {\n" + body + "}\n\n"
 	}
 	const twice = "fn main() {\n    var space: [512]i32 = zeroed()\n    leaf()\n    leaf()\n}\n"
+	// Six tokens of leaf twice and 88 of mid, or 89 without its return.
+	expandedTo100 := "fn leaf() {}\n\nfn mid() {\n    var room: [128]i32 = zeroed()\n    leaf()\n    leaf()\n    print(0" + strings.Repeat(" + 0", 30) + ")\n"
+	const expandedCalls = "}\n\nfn main() {\n    var space: [900]i32 = zeroed()\n    mid()\n    mid()\n}\n"
 	const chain = `fn leaf() {}
 
 fn mid() {
@@ -69,8 +72,18 @@ fn leaf(x: i64) -> i64 {
 		{"one-call-over-N", functionOfSize(101) + strings.Replace(twice, "    leaf()\n", "", 1), "chdu_leaf"},
 		{"expanded-tokens", functionOfSize(46) + "fn mid() {\n    var room: [128]i32 = zeroed()\n    leaf()\n    leaf()\n}\n\n" +
 			strings.ReplaceAll(twice, "leaf()", "mid()"), "chdu_leaf"},
+		{"pub-N-tokens", "pub " + functionOfSize(99) + twice, "chdu_leaf"},
+		{"pub-N-plus-one-tokens", "pub " + functionOfSize(100) + twice, ""},
+		{"noalloc-N-tokens", "@noalloc\n" + functionOfSize(99) + twice, "chdu_leaf"},
+		{"noalloc-N-plus-one-tokens", "@noalloc\n" + functionOfSize(100) + twice, ""},
+		{"noalloc-pub-N-tokens", "@noalloc\npub " + functionOfSize(98) + twice, "chdu_leaf"},
+		{"noalloc-pub-N-plus-one-tokens", "@noalloc\npub " + functionOfSize(99) + twice, ""},
+		{"expanded-N-tokens", expandedTo100 + "    return\n" + expandedCalls, "chdu_leaf chdu_mid"},
+		{"expanded-N-plus-one-tokens", strings.Replace(expandedTo100, "print(0", "print(0 + 0", 1) + expandedCalls, "chdu_leaf"},
+		{"two-calls-on-one-line", "fn leaf(x: i64) -> i64 {\n    return x\n}\n\nfn main() {\n    var room: [64]i32 = zeroed()\n    print(leaf(leaf(1)))\n}\n", "chdu_leaf"},
 		{"two-callers", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {\n    leaf()\n    other()\n}\n", "chdu_leaf"},
 		{"competing-leaves", "fn z() {}\n\nfn a() {}\n\nfn main() {\n    z()\n    a()\n}\n", "chdu_a"},
+		{"competing-leaves-by-bytes", "fn b() {}\n\nfn aa() {}\n\nfn main() {\n    b()\n    aa()\n}\n", "chdu_aa"},
 		{"ready-callers-join-queue-tail", `fn a() {}
 
 fn b() {}
@@ -131,6 +144,19 @@ fn roomy() {
 }
 
 fn main() {
+    leaf()
+}
+`, ""},
+		{"first-caller-lacks-room", `fn leaf() {
+    var room: [32]i32 = zeroed()
+}
+
+fn tight() {
+    leaf()
+}
+
+fn main() {
+    var room: [64]i32 = zeroed()
     leaf()
 }
 `, ""},
