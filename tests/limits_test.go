@@ -265,21 +265,35 @@ func (r testRunner) runLimitCommandCase(workDir string, tc limitCase, command []
 	if command[0] == "fmt" && tc.expectErr && !fmtReports(tc.code) {
 		tc.expectErr = false
 	}
-	if err := os.WriteFile(filepath.Join(workDir, tc.fileName), tc.src, 0o644); err != nil {
+	filePath := filepath.Join(workDir, tc.fileName)
+	if err := os.WriteFile(filePath, tc.src, 0o644); err != nil {
 		return fmt.Errorf("writing %s: %w", tc.fileName, err)
 	}
 	name := strings.Join(command, " ")
 	res := r.execCmd(workDir, r.bin, append(append([]string{}, command...), tc.fileName)...)
+	var err error
 	if !tc.expectErr {
-		return checkCleanSuccess(r, res, name)
+		err = checkCleanSuccess(r, res, name)
+	} else if e := r.checkExecOK(res, 1, name, nil); e != nil {
+		err = e
+	} else if res.stdout != "" {
+		err = errors.New(formatFailure("expected empty stdout", res, nil))
+	} else {
+		err = checkLimitDiagnostics(res, tc)
 	}
-	if err := r.checkExecOK(res, 1, name, nil); err != nil {
+	if err != nil {
 		return err
 	}
-	if res.stdout != "" {
-		return errors.New(formatFailure("expected empty stdout", res, nil))
+	if command[0] == "fmt" {
+		after, readErr := os.ReadFile(filePath)
+		if readErr != nil {
+			return fmt.Errorf("reading %s after %s: %w", tc.fileName, name, readErr)
+		}
+		if !bytes.Equal(after, tc.src) {
+			return fmt.Errorf("%s modified %s (16.4)", name, tc.fileName)
+		}
 	}
-	return checkLimitDiagnostics(res, tc)
+	return nil
 }
 
 // moreLimitGens are the generators of the limits of 12.6 on unions, match and
@@ -694,6 +708,23 @@ func TestRunLimitCommandCase(t *testing.T) {
 			}
 		}
 	}
+	// A fmt --check that empties the file must fail on both success and error (16.4).
+	for _, tc := range []struct {
+		name      string
+		expectErr bool
+		exit      string
+		stderr    string
+	}{
+		{"ok", false, "0", ""},
+		{"err", true, "1", "error[E9001] a.chi:1:1: too many\n"},
+	} {
+		t.Run("fmt_--check/empties_file/"+tc.name, func(t *testing.T) {
+			t.Parallel()
+			lc := limitCase{name: tc.name, fileName: "a.chi", src: []byte("fn main() {}\n"), expectErr: tc.expectErr, code: "E9001", line: 1, col: 1}
+			r := testRunner{bin: bin, env: []string{"FAKE_ARGS=fmt --check a.chi", "FAKE_EXIT=" + tc.exit, "FAKE_ERR=" + tc.stderr, "FAKE_EMPTY=1"}}
+			checkErrSubstr(t, r.runLimitCommandCase(t.TempDir(), lc, []string{"fmt", "--check"}), "modified a.chi (16.4)")
+		})
+	}
 }
 
 // TestRunLimitCheckCase checks how runLimitCheckCase handles the result of check
@@ -737,6 +768,7 @@ func makeArgsFake(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "fake-args")
 	const script = "#!/bin/sh\n[ \"$*\" = \"$FAKE_ARGS\" ] || exit 99\neval \"last=\\${$#}\"\n[ -f \"$last\" ] || exit 98\n" +
+		"[ \"$FAKE_EMPTY\" = 1 ] && : > \"$last\"\n" +
 		"printf %s \"$FAKE_OUT\"\nprintf %s \"$FAKE_ERR\" >&2\nexit \"$FAKE_EXIT\"\n"
 	// See makeFakeBin for the lock.
 	syscall.ForkLock.RLock()

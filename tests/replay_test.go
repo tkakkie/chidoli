@@ -727,10 +727,54 @@ func checkOtherHash(t *testing.T, s replaySuite) {
 			s.check(t, s.runner.checkRuntime(res, "a.chi", hdr))
 			messages = append(messages, res.stderr)
 		}
-		if messages[0] == messages[1] {
-			s.check(t, fmt.Errorf("the message does not say that the program is another one (18.4): %q", messages[1]))
+		s.check(t, checkHashMismatchMessage(messages[0], messages[1]))
+	}
+}
+
+// checkHashMismatchMessage verifies that diffStderr differs from sameStderr and
+// expresses the meaning of 18.4: that the program differs from the recorded one.
+// 18.4 leaves the wording free, so this looks for words and cannot judge every
+// sentence.
+func checkHashMismatchMessage(sameStderr, diffStderr string) error {
+	if sameStderr == diffStderr {
+		return fmt.Errorf("the message does not say that the program is another one (18.4): %q", diffStderr)
+	}
+	// Find the part of diffStderr that differs from sameStderr, backing up to a
+	// word boundary so words at the start of the change stay intact.
+	i := 0
+	for i < len(sameStderr) && i < len(diffStderr) && sameStderr[i] == diffStderr[i] {
+		i++
+	}
+	for i > 0 && isIdentPart(diffStderr[i-1]) {
+		i--
+	}
+	low := strings.ToLower(diffStderr[i:])
+	hasSubject := false
+	for _, w := range []string{"program", "hash", "source"} {
+		if strings.Contains(low, w) {
+			hasSubject = true
+			break
 		}
 	}
+	hasDiff := false
+	for _, w := range []string{"differ", "mismatch", "chang", "modif", "edit", "other", "another", "wrong", "stale", "doesn't", "isn't", "wasn't"} {
+		if strings.Contains(low, w) {
+			hasDiff = true
+			break
+		}
+	}
+	if !hasDiff {
+		for _, w := range []string{"not", "no"} {
+			if containsWord([]byte(low), w) {
+				hasDiff = true
+				break
+			}
+		}
+	}
+	if !hasSubject || !hasDiff {
+		return fmt.Errorf("the message does not say that the program differs from the recorded one (18.4): %q", diffStderr)
+	}
+	return nil
 }
 
 // refusedRecords gives records that 18.4 refuses before the program starts. A
@@ -1184,6 +1228,13 @@ func TestReplayChecks(t *testing.T) {
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2}), "no message")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 101}), "exited with 101, want 2")
 	checkErrSubstr(t, checkRefusal(r, execResult{exitCode: 2, stdout: "3\n", stderr: "usage\n"}), "no standard output")
+
+	const baseStop = "stop[R0601] a.chi:11:11: line 1 does not fit this call\n"
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (this program is not the one that was recorded)\n"), "")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program differs from the recorded one)\n"), "")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (the program was modified after the recording)\n"), "")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, baseStop), "18.4")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program is identical to the one recorded)\n"), "18.4")
 }
 
 // makeReplayFake writes a program that accepts only the arguments of a replay on
@@ -1279,8 +1330,8 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 			writeCLIFile(t, recPath, oldRec)
 			oldRes := r.replay(rp, workDir, "main.chi", "replay.rec")
 			s.check(t, r.checkRuntime(oldRes, "main.chi", stopHdr))
-			if sameRes.stderr == oldRes.stderr {
-				t.Fatalf("%s: R0601 message with old hash does not say program changed (18.4): %q", rp.name, oldRes.stderr)
+			if err := checkHashMismatchMessage(sameRes.stderr, oldRes.stderr); err != nil {
+				t.Fatalf("%s: %v", rp.name, err)
 			}
 		}
 	}

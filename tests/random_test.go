@@ -2087,6 +2087,41 @@ func stripFnPrints(p *interp.Program, fnName string) {
 	}
 }
 
+// runObserved lexes, parses, optionally mutates, checks, and runs src under
+// the virtual clock, returning the program and its collected output (with any
+// stop code).
+func runObserved(t *testing.T, src string, mutate func(*interp.Program)) (*interp.Program, string) {
+	t.Helper()
+	toks, err := interp.Lex([]byte(src))
+	if err != nil {
+		t.Fatalf("lex: %v", err)
+	}
+	p, err := interp.Parse(toks)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if mutate != nil {
+		mutate(p)
+	}
+	cp, err := interp.Check(p)
+	if err != nil {
+		return p, "rejected"
+	}
+	var out bytes.Buffer
+	stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
+		out.Write(b)
+		return nil
+	}})
+	if stop != nil {
+		// The interpreter finds a conflict of borrows (E5009) only here.
+		if stop.IsInternal || stop.IsMemErr {
+			return p, "rejected"
+		}
+		out.WriteString("stop " + stop.Code)
+	}
+	return p, out.String()
+}
+
 // TestRandomPoolSoaWritesObserved deletes each write to a pool or a column from
 // random programs, one at a time. A program whose output stays the same does
 // not show that the write happens, so a compiler that loses it would pass.
@@ -2098,36 +2133,6 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 	t.Parallel()
 	// Measured: 1410 of 1610 (87.58%).
 	const programs, minPercent = 60, 80
-	parse := func(src string) *interp.Program {
-		toks, err := interp.Lex([]byte(src))
-		if err != nil {
-			t.Fatalf("lex: %v", err)
-		}
-		p, err := interp.Parse(toks)
-		if err != nil {
-			t.Fatalf("parse: %v", err)
-		}
-		return p
-	}
-	run := func(p *interp.Program) string {
-		cp, err := interp.Check(p)
-		if err != nil {
-			return "rejected"
-		}
-		var out bytes.Buffer
-		stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
-			out.Write(b)
-			return nil
-		}})
-		if stop != nil {
-			// The interpreter finds a conflict of borrows (E5009) only here.
-			if stop.IsInternal || stop.IsMemErr {
-				return "rejected"
-			}
-			out.WriteString("stop " + stop.Code)
-		}
-		return out.String()
-	}
 	total, seen := 0, 0
 	unseen := map[string]int{}
 	for idx, found := 0, 0; found < programs; idx++ {
@@ -2136,8 +2141,7 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 			continue
 		}
 		found++
-		whole := parse(src)
-		want := run(whole)
+		whole, want := runObserved(t, src, nil)
 		if want == "rejected" {
 			t.Fatalf("program %d is rejected", idx)
 		}
@@ -2162,28 +2166,29 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 		for i, w := range writes {
 			baseWant := want
 			if isMatch[i] {
-				base := parse(src)
-				clearMatchArms(base, w)
-				baseWant = run(base)
+				_, baseWant = runObserved(t, src, func(base *interp.Program) {
+					clearMatchArms(base, w)
+				})
 				if baseWant == "rejected" {
 					t.Fatalf("program %d with cleared match arms %d (%s) is rejected", idx, w, kinds[i])
 				}
 			} else if callees[i] != "" {
-				base := parse(src)
-				stripFnPrints(base, callees[i])
-				baseWant = run(base)
+				_, baseWant = runObserved(t, src, func(base *interp.Program) {
+					stripFnPrints(base, callees[i])
+				})
 				if baseWant == "rejected" {
 					t.Fatalf("program %d with stripped prints in %s (%s) is rejected", idx, callees[i], kinds[i])
 				}
 			}
-			p := parse(src)
-			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
-			// Only now, since taking statements away changes the numbers.
-			if callees[i] != "" {
-				stripFnPrints(p, callees[i])
-			}
+			_, got := runObserved(t, src, func(p *interp.Program) {
+				walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+				// Only now, since taking statements away changes the numbers.
+				if callees[i] != "" {
+					stripFnPrints(p, callees[i])
+				}
+			})
 			total++
-			switch run(p) {
+			switch got {
 			case "rejected":
 				t.Fatalf("program %d without statement %d (%s) is rejected", idx, w, kinds[i])
 			case baseWant:
@@ -2205,36 +2210,6 @@ func TestRandomPoolSoaWritesObserved(t *testing.T) {
 // widths affect the output and that no reached store in lanes_step is invisible.
 func TestRandomLanesStoresObserved(t *testing.T) {
 	t.Parallel()
-	parse := func(src string) *interp.Program {
-		toks, err := interp.Lex([]byte(src))
-		if err != nil {
-			t.Fatalf("lex: %v", err)
-		}
-		p, err := interp.Parse(toks)
-		if err != nil {
-			t.Fatalf("parse: %v", err)
-		}
-		return p
-	}
-	run := func(p *interp.Program) string {
-		cp, err := interp.Check(p)
-		if err != nil {
-			return "rejected"
-		}
-		var out bytes.Buffer
-		stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
-			out.Write(b)
-			return nil
-		}})
-		if stop != nil {
-			if stop.IsInternal || stop.IsMemErr {
-				return "rejected"
-			}
-			out.WriteString("stop " + stop.Code)
-		}
-		return out.String()
-	}
-
 	type storeSite struct {
 		idx  int
 		fn   string
@@ -2248,7 +2223,7 @@ func TestRandomLanesStoresObserved(t *testing.T) {
 		if !strings.Contains(src, "store4(") && !strings.Contains(src, "store8(") {
 			continue
 		}
-		whole := parse(src)
+		whole, want := runObserved(t, src, nil)
 		var sites []storeSite
 		walkStmts(whole, func(n int, s interp.Stmt, fn string) bool {
 			if cs, ok := s.(*interp.CallStmt); ok && (cs.Call.Name == "store4" || cs.Call.Name == "store8") {
@@ -2259,14 +2234,13 @@ func TestRandomLanesStoresObserved(t *testing.T) {
 		if len(sites) == 0 {
 			continue
 		}
-		want := run(whole)
 		if want == "rejected" {
 			t.Fatalf("program %d is rejected", i)
 		}
 		for _, site := range sites {
-			p := parse(src)
-			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == site.idx })
-			got := run(p)
+			_, got := runObserved(t, src, func(p *interp.Program) {
+				walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == site.idx })
+			})
 			if got == "rejected" {
 				t.Fatalf("program %d without %s at stmt %d (%s) is rejected", i, site.name, site.idx, site.fn)
 			}
@@ -2344,41 +2318,11 @@ func exprHasUserCall(e interp.Expr) bool {
 func TestRandomViewsWritesObserved(t *testing.T) {
 	t.Parallel()
 	const programs, minPercent = 16, 50
-	parse := func(src string) *interp.Program {
-		toks, err := interp.Lex([]byte(src))
-		if err != nil {
-			t.Fatalf("lex: %v", err)
-		}
-		p, err := interp.Parse(toks)
-		if err != nil {
-			t.Fatalf("parse: %v", err)
-		}
-		return p
-	}
-	run := func(p *interp.Program) string {
-		cp, err := interp.Check(p)
-		if err != nil {
-			return "rejected"
-		}
-		var out bytes.Buffer
-		stop := interp.Run(cp, interp.RunOptions{VirtualClock: true, WriteLine: func(b []byte) error {
-			out.Write(b)
-			return nil
-		}})
-		if stop != nil {
-			if stop.IsInternal || stop.IsMemErr {
-				return "rejected"
-			}
-			out.WriteString("stop " + stop.Code)
-		}
-		return out.String()
-	}
 	total, seen := 0, 0
 	for k := 0; k < programs; k++ {
 		idx := 2*k + 1 // odd indices use generateViewsProgram
 		src := generateRandomProgram(defaultRandomSeed, idx)
-		whole := parse(src)
-		want := run(whole)
+		whole, want := runObserved(t, src, nil)
 		if want == "rejected" {
 			t.Fatalf("views program %d is rejected", idx)
 		}
@@ -2390,10 +2334,10 @@ func TestRandomViewsWritesObserved(t *testing.T) {
 			return false
 		})
 		for _, w := range writes {
-			p := parse(src)
-			walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+			_, got := runObserved(t, src, func(p *interp.Program) {
+				walkStmts(p, func(n int, _ interp.Stmt, _ string) bool { return n == w })
+			})
 			total++
-			got := run(p)
 			if got == "rejected" {
 				t.Fatalf("views program %d without assignment %d is rejected", idx, w)
 			}

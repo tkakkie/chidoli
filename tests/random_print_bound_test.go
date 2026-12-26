@@ -56,7 +56,7 @@ func scanPrintBlocks(src string) printBlockStat {
 				for j := range stack {
 					stack[j].totalPrints++
 				}
-			} else if !strings.Contains(t, "{") && !strings.HasPrefix(t, "}") {
+			} else if !strings.HasPrefix(t, "}") {
 				top.directRun = 0
 			}
 		}
@@ -82,10 +82,11 @@ func scanPrintBlocks(src string) printBlockStat {
 		for k := 0; k < opens; k++ {
 			f := frame{kind: "block", line: ln}
 			if k == 0 {
+				decl := strings.TrimPrefix(t, "pub ")
 				switch {
-				case strings.HasPrefix(t, "fn "):
+				case strings.HasPrefix(decl, "fn "):
 					f.kind = "fn"
-					rest := strings.TrimPrefix(t, "fn ")
+					rest := strings.TrimPrefix(decl, "fn ")
 					if idx := strings.IndexAny(rest, "( "); idx >= 0 {
 						f.name = rest[:idx]
 					}
@@ -112,6 +113,44 @@ func scanPrintBlocks(src string) printBlockStat {
 		}
 	}
 	return st
+}
+
+// TestScanPrintBlocks checks scanPrintBlocks on pub fn declarations and on
+// print runs interrupted by compound statements or struct literals.
+func TestScanPrintBlocks(t *testing.T) {
+	t.Parallel()
+	const pubSrc = `pub fn exported() {
+    print(1)
+    print(2)
+    print(3)
+}
+`
+	st := scanPrintBlocks(pubSrc)
+	if st.maxFuncPrints != 3 || st.maxFuncName != "exported" || st.maxFuncLn != 1 {
+		t.Fatalf("pub fn: got prints=%d name=%q line=%d, want 3, \"exported\", 1",
+			st.maxFuncPrints, st.maxFuncName, st.maxFuncLn)
+	}
+
+	const splitSrc = `fn main() {
+    print(1)
+    print(2)
+    if true {
+        print(3)
+    }
+    print(4)
+    print(5)
+    let p = P{x: 1}
+    print(6)
+}
+`
+	st = scanPrintBlocks(splitSrc)
+	if st.maxDirectPrintRun != 2 {
+		t.Fatalf("split print run: got maxDirectPrintRun=%d (line %d), want 2",
+			st.maxDirectPrintRun, st.maxDirectPrintLn)
+	}
+	if st.maxFuncPrints != 6 {
+		t.Fatalf("split print run: got maxFuncPrints=%d, want 6", st.maxFuncPrints)
+	}
 }
 
 // Long bodies take a C compiler with a sanitizer minutes (#957).

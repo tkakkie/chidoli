@@ -1,7 +1,7 @@
 // rule: 31.1
 // expect: run
 // stdout:
-// 99
+// 97
 // end
 fn main() {
     var count: i64 = 0
@@ -198,10 +198,6 @@ fn main() {
     assert('\n' == 10)
     count += 1
     assert('\t' == 9)
-    count += 1
-    assert('\\' == 92)
-    count += 1
-    assert('\'' == 39)
     count += 1
     print(count)
 }

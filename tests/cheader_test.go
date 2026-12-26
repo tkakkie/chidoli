@@ -412,13 +412,19 @@ func detectCCompilers() []detectedCC {
 		if err != nil {
 			continue
 		}
-		low := strings.ToLower(string(ver))
-		if !strings.Contains(low, "clang") && (strings.Contains(low, "gcc") || strings.Contains(low, "free software foundation")) {
+		if isRealGCC(string(ver)) {
 			out = append(out, detectedCC{name: "gcc", path: p})
 			break
 		}
 	}
 	return out
+}
+
+// isRealGCC reports whether the answer to --version is GCC's. On macOS gcc is
+// Clang under another name.
+func isRealGCC(version string) bool {
+	low := strings.ToLower(version)
+	return !strings.Contains(low, "clang") && (strings.Contains(low, "gcc") || strings.Contains(low, "free software foundation"))
 }
 
 func isLinuxCI() bool {
@@ -780,8 +786,15 @@ func TestSpecificationCFiles(t *testing.T) {
 		if hdrRes.stderr != "" {
 			checkCHeaderResult(t, r, listed, fmt.Errorf("expected empty stderr, got %q", hdrRes.stderr))
 		}
-		if !strings.HasSuffix(hdrRes.stdout, "#endif\n") {
-			checkCHeaderResult(t, r, listed, fmt.Errorf("expected header to end with #endif\\n, got %q", hdrRes.stdout))
+		const wantHeader = `#ifndef CHIDOLI_HEADER
+#define CHIDOLI_HEADER
+#include <stdbool.h>
+#include <stdint.h>
+void draw_tile(int32_t x, int32_t y, int32_t color);
+#endif
+`
+		if hdrRes.stdout != wantHeader {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("check --c-header mismatch:\n%s", diffOutput(wantHeader, hdrRes.stdout)))
 		}
 
 		t.Run("run_and_record_replay", func(t *testing.T) {
@@ -948,8 +961,18 @@ func TestSpecificationCFiles(t *testing.T) {
 		if hdrRes.stderr != "" {
 			checkCHeaderResult(t, r, listed, fmt.Errorf("expected empty stderr, got %q", hdrRes.stderr))
 		}
-		if !strings.HasSuffix(hdrRes.stdout, "#endif\n") {
-			checkCHeaderResult(t, r, listed, fmt.Errorf("expected header to end with #endif\\n, got %q", hdrRes.stdout))
+		const wantHeader = `#ifndef CHIDOLI_HEADER
+#define CHIDOLI_HEADER
+#include <stdbool.h>
+#include <stdint.h>
+struct File;
+struct File *level_open(const uint8_t *path, int64_t path_len_);
+int64_t level_read(struct File *file, uint8_t *out, int64_t out_len_);
+void level_close(struct File *file);
+#endif
+`
+		if hdrRes.stdout != wantHeader {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("check --c-header mismatch:\n%s", diffOutput(wantHeader, hdrRes.stdout)))
 		}
 
 		stageQR42 := func(t *testing.T) (string, string, string) {

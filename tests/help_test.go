@@ -1974,20 +1974,26 @@ func extractDiagnosticHelp(stderr string, diagIdx int) (string, string, error) {
 	return "", "", fmt.Errorf("diagnostic %d not found in %q", diagIdx+1, stderr)
 }
 
-// helpTokenIndex returns where tok starts in help, or -1. A token of letters
-// only counts as a whole word: "or" is not in "for".
+// helpTokenIndex returns where tok starts in help, or -1. An identifier token
+// only counts as a whole word: "or" is not in "for" and "and" is not in "and2".
 func helpTokenIndex(help, tok string) int {
-	letter := func(i int) bool {
-		return i >= 0 && i < len(help) && (help[i]|0x20 >= 'a' && help[i]|0x20 <= 'z' || help[i] == '_')
+	part := func(i int) bool {
+		return i >= 0 && i < len(help) && isIdentPart(help[i])
 	}
-	word := strings.Trim(strings.ToLower(tok), "abcdefghijklmnopqrstuvwxyz") == ""
+	word := len(tok) > 0
+	for i := 0; i < len(tok); i++ {
+		if !isIdentPart(tok[i]) {
+			word = false
+			break
+		}
+	}
 	for from := 0; ; {
 		i := strings.Index(help[from:], tok)
 		if i < 0 {
 			return -1
 		}
 		i += from
-		if !word || !letter(i-1) && !letter(i+len(tok)) {
+		if !word || !part(i-1) && !part(i+len(tok)) {
 			return i
 		}
 		from = i + 1
@@ -2036,6 +2042,7 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, checkHelpContent(help, []string{"arm"}, nil, nil), `does not contain "arm"`)
 	checkErrSubstr(t, checkHelpContent(help, nil, []string{"Red"}, nil), `must not contain "Red"`)
 	checkErrSubstr(t, checkHelpContent("loop with for", []string{"or"}, nil, nil), `does not contain "or"`)
+	checkErrSubstr(t, checkHelpContent("use and2 instead", []string{"and"}, nil, nil), `does not contain "and"`)
 	checkErrSubstr(t, checkHelpContent(help, nil, nil, []string{"Green", "Red"}), `does not contain "Red" in order`)
 	if err := checkExclusiveRange("write a..(b + 1)"); err != nil {
 		t.Fatalf("checkExclusiveRange failed on valid help: %v", err)
