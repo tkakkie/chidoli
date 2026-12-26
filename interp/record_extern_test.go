@@ -1209,10 +1209,10 @@ func TestUnwrapSingleChainFromSource(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("type Leaf = distinct f32\n\n")
 	b.WriteString("struct Box[T] {\n    v: T\n}\n\n")
-	// 500 one-field structs each holding a [1]... array = 1,000 wrapper levels
-	// around Box[Leaf].
+	// 499 one-field structs each holding a [1]... array = 998 wrapper levels
+	// around Box[Leaf] (1,000 levels with Box[Leaf] and Leaf).
 	b.WriteString("struct W0 {\n    v: [1]Box[Leaf]\n}\n\n")
-	const structs = 500
+	const structs = 499
 	for i := 1; i < structs; i++ {
 		fmt.Fprintf(&b, "struct W%d {\n    v: [1]W%d\n}\n\n", i, i-1)
 	}
@@ -1224,7 +1224,7 @@ func TestUnwrapSingleChainFromSource(t *testing.T) {
 		switch sd.Name {
 		case "W249":
 			mid = sd.Resolved
-		case "W499":
+		case "W498":
 			outer = sd.Resolved
 		}
 	}

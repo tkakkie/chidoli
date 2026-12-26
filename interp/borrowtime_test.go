@@ -209,3 +209,73 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 			ev.mutBorrows.count, len(ev.mutBorrows.poolStructs), len(ev.mutBorrows.objs), len(ev.mutBorrows.spans))
 	}
 }
+
+// TestEmptySoaSliceBorrowIsConstant checks that borrowing a 0-length column
+// slice records only its own key (not one key per field), and that borrowing
+// columns of a 0-length slice records only the column key and the shared
+// "some column" key, leaving nothing behind when popped.
+func TestEmptySoaSliceBorrowIsConstant(t *testing.T) {
+	t.Parallel()
+	const numFields = 2000
+	const repeats = 100
+	sv := &soaSliceView{
+		elemType: &Type{Kind: TyStruct, Fields: make([]StructField, numFields)},
+		length:   0,
+	}
+	wholeRef := soaSliceBorrowRec(sv, false)
+	wholeMut := soaSliceBorrowRec(sv, true)
+	col0Mut := borrowRec{isMut: true, obj: soaColKey{sv: sv, field: 0}, soaEmptyCol: sv}
+	colLastRef := borrowRec{isMut: false, obj: soaColKey{sv: sv, field: numFields - 1}, soaEmptyCol: sv}
+
+	ev := &evaluator{}
+	ev.pushPendingBorrow(wholeRef, "take")
+	if len(ev.refBorrows.objs) != 1 || ev.refBorrows.objs[sv] != 1 {
+		t.Fatalf("whole empty slice borrow recorded %d keys (objs[sv]=%d), want 1 key", len(ev.refBorrows.objs), ev.refBorrows.objs[sv])
+	}
+	if ev.indexSteps != 0 {
+		t.Fatalf("whole empty slice borrow indexSteps = %d, want 0", ev.indexSteps)
+	}
+
+	for range repeats {
+		ev.pushPendingBorrow(wholeRef, "take")
+	}
+	if len(ev.refBorrows.objs) != 1 || ev.refBorrows.objs[sv] != 1+repeats {
+		t.Fatalf("repeated empty slice borrows recorded %d keys (objs[sv]=%d), want 1 key with count %d",
+			len(ev.refBorrows.objs), ev.refBorrows.objs[sv], 1+repeats)
+	}
+	if ev.indexSteps != 0 {
+		t.Fatalf("repeated empty slice borrows indexSteps = %d, want 0", ev.indexSteps)
+	}
+
+	ev.popBorrows(repeats)
+	if len(ev.refBorrows.objs) != 1 || ev.refBorrows.objs[sv] != 1 {
+		t.Fatalf("after popping %d: keys=%d objs[sv]=%d, want 1 and 1", repeats, len(ev.refBorrows.objs), ev.refBorrows.objs[sv])
+	}
+
+	ev.popBorrows(1)
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("refBorrows not empty after final removal: count=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+
+	ev.pushPendingBorrow(col0Mut, "take")
+	ev.pushPendingBorrow(colLastRef, "take")
+	if len(ev.mutBorrows.objs) != 2 || len(ev.refBorrows.objs) != 2 {
+		t.Fatalf("column borrows recorded mut=%d ref=%d keys, want 2 and 2", len(ev.mutBorrows.objs), len(ev.refBorrows.objs))
+	}
+	if !ev.mutBorrows.conflicts(wholeRef, &ev.borrowChecks) {
+		t.Fatalf("expected whole ref to conflict with pending mut column")
+	}
+	if !ev.refBorrows.conflicts(wholeMut, &ev.borrowChecks) {
+		t.Fatalf("expected whole mut to conflict with pending ref column")
+	}
+	ev.popBorrows(2)
+	if ev.mutBorrows.count != 0 || len(ev.mutBorrows.objs) != 0 || len(ev.mutBorrows.spans) != 0 {
+		t.Fatalf("mutBorrows not empty after column removals: count=%d objs=%d spans=%d",
+			ev.mutBorrows.count, len(ev.mutBorrows.objs), len(ev.mutBorrows.spans))
+	}
+	if ev.refBorrows.count != 0 || len(ev.refBorrows.objs) != 0 || len(ev.refBorrows.spans) != 0 {
+		t.Fatalf("refBorrows not empty after column removals: count=%d objs=%d spans=%d",
+			ev.refBorrows.count, len(ev.refBorrows.objs), len(ev.refBorrows.spans))
+	}
+}

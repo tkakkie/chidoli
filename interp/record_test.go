@@ -191,6 +191,10 @@ func TestRecordHead(t *testing.T) {
 		if _, err := OpenRecordVersion(path, badVer); err == nil || err.Error() != wantErr {
 			t.Errorf("OpenRecordVersion(%q): got err=%v, want %q", badVer, err, wantErr)
 		}
+		missing := filepath.Join(t.TempDir(), "missing.rec")
+		if _, err := OpenRecordVersion(missing, badVer); err == nil || err.Error() != wantErr {
+			t.Errorf("OpenRecordVersion(missing, %q): got err=%v, want %q", badVer, err, wantErr)
+		}
 	}
 }
 
