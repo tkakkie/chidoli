@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 
@@ -23,9 +24,9 @@ func runCLI(args []string) int {
 func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			// Turn an unexpected panic into an internal error (exit 3) so exit 2 keeps one meaning.
+			// Turn an unexpected panic into an internal error (exit 3) so exit 2 is only for usage errors and unrecorded extern calls.
 			msg := strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(fmt.Sprint(r))
-			_, _ = fmt.Fprintf(stderr, "internal: %s\n", msg)
+			_, _ = fmt.Fprintf(stderr, "internal: %s\n%s", msg, debug.Stack())
 			code = 3
 		}
 	}()
@@ -115,7 +116,7 @@ func runCLIWithOpts(args []string, opts interp.RunOptions, stderr io.Writer) (co
 			ver = recordVersion
 		}
 		var err error
-		rec, err = interp.OpenRecordVersion(recordPath, nil, ver)
+		rec, err = interp.OpenRecordVersion(recordPath, ver)
 		if err != nil {
 			fmt.Fprintf(stderr, "usage error: cannot replay %q: %v\n", recordPath, err)
 			return 2

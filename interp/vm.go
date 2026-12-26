@@ -245,7 +245,7 @@ func (ev *evaluator) exec() {
 			ev.pushOp(ins.val)
 
 		case opPushString:
-			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.bytes}, off: 0, length: int64(len(ins.bytes))}})
+			ev.pushOp(Value{ref: &strView{mem: &memObj{buf: ins.extra.bytes}, off: 0, length: int64(len(ins.extra.bytes))}})
 
 		case opLoadIdent:
 			if ins.typ.isRowsView() || ins.typ.Kind == TySoaColumn || (ins.typ.Kind == TyStruct && ins.typ.IsPoolStruct) {
@@ -297,16 +297,16 @@ func (ev *evaluator) exec() {
 
 		case opUnary:
 			v := ev.popOp()
-			ev.pushOp(evalUnaryOp(ins.tok, ins.pos, ins.typ, v))
+			ev.pushOp(evalUnaryOp(ins.tok, ins.extra.pos, ins.typ, v))
 
 		case opBinary:
 			rv := ev.popOp()
 			lv := ev.popOp()
-			ev.pushOp(evalBinaryOp(ins.tok, ins.pos, ins.typ, ins.typ2, lv, rv))
+			ev.pushOp(evalBinaryOp(ins.tok, ins.extra.pos, ins.typ, ins.extra.typ2, lv, rv))
 
 		case opConv:
 			v := ev.popOp()
-			ev.pushOp(evalConv(ins.typ, ins.typ2, v, ins.pos))
+			ev.pushOp(evalConv(ins.typ, ins.extra.typ2, v, ins.extra.pos))
 
 		case opJump:
 			fr.pc = ins.arg
@@ -353,10 +353,10 @@ func (ev *evaluator) exec() {
 		case opOpenArena:
 			capVal := int64(ev.popOp().u)
 			if capVal < 0 {
-				stopf("R0501", ins.pos, "negative arena capacity")
+				stopf("R0501", ins.extra.pos, "negative arena capacity")
 			}
 			if capVal > ArenaBudget-ev.arenaBudgetUsed {
-				stopf("R0502", ins.pos, "arena budget exceeded")
+				stopf("R0502", ins.extra.pos, "arena budget exceeded")
 			}
 			var buf []byte
 			if capVal > 0 {
@@ -496,40 +496,40 @@ func (ev *evaluator) exec() {
 			switch base.typ.Kind {
 			case TyArray:
 				base.bound.check("access to")
-				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
+				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: base.mem, off: base.off + idx*base.typ.Elem.Size, typ: base.typ.Elem, bound: base.bound, readOnly: base.readOnly})
 			case TySlice:
 				sv := base.ref.(*sliceView)
-				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx*sv.elemType.Size, typ: base.typ.Elem, readOnly: base.readOnly || sv.readOnly})
 			case TySoaArray:
 				// Only a byte of a str is ever read-only, so these places have no mark to pass on.
 				base.bound.check("access to")
-				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.pos)
+				idx := checkIndex(iv, ins.flag, base.typ.Len, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: base.mem, off: base.off, typ: base.typ.Elem, bound: base.bound, soaLen: base.typ.Len, soaIndex: idx})
 			case TySoaSlice:
 				sv := base.ref.(*soaSliceView)
-				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off, typ: base.typ.Elem, soaLen: sv.length, soaIndex: idx})
 			case TyList:
 				lh := base.ref.(*listHeader)
-				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, lh.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: lh.mem, off: lh.off + idx*lh.elemType.Size, typ: base.typ.Elem, bound: placeBound{owner: lh, index: idx}})
 			case TyPoolRows:
 				pool := base.ref.(*poolObj)
-				idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, pool.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: pool.mem, off: pool.rowOff(idx), typ: base.typ.Elem, bound: placeBound{owner: pool, index: idx}})
 			case TyMapKeys:
 				m := base.ref.(*mapObj)
-				idx := checkIndex(iv, ins.flag, m.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, m.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: m.mem, off: m.keyOff(idx), typ: m.keyType, bound: placeBound{owner: m, index: idx, version: m.version}, readOnly: true})
 			case TyMapValues:
 				m := base.ref.(*mapObj)
-				idx := checkIndex(iv, ins.flag, m.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, m.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: m.mem, off: m.valOff(idx), typ: m.valType, bound: placeBound{owner: m, index: idx, version: m.version}, readOnly: base.readOnly})
 			case TyStr:
 				sv := base.ref.(*strView)
-				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				ev.pushPlace(placeRef{mem: sv.mem, off: sv.off + idx, typ: TypeU8, readOnly: true})
 			default:
 				internalf("cannot index type kind %d", base.typ.Kind)
@@ -573,10 +573,10 @@ func (ev *evaluator) exec() {
 				}
 			} else if p.soaLen > 0 {
 				old := readSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex)
-				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, old, rhs)
+				res := evalBinaryOp(ins.tok, ins.extra.pos, p.typ, ins.extra.typ2, old, rhs)
 				writeSoaElem(p.mem.buf, p.off, p.typ, p.soaLen, p.soaIndex, res)
 			} else {
-				res := evalBinaryOp(ins.tok, ins.pos, p.typ, ins.typ2, readVal(p.mem.buf, p.off, p.typ), rhs)
+				res := evalBinaryOp(ins.tok, ins.extra.pos, p.typ, ins.extra.typ2, readVal(p.mem.buf, p.off, p.typ), rhs)
 				writeVal(p.mem.buf, p.off, p.typ, res)
 			}
 
@@ -659,36 +659,36 @@ func (ev *evaluator) exec() {
 			bv := ev.popOp()
 			switch ins.typ.Kind {
 			case TyArray:
-				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.extra.pos)
 				ev.pushOp(readVal(bv.bytes(), idx*ins.typ.Elem.Size, ins.typ.Elem))
 			case TySlice:
 				sv := bv.ref.(*sliceView)
-				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				checkArena(sv.mem)
 				ev.pushOp(readVal(sv.mem.buf, sv.off+idx*sv.elemType.Size, ins.typ.Elem))
 			case TySoaArray:
-				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.extra.pos)
 				ev.pushOp(readSoaElem(bv.bytes(), 0, ins.typ.Elem, ins.typ.Len, idx))
 			case TySoaSlice:
 				sv := bv.ref.(*soaSliceView)
-				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				checkArena(sv.mem)
 				ev.pushOp(readSoaElem(sv.mem.buf, sv.off, sv.elemType, sv.length, idx))
 			case TyList:
 				lh := bv.ref.(*listHeader)
-				idx := checkIndex(iv, ins.flag, lh.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, lh.length, ins.extra.pos)
 				checkArena(lh.mem)
 				ev.pushOp(readVal(lh.mem.buf, lh.off+idx*lh.elemType.Size, ins.typ.Elem))
 			case TyStr:
 				sv := bv.ref.(*strView)
-				idx := checkIndex(iv, ins.flag, sv.length, ins.pos)
+				idx := checkIndex(iv, ins.flag, sv.length, ins.extra.pos)
 				checkArena(sv.mem)
 				ev.pushOp(Value{u: uint64(sv.mem.buf[sv.off+idx])})
 			case TyF32x4, TyF32x8:
-				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.extra.pos)
 				ev.pushOp(Value{u: uint64(binary.LittleEndian.Uint32(bv.bytes()[idx*4:]))})
 			case TyBoolx4, TyBoolx8:
-				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.pos)
+				idx := checkIndex(iv, ins.flag, ins.typ.Len, ins.extra.pos)
 				ev.pushOp(boolVal(binary.LittleEndian.Uint32(bv.bytes()[idx*4:]) != 0))
 			default:
 				internalf("cannot index type kind %d", ins.typ.Kind)
@@ -724,8 +724,8 @@ func (ev *evaluator) exec() {
 
 		case opPushArgRefVal:
 			v := ev.popOp()
-			if ins.typ.Kind == TySlice && ins.typ2.Kind == TyArray {
-				ev.pushArg(makeTempSlice(ins.typ, ins.typ2, v))
+			if ins.typ.Kind == TySlice && ins.extra.typ2.Kind == TyArray {
+				ev.pushArg(makeTempSlice(ins.typ, ins.extra.typ2, v))
 			} else {
 				ev.pushArg(ev.newValueSlot(ins.typ, v))
 			}
@@ -739,19 +739,19 @@ func (ev *evaluator) exec() {
 				}
 				checkRefType(ins.typ, p.ref)
 				rec := poolStructBorrowRec(ps, ins.flag)
-				ev.pushPoolStructBorrow(rec, ins.name)
+				ev.pushPoolStructBorrow(rec, ins.extra.name)
 				ev.pushArg(localSlot{ref: ps})
 			} else {
 				slot, rec := ev.makeBorrow(p, ins.typ, ins.flag)
-				ev.pushPendingBorrow(rec, ins.name)
+				ev.pushPendingBorrow(rec, ins.extra.name)
 				ev.pushArg(slot)
 			}
 
 		case opPushArgRefSlice:
 			v := ev.popOp()
-			switch ins.typ2.Kind {
+			switch ins.extra.typ2.Kind {
 			case TyArray:
-				ev.pushArg(makeTempSlice(ins.typ, ins.typ2, v))
+				ev.pushArg(makeTempSlice(ins.typ, ins.extra.typ2, v))
 			case TySlice:
 				checkRef(TySlice, v.ref)
 				checkRefType(ins.typ, v.ref)
@@ -766,18 +766,18 @@ func (ev *evaluator) exec() {
 				ev.popBorrows(ins.arg)
 			}
 			if ins.op == opCallUser {
-				if ev.stackUsed+ins.fn.FrameCost > StackBudget {
-					stopf("R0401", ins.pos, "stack budget exceeded")
+				if ev.stackUsed+ins.extra.fn.FrameCost > StackBudget {
+					stopf("R0401", ins.extra.pos, "stack budget exceeded")
 				}
-				ev.stackUsed += ins.fn.FrameCost
-				ev.pushFrame(ins.fn, ins.fn.code)
+				ev.stackUsed += ins.extra.fn.FrameCost
+				ev.pushFrame(ins.extra.fn, ins.extra.fn.code)
 				break
 			}
 			if ev.replay == nil {
-				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: fmt.Sprintf("call of the external function %s (%s)", ins.ext.Name, ins.ext.CName)})
+				panic(&StopError{IsExtern: true, Pos: ins.extra.pos, Msg: fmt.Sprintf("call of the external function %s (%s)", ins.extra.ext.Name, ins.extra.ext.CName)})
 			}
 			nVals, nSlots := 0, 0
-			for _, p := range ins.ext.Params {
+			for _, p := range ins.extra.ext.Params {
 				if p.Mode == ModeNone || p.Mode == ModeMove {
 					nVals++
 				} else {
@@ -786,10 +786,10 @@ func (ev *evaluator) exec() {
 			}
 			valBase := len(ev.operands) - nVals
 			slotBase := len(ev.callArgs) - nSlots
-			res := ev.replay.call(ins.pos, ins.ext, ev.operands[valBase:], ev.callArgs[slotBase:])
+			res := ev.replay.call(ins.extra.pos, ins.extra.ext, ev.operands[valBase:], ev.callArgs[slotBase:])
 			ev.operands = truncate(ev.operands, valBase)
 			ev.callArgs = truncate(ev.callArgs, slotBase)
-			if ins.ext.ReturnType != nil {
+			if ins.extra.ext.ReturnType != nil {
 				ev.pushOp(res)
 			}
 
@@ -809,7 +809,7 @@ func (ev *evaluator) exec() {
 				v = payloadOf(ins.typ, leaves, b)
 			}
 			ev.dropTemporaries(fr)
-			ev.pushOp(makeCase(ins.typ2, leaves, v))
+			ev.pushOp(makeCase(ins.extra.typ2, leaves, v))
 
 		case opReturnVal:
 			retVal := ev.popOp()
@@ -835,7 +835,7 @@ func (ev *evaluator) exec() {
 		case opMatch:
 			b := ev.popOp().bytes()
 			tag := caseTag(ins.typ, b)
-			t := ins.arms[tag]
+			t := ins.extra.arms[tag]
 			if t.pc < 0 {
 				internalf("match has no arm for case %s", ins.typ.Cases[tag].Name)
 			}
@@ -877,15 +877,15 @@ func (ev *evaluator) popBorrows(n int) {
 }
 
 // execBuiltin runs a built-in lowered by lowerBuiltin: ins.typ is the type of
-// the call, ins.typ2 that of its first argument, and ins.arg the number of
+// the call, ins.extra.typ2 that of its first argument, and ins.arg the number of
 // pending borrows of its arguments, which end before it runs.
 func (ev *evaluator) execBuiltin(ins instr) {
 	if ins.arg > 0 {
 		ev.popBorrows(ins.arg)
 	}
-	switch ins.callKind {
+	switch ins.extra.callKind {
 	case CallPrint:
-		if ins.typ2.Kind == TyStr {
+		if ins.extra.typ2.Kind == TyStr {
 			ref := ev.popArg().ref
 			checkRef(TyStr, ref)
 			sv := ref.(*strView)
@@ -901,21 +901,21 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		}
 		v := ev.popOp()
 		if ev.writeLine != nil {
-			if err := ev.writeLine([]byte(formatPrint(ins.typ2, v) + "\n")); err != nil {
+			if err := ev.writeLine([]byte(formatPrint(ins.extra.typ2, v) + "\n")); err != nil {
 				panic(&StopError{IsWriteErr: true})
 			}
 		}
 
 	case CallAssert:
 		if ev.popOp().u == 0 {
-			stopf("R0301", ins.pos, "assertion failed")
+			stopf("R0301", ins.extra.pos, "assertion failed")
 		}
 
 	case CallSelect:
 		bv := ev.popOp()
 		av := ev.popOp()
 		cv := ev.popOp()
-		if ins.typ2.IsMask() {
+		if ins.extra.typ2.IsMask() {
 			mb, ab, bb := cv.bytes(), av.bytes(), bv.bytes()
 			dst := make([]byte, len(ab))
 			for off := 0; off < len(ab); off += 4 {
@@ -956,7 +956,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 
 	case CallClockNs:
 		if ev.replay != nil {
-			ev.pushOp(ev.replay.clockNs(ins.pos))
+			ev.pushOp(ev.replay.clockNs(ins.extra.pos))
 		} else if ev.virtualClock {
 			val := ev.clockCalls * 1000
 			ev.clockCalls++
@@ -988,27 +988,27 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		nv := ev.popOp()
 		av := ev.popOp()
 		if nv.u >= uint64(ins.typ.BitWidth()) {
-			stopf("R0103", ins.pos, "shift amount out of range")
+			stopf("R0103", ins.extra.pos, "shift amount out of range")
 		}
 		ev.pushOp(truncateInt(ins.typ, av.u<<nv.u))
 
 	case CallCheckedAdd, CallCheckedSub, CallCheckedMul, CallCheckedDiv, CallCheckedRem:
 		bv := ev.popOp()
 		av := ev.popOp()
-		ev.pushOp(checkedArith(arithOp(ins.callKind), ins.typ, av, bv))
+		ev.pushOp(checkedArith(arithOp(ins.extra.callKind), ins.typ, av, bv))
 
 	case CallSaturatingAdd, CallSaturatingSub, CallSaturatingMul:
 		bv := ev.popOp()
 		av := ev.popOp()
-		ev.pushOp(saturatingArith(arithOp(ins.callKind), ins.typ, av, bv))
+		ev.pushOp(saturatingArith(arithOp(ins.extra.callKind), ins.typ, av, bv))
 
 	case CallOkOr:
 		// ok_or(o, e): Ok(v) if o is Some(v), otherwise Err(e) (5.14).
 		ev2 := ev.popOp()
 		ov := ev.popOp()
 		ob := ov.bytes()
-		if caseTag(ins.typ2, ob) == 1 {
-			ev.pushOp(makeCase(ins.typ, 0, payloadOf(ins.typ2, 1, ob)))
+		if caseTag(ins.extra.typ2, ob) == 1 {
+			ev.pushOp(makeCase(ins.typ, 0, payloadOf(ins.extra.typ2, 1, ob)))
 		} else {
 			ev.pushOp(makeCase(ins.typ, 1, ev2))
 		}
@@ -1018,14 +1018,14 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot := ev.popArg()
 		elem := ins.typ.Elem
 		if ins.typ.Kind == TySoaSlice {
-			mem, start, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
+			mem, start, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.extra.pos)
 			if total > 0 {
 				clear(mem.buf[start : start+total])
 			}
 			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, totalSize: total}})
 			return
 		}
-		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.extra.pos)
 		if total := n * elem.Size; total > 0 {
 			clear(mem.buf[start : start+total])
 		}
@@ -1037,7 +1037,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		slot := ev.popArg()
 		elem := ins.typ.Elem
 		if ins.typ.Kind == TySoaSlice {
-			mem, start, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.pos)
+			mem, start, total := ev.allocSoaArena(slot.ref.(*arenaObj), n, elem, ins.extra.pos)
 			if total > 0 {
 				clear(mem.buf[start : start+total])
 				fillSoaColumns(mem.buf[start:start+total], elem, n, v)
@@ -1045,7 +1045,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			ev.pushOp(Value{ref: &soaSliceView{mem: mem, off: start, elemType: elem, length: n, totalSize: total}})
 			return
 		}
-		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.extra.pos)
 		if n > 0 {
 			dst := mem.buf[start : start+n*elem.Size]
 			writeVal(dst, 0, elem, v)
@@ -1057,7 +1057,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
 		elem := ins.typ.Elem
-		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.pos)
+		mem, start := ev.allocArena(slot.ref.(*arenaObj), n, elem.Size, elem.Align, ins.extra.pos)
 		ev.pushOp(Value{ref: &listHeader{mem: mem, off: start, elemType: elem, length: 0, capacity: n}})
 
 	case CallAppend:
@@ -1066,13 +1066,13 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		lh := slot.ref.(*listHeader)
 		checkArena(lh.mem)
 		if lh.length >= lh.capacity {
-			stopf("R0504", ins.pos, "append to full list")
+			stopf("R0504", ins.extra.pos, "append to full list")
 		}
-		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemType.Size, ins.typ2.Elem, v)
+		writeVal(lh.mem.buf, lh.off+lh.length*lh.elemType.Size, ins.extra.typ2.Elem, v)
 		lh.length++
 
 	case CallClear:
-		if ins.typ2.Kind == TyMap {
+		if ins.extra.typ2.Kind == TyMap {
 			ev.popArg().ref.(*mapObj).clear()
 			return
 		}
@@ -1085,9 +1085,9 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		checkArena(sv.mem)
 		bytes := sv.mem.buf[sv.off : sv.off+sv.length]
 		if !isValidUTF8(bytes) {
-			stopf("R0505", ins.pos, "invalid UTF-8")
+			stopf("R0505", ins.extra.pos, "invalid UTF-8")
 		}
-		mem, start := ev.allocArena(slot0.ref.(*arenaObj), sv.length, 1, 1, ins.pos)
+		mem, start := ev.allocArena(slot0.ref.(*arenaObj), sv.length, 1, 1, ins.extra.pos)
 		if sv.length > 0 {
 			copy(mem.buf[start:start+sv.length], bytes)
 		}
@@ -1102,17 +1102,17 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallAllocPool:
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
-		pool := ev.allocPool(slot.ref.(*arenaObj), n, ins.typ.Elem, ins.pos)
+		pool := ev.allocPool(slot.ref.(*arenaObj), n, ins.typ.Elem, ins.extra.pos)
 		ev.pushOp(Value{ref: pool})
 
 	case CallInsert:
 		v := ev.popOp()
 		pool := ev.popArg().ref.(*poolObj)
-		ev.pushOp(pool.insert(v, ins.pos))
+		ev.pushOp(pool.insert(v, ins.extra.pos))
 
 	case CallGet:
 		kv := ev.popOp()
-		if ins.typ2.Kind == TyMap {
+		if ins.extra.typ2.Kind == TyMap {
 			m := ev.popArg().ref.(*mapObj)
 			ev.pushOp(m.get(kv, ins.typ))
 			return
@@ -1143,7 +1143,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 
 	case CallRemove:
 		kv := ev.popOp()
-		if ins.typ2.Kind == TyMap {
+		if ins.extra.typ2.Kind == TyMap {
 			m := ev.popArg().ref.(*mapObj)
 			ev.pushOp(m.remove(kv, ins.typ))
 			return
@@ -1155,14 +1155,14 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		iv := ev.popOp()
 		pool := ev.popArg().ref.(*poolObj)
 		checkPool(pool)
-		idx := checkIndex(iv, ins.flag, pool.length, ins.pos)
+		idx := checkIndex(iv, ins.flag, pool.length, ins.extra.pos)
 		sIdx := pool.rowToSlot[idx]
 		ev.pushOp(makeHandle(pool.id, sIdx, pool.slots[sIdx].gen))
 
 	case CallDot:
 		bv := ev.popOp()
 		av := ev.popOp()
-		ev.pushOp(evalDot(ins.typ2, av, bv))
+		ev.pushOp(evalDot(ins.extra.typ2, av, bv))
 
 	case CallCross:
 		bv := ev.popOp()
@@ -1176,21 +1176,21 @@ func (ev *evaluator) execBuiltin(ins instr) {
 	case CallAllocMap:
 		n := int64(ev.popOp().u)
 		slot := ev.popArg()
-		m := ev.allocMap(slot.ref.(*arenaObj), n, ins.typ.Key, ins.typ.Elem, ins.pos)
+		m := ev.allocMap(slot.ref.(*arenaObj), n, ins.typ.Key, ins.typ.Elem, ins.extra.pos)
 		ev.pushOp(Value{ref: m})
 
 	case CallPut:
 		v := ev.popOp()
 		k := ev.popOp()
 		m := ev.popArg().ref.(*mapObj)
-		ev.pushOp(m.put(k, v, ins.typ, ins.pos))
+		ev.pushOp(m.put(k, v, ins.typ, ins.extra.pos))
 
 	case CallLoad4, CallLoad8:
 		iv := ev.popOp()
 		sv := ev.popArg().ref.(*sliceView)
 		checkArena(sv.mem)
 		n := ins.typ.Len
-		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.pos)
+		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.extra.pos)
 		dst := make([]byte, n*4)
 		start := sv.off + idx*4
 		copy(dst, sv.mem.buf[start:start+n*4])
@@ -1206,10 +1206,10 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			internalf("cannot store into read-only slice")
 		}
 		var n int64 = 4
-		if ins.callKind == CallStore8 {
+		if ins.extra.callKind == CallStore8 {
 			n = 8
 		}
-		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.pos)
+		idx := checkLaneRange(iv, ins.flag, sv.length, n, ins.extra.pos)
 		start := sv.off + idx*4
 		copy(sv.mem.buf[start:start+n*4], v.bytes())
 
@@ -1246,7 +1246,7 @@ func (ev *evaluator) execBuiltin(ins instr) {
 		ev.pushOp(Value{u: count})
 
 	default:
-		panic(fmt.Sprintf("unexpected CallKind: %d", ins.callKind))
+		panic(fmt.Sprintf("unexpected CallKind: %d", ins.extra.callKind))
 	}
 }
 

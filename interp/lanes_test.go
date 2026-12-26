@@ -9,20 +9,6 @@ import (
 	"testing"
 )
 
-func runLanesSrc(t *testing.T, src string) (string, *StopError) {
-	t.Helper()
-	cp := mustCheck(t, src)
-	var buf bytes.Buffer
-	stop := Run(cp, RunOptions{
-		VirtualClock: true,
-		WriteLine: func(line []byte) error {
-			buf.Write(line)
-			return nil
-		},
-	})
-	return buf.String(), stop
-}
-
 func TestLanesLayouts(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -129,7 +115,7 @@ func TestLanesLayouts(t *testing.T) {
     }
 }
 `
-	if _, stop := runLanesSrc(t, src); stop != nil {
+	if _, stop, _ := runCollect(t, src); stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
 }
@@ -261,7 +247,7 @@ func TestLanesFloatPrecisionAndSpecials(t *testing.T) {
     print(min_nan_right[0])
 }
 `
-	out, stop := runLanesSrc(t, src)
+	out, stop, _ := runCollect(t, src)
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
@@ -313,7 +299,7 @@ func TestLanesLoadStoreUnsignedAndPoolMapSources(t *testing.T) {
     %s
 }
 `, strings.ReplaceAll(tc.call, "18446744073709551615", "idx"))
-		_, stop := runLanesSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || stop.Code != "R0201" || stop.Pos != tc.pos {
 			t.Fatalf("%s: got stop %+v, want R0201 at %d:%d", tc.call, stop, tc.pos.Line, tc.pos.Col)
 		}
@@ -346,7 +332,7 @@ func TestLanesLoadStoreUnsignedAndPoolMapSources(t *testing.T) {
     }
 }
 `
-	out, stop := runLanesSrc(t, src)
+	out, stop, _ := runCollect(t, src)
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
@@ -370,7 +356,7 @@ fn main() {
     print(v[0])
 }
 `
-	out, stop := runLanesSrc(t, okSrc)
+	out, stop, _ := runCollect(t, okSrc)
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
@@ -445,7 +431,7 @@ fn main() {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, stop := runLanesSrc(t, c.src)
+			_, stop, _ := runCollect(t, c.src)
 			if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, c.wantMsg) {
 				t.Fatalf("got stop %+v, want internal error containing %q", stop, c.wantMsg)
 			}
@@ -464,8 +450,8 @@ union Packet {
 
 fn apply_and_defer(xs: mut [4]f32, p: Packet) {
     match p {
-        Empty {}
-        Quad(v) {
+        Packet.Empty {}
+        Packet.Quad(v) {
             let scaled: f32x4 = sqrt(v) * filled(2.0)
             defer store4(mut xs, 0, scaled)
         }
@@ -505,10 +491,11 @@ fn main() {
 	hash := recordProgramHash([]byte(src))
 	recText := fmt.Sprintf("chidoli-record %s\nprogram %x\nclock 12345\ncall scale_buf %s %s = 4 %s\n",
 		DefaultRecordVersion, hash, inHex, factorHex, outHex)
-	rec, err := newRecord(strings.NewReader(recText), fmt.Sprintf("%x", hash), []byte(src), DefaultRecordVersion)
+	rec, err := newRecord(strings.NewReader(recText), fmt.Sprintf("%x", hash), DefaultRecordVersion)
 	if err != nil {
 		t.Fatalf("newRecord: %v", err)
 	}
+	rec.SetProgramHash(hash)
 	cp := mustCheck(t, src)
 	var buf bytes.Buffer
 	stop := Run(cp, RunOptions{

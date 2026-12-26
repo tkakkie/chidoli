@@ -2,41 +2,72 @@ package interp
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
-// predeclaredNames lists all predeclared names from spec v0.0.7 section 2.6.
-var predeclaredNames = map[string]bool{
-	"i8": true, "i16": true, "i32": true, "i64": true,
-	"u8": true, "u16": true, "u32": true, "u64": true,
-	"f32": true, "f64": true, "bool": true, "str": true,
-	"Arena": true, "List": true, "Option": true, "Result": true,
-	"Some": true, "None": true, "Ok": true, "Err": true, "ok_or": true,
-	"Pool": true, "Handle": true, "Vec2": true, "Vec3": true, "Vec4": true,
-	"print": true, "assert": true, "select": true, "copy": true,
-	"zeroed": true, "filled": true, "clock_ns": true,
-	"wrapping_add": true, "wrapping_sub": true, "wrapping_mul": true,
-	"wrapping_neg": true, "wrapping_shl": true,
-	"checked_add": true, "checked_sub": true, "checked_mul": true,
-	"checked_div": true, "checked_rem": true,
-	"saturating_add": true, "saturating_sub": true, "saturating_mul": true,
-	"alloc_zeroed": true, "alloc_filled": true, "alloc_list": true,
-	"append": true, "clear": true, "copy_string": true, "is_utf8": true,
-	"alloc_pool": true, "insert": true, "get": true, "set": true,
-	"remove": true, "handle_at": true,
-	"Map": true, "alloc_map": true, "put": true,
-	"dot": true, "cross": true, "sqrt": true,
-	"f32x4": true, "f32x8": true, "boolx4": true, "boolx8": true,
-	"load4": true, "load8": true, "store4": true, "store8": true,
-	"any_of": true, "all_of": true, "count_of": true,
+var (
+	predeclaredOnce  sync.Once
+	predeclaredNames map[string]bool
+	predeclaredErr   error
+	// Absolute, since a test may change the directory first.
+	predeclaredPath, predeclaredPathErr = filepath.Abs("../spec/v0.1.0/02-source-text-and-tokens.md")
+)
+
+// loadPredeclaredNames parses the predeclared names block from section 2.6 of
+// the current specification (spec/v0.1.0/02-source-text-and-tokens.md).
+func loadPredeclaredNames(t testing.TB) map[string]bool {
+	t.Helper()
+	predeclaredOnce.Do(func() {
+		if predeclaredPathErr != nil {
+			predeclaredErr = predeclaredPathErr
+			return
+		}
+		raw, err := os.ReadFile(predeclaredPath)
+		if err != nil {
+			predeclaredErr = fmt.Errorf("reading spec 2.6: %w", err)
+			return
+		}
+		_, rest, ok := strings.Cut(string(raw), "**2.6**")
+		if !ok {
+			predeclaredErr = fmt.Errorf("section 2.6 not found in spec/v0.1.0/02-source-text-and-tokens.md")
+			return
+		}
+		_, rest, ok = strings.Cut(rest, "```text\n")
+		if !ok {
+			predeclaredErr = fmt.Errorf("text block for section 2.6 not found")
+			return
+		}
+		block, _, ok := strings.Cut(rest, "\n```")
+		if !ok {
+			predeclaredErr = fmt.Errorf("closing fence for section 2.6 not found")
+			return
+		}
+		names := make(map[string]bool)
+		for _, word := range strings.Fields(block) {
+			names[word] = true
+		}
+		if len(names) == 0 {
+			predeclaredErr = fmt.Errorf("section 2.6 predeclared names list is empty")
+			return
+		}
+		predeclaredNames = names
+	})
+	if predeclaredErr != nil {
+		t.Fatal(predeclaredErr)
+	}
+	return predeclaredNames
 }
 
 // checkNoPredeclaredDecls fails t if prog declares any predeclared name (2.6).
 func checkNoPredeclaredDecls(t testing.TB, prog *Program) {
 	t.Helper()
+	names := loadPredeclaredNames(t)
 	check := func(name string) {
-		if name != "" && predeclaredNames[name] {
+		if name != "" && names[name] {
 			t.Fatalf("declaration uses predeclared name %q (2.6)", name)
 		}
 	}
