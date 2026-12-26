@@ -169,18 +169,35 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	write("compiler/smallpkg/ignored.go", "//go:build ignore\n\npackage smallpkg\n// "+strings.Repeat("z", 10000)+"\n")
 	// unusedpkg is larger than bigpkg, but nothing under ./compiler/cmd/chidoli imports it.
 	write("compiler/unusedpkg/u.go", "package unusedpkg\nconst U = 1\n// "+strings.Repeat("u", 5000)+"\n")
-	// bigpkg has the largest non-test, built Go file imported by ./compiler/cmd/chidoli.
+	// bigpkg has two built Go files of different sizes; the larger one must be touched.
+	write("compiler/bigpkg/a_small.go", "package bigpkg\nconst YSmall = 1\n")
 	write("compiler/bigpkg/b.go", "package bigpkg\nconst Y = 2\n// "+strings.Repeat("y", 500)+"\n")
 	write("compiler/cmd/chidoli/main.go", "package main\n\nimport (\n\t\"example.com/test/compiler/bigpkg\"\n\t\"example.com/test/compiler/smallpkg\"\n)\n\nfunc main() { _ = smallpkg.X + bigpkg.Y }\n")
+
+	wantPkg := filepath.Join("compiler", "bigpkg")
+	checkTouch := func(label string, got *goBuildCopy) {
+		t.Helper()
+		if got.pkgRel != wantPkg {
+			t.Fatalf("%s chose %q, want %q (must choose only among deps of ./compiler/cmd/chidoli and ignore _test.go and excluded files)", label, got.pkgRel, wantPkg)
+		}
+		gotTouch, err := filepath.EvalSymlinks(got.touchFile)
+		if err != nil {
+			t.Fatalf("%s EvalSymlinks(%q): %v", label, got.touchFile, err)
+		}
+		wantTouch, err := filepath.EvalSymlinks(filepath.Join(got.dir, wantPkg, "b.go"))
+		if err != nil {
+			t.Fatalf("%s EvalSymlinks(wantTouch): %v", label, err)
+		}
+		if gotTouch != wantTouch {
+			t.Fatalf("%s touchFile = %q, want %q", label, gotTouch, wantTouch)
+		}
+	}
 
 	got, err := setupGoBuildCopy(repo, t.TempDir())
 	if err != nil {
 		t.Fatalf("setupGoBuildCopy: %v", err)
 	}
-	wantPkg := filepath.Join("compiler", "bigpkg")
-	if got.pkgRel != wantPkg {
-		t.Fatalf("setupGoBuildCopy chose %q, want %q (must choose only among deps of ./compiler/cmd/chidoli and ignore _test.go and excluded files)", got.pkgRel, wantPkg)
-	}
+	checkTouch("setupGoBuildCopy", got)
 
 	// Build tags in GOFLAGS must agree with go list -deps: with -tags=notextra,
 	// smallpkg/extra.go is excluded from the build, so bigpkg remains largest.
@@ -190,9 +207,7 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("setupGoBuildCopy with GOFLAGS: %v", err)
 	}
-	if got.pkgRel != wantPkg {
-		t.Fatalf("setupGoBuildCopy with GOFLAGS=-tags=notextra chose %q, want %q", got.pkgRel, wantPkg)
-	}
+	checkTouch("setupGoBuildCopy with GOFLAGS=-tags=notextra", got)
 }
 
 func TestSetupGoBuildCopyCopiesEmbeddedFiles(t *testing.T) {

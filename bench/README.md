@@ -67,7 +67,7 @@ go test ./bench/...
 
 `go run ./bench/compiletime` flags:
 
-- `-runs N` (default `5`): number of timed runs after one warm-up.
+- `-runs N` (default `5`, 1 to 1000): number of timed runs after one warm-up.
 - `-baseline <dir>`: root of another checkout to compare on timed items (1, 2a,
   2b, 3, 5 warm), alternating versions and start order. Item 1 compares median
   times per sub-benchmark (allocated bytes are `recorded` only); if one counts,
@@ -102,16 +102,19 @@ go test ./bench/...
 Exit codes (the built binary; `go run` itself exits `1`):
 - `bench/compiletime`: `0` all targets met (no regression), `1` target missed
   (including items 1 and 4 linearity), `3` reproduced regression, `2` invalid
-  usage, bad `-previous`, `-scale` with zero reference, or measurement failure.
+  usage, bad `-previous`, `-scale` with zero reference, measurement failure, or
+  a report that cannot be written.
   Precedence: `2` > `3` > `1`.
 - `bench/runtime` (single run): `0` all workloads measured and checksums matched
-  (whatever the ratios), `2` measurement failure, checksum mismatch, or invalid
-  usage, such as an unknown name after `-only`.
+  (whatever the ratios), `2` measurement failure, checksum mismatch, a report
+  that cannot be written, or invalid usage, such as an unknown name after
+  `-only` or `-runs` outside 1 to 1000.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
   `-runs` or `-only`): compares unrounded 5-run medians against each figure and records
   each run's per-place medians (ns) and 5-run per-place ratios (record only);
   `0` all binding targets met (even if a goal is missed), `1` any binding
-  target missed, `2` measurement failure, checksum mismatch, or invalid usage.
+  target missed, `2` measurement failure, checksum mismatch, a report that
+  cannot be written, or invalid usage.
 
 ## Compile-time items
 

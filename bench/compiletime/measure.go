@@ -337,11 +337,11 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 	return &goBuildCopy{dir: dstRoot, touchFile: bestFile, origBytes: orig, pkgRel: bestPkg}, nil
 }
 
-// largestCompilerDepPkg runs `go list -deps -json ./compiler/cmd/chidoli` in
-// repoDir and returns the relative path and largest built Go file of the
-// largest main-module dependency package under compiler/.
+// largestCompilerDepPkg runs `go list -deps -json=Dir,GoFiles,Module ./compiler/cmd/chidoli`
+// in repoDir and returns the relative path and largest built Go file of the
+// largest main-module dependency package.
 func largestCompilerDepPkg(repoDir string) (pkgRel, touchFile string, err error) {
-	cmd := exec.Command("go", "list", "-deps", "-json", "./compiler/cmd/chidoli")
+	cmd := exec.Command("go", "list", "-deps", "-json=Dir,GoFiles,Module", "./compiler/cmd/chidoli")
 	cmd.Dir = repoDir
 	out, err := cmd.Output()
 	if err != nil {
@@ -361,10 +361,9 @@ func largestCompilerDepPkg(repoDir string) (pkgRel, touchFile string, err error)
 	dec := json.NewDecoder(bytes.NewReader(out))
 	for {
 		var p struct {
-			Dir      string
-			GoFiles  []string
-			CgoFiles []string
-			Module   *struct {
+			Dir     string
+			GoFiles []string
+			Module  *struct {
 				Main bool
 			}
 		}
@@ -384,12 +383,9 @@ func largestCompilerDepPkg(repoDir string) (pkgRel, touchFile string, err error)
 		if err != nil {
 			return "", "", err
 		}
-		if rel != "compiler" && !strings.HasPrefix(rel, "compiler"+string(filepath.Separator)) {
-			continue
-		}
 		var pkgBytes, fileBestBytes int64
 		var fileBest string
-		for _, name := range append(p.GoFiles, p.CgoFiles...) {
+		for _, name := range p.GoFiles {
 			full := filepath.Join(p.Dir, name)
 			info, err := os.Stat(full)
 			if err != nil {
@@ -406,7 +402,7 @@ func largestCompilerDepPkg(repoDir string) (pkgRel, touchFile string, err error)
 		}
 	}
 	if bestPkg == "" {
-		return "", "", errors.New("no Go package found among dependencies of ./compiler/cmd/chidoli under compiler/")
+		return "", "", errors.New("no Go package found among dependencies of ./compiler/cmd/chidoli")
 	}
 	return bestPkg, bestFile, nil
 }

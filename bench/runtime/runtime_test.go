@@ -259,3 +259,31 @@ exec %s "$@"
 		}
 	})
 }
+
+func TestRunAllUnwritableStdout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the compiler")
+	}
+	origWorkloads := defaultWorkloads
+	defaultWorkloads = nil
+	defer func() { defaultWorkloads = origWorkloads }()
+
+	f, err := os.CreateTemp(t.TempDir(), "closed-stdout-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	origStdout := os.Stdout
+	os.Stdout = f
+	defer func() { os.Stdout = origStdout }()
+
+	err = runAll(1, "", 0, "")
+	if err == nil {
+		t.Fatal("runAll with closed stdout succeeded, want error")
+	}
+	if !strings.Contains(err.Error(), "write report") {
+		t.Fatalf("runAll error = %q, want mention of \"write report\"", err.Error())
+	}
+}

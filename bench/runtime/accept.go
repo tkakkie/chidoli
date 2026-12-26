@@ -18,6 +18,7 @@ import (
 
 const (
 	defaultRuns      = 1
+	maxRuns          = 1000
 	acceptPlaceRuns  = 3
 	acceptRuns       = 5
 	placeRatioRelTol = 1e-9
@@ -119,8 +120,8 @@ func parseArgs(args []string) (cliConfig, error) {
 	if cfg.accept && cfg.only != "" {
 		return cliConfig{}, errors.New("-accept cannot be combined with -only")
 	}
-	if cfg.runs < 1 {
-		return cliConfig{}, fmt.Errorf("-runs must be at least 1, got %d", cfg.runs)
+	if cfg.runs < 1 || cfg.runs > maxRuns {
+		return cliConfig{}, fmt.Errorf("-runs must be between 1 and %d, got %d", maxRuns, cfg.runs)
 	}
 	return cfg, nil
 }

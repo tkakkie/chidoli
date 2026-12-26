@@ -1043,9 +1043,9 @@ int main(void) {
 	}
 }
 
-// TestZeroCountNoNullPointerArith checks that the column and lane C baselines
-// do not perform pointer arithmetic on NULL when COUNT is 0.
-func TestZeroCountNoNullPointerArith(t *testing.T) {
+// TestZeroCountColumnLaneBaselines checks that the column and lane C baselines
+// run under UBSan and print checksum 0 when COUNT is 0.
+func TestZeroCountColumnLaneBaselines(t *testing.T) {
 	dir := t.TempDir()
 	if err := writeCommonHeader(dir); err != nil {
 		t.Fatal(err)

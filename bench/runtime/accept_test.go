@@ -284,6 +284,7 @@ func TestParseArgs(t *testing.T) {
 	}{
 		{"default", nil, cliConfig{runs: 1}},
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
+		{"runs max", []string{"-runs", "1000"}, cliConfig{runs: 1000}},
 		{"accept", []string{"-accept"}, cliConfig{runs: defaultRuns, accept: true}},
 		{"only", []string{"-only", "sprites"}, cliConfig{runs: 1, only: "sprites"}},
 		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json"}},
@@ -312,6 +313,7 @@ func TestParseArgs(t *testing.T) {
 		{"accept with offset", []string{"-accept", "-offset", "1"}},
 		{"runs zero", []string{"-runs", "0"}},
 		{"runs negative", []string{"-runs", "-2"}},
+		{"runs above max", []string{"-runs", "1001"}},
 		{"extra arg", []string{"extra"}},
 		{"unknown flag", []string{"-bogus"}},
 	}
@@ -1125,6 +1127,12 @@ func TestMainArgs(t *testing.T) {
 			args:       []string{"-nonsense"},
 			wantCode:   2,
 			wantStderr: []string{"-nonsense", usageLine},
+		},
+		{
+			name:       "runs above max",
+			args:       []string{"-runs", "1001"},
+			wantCode:   2,
+			wantStderr: []string{"-runs must be between 1 and 1000", usageLine},
 		},
 		{
 			name:       "unknown workload",
