@@ -2526,7 +2526,7 @@ func TestRandomDefaultV007Coverage(t *testing.T) {
 
 func TestRandomByteLiteralsVersion(t *testing.T) {
 	t.Parallel()
-	var sawConst, sawGlobal, sawIndex bool
+	var sawConst, sawGlobal, sawIndex bool // sawConst: a local one that is no index and fills no array
 	for i := 0; i < 60; i++ {
 		if i%2 == 1 {
 			continue // views generator
@@ -2573,9 +2573,10 @@ func TestRandomByteLiteralsVersion(t *testing.T) {
 			case *interp.IndexExpr:
 				if _, ok := x.Index.(*interp.ByteLitExpr); ok {
 					sawIndex = true
+				} else {
+					walkE(x.Index)
 				}
 				walkE(x.Base)
-				walkE(x.Index)
 			case *interp.ParenExpr:
 				walkE(x.Inner)
 			case *interp.UnaryExpr:
@@ -2587,6 +2588,9 @@ func TestRandomByteLiteralsVersion(t *testing.T) {
 				walkE(x.Base)
 			case *interp.CallExpr:
 				for _, a := range x.Args {
+					if _, ok := a.(*interp.ByteLitExpr); ok && x.Name == "filled" {
+						continue // A structured program with a byte index has this one.
+					}
 					walkE(a)
 				}
 			case *interp.StructLitExpr:
