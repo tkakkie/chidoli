@@ -585,7 +585,7 @@ func isAssignOp(k TokenKind) bool {
 	case TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq,
 		TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq:
 		return true
-	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString,
+	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString, TokByte,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
 		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokImport, TokPub, TokAtNoalloc,
@@ -731,6 +731,9 @@ func (p *parser) parsePrimary() Expr {
 	case TokString:
 		p.next()
 		return &StringLitExpr{Val: []byte(tok.Text), Pos: tok.Pos}
+	case TokByte:
+		p.next()
+		return &ByteLitExpr{Val: tok.Text[0], Pos: tok.Pos}
 	case TokTrue:
 		p.next()
 		return &BoolLitExpr{Val: true, Pos: tok.Pos}

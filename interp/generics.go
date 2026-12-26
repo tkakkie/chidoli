@@ -452,6 +452,8 @@ func (c *checker) classifyOpenArg(e Expr) (open bool, hasNoneOrEmpty bool) {
 	switch x := e.(type) {
 	case *BoolLitExpr, *StringLitExpr:
 		return true, false
+	case *ByteLitExpr:
+		return false, false
 	case *CaseValueExpr:
 		if x.Union != "" {
 			return false, false
@@ -1169,6 +1171,8 @@ func cloneExpr(e Expr) Expr {
 		return &BoolLitExpr{Val: x.Val, Pos: x.Pos}
 	case *StringLitExpr:
 		return &StringLitExpr{Val: x.Val, Pos: x.Pos}
+	case *ByteLitExpr:
+		return &ByteLitExpr{Val: x.Val, Pos: x.Pos}
 	case *IdentExpr:
 		return &IdentExpr{Module: x.Module, Name: x.Name, Pos: x.Pos}
 	case *ParenExpr, *FieldExpr, *IndexExpr:

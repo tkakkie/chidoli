@@ -324,6 +324,11 @@ type StringLitExpr struct {
 	Pos Pos
 	Typ *Type
 }
+type ByteLitExpr struct {
+	Val byte
+	Pos Pos
+	Typ *Type
+}
 type IdentExpr struct {
 	Module string
 	Name   string
@@ -503,6 +508,7 @@ func (*IntLitExpr) exprNode()    {}
 func (*FloatLitExpr) exprNode()  {}
 func (*BoolLitExpr) exprNode()   {}
 func (*StringLitExpr) exprNode() {}
+func (*ByteLitExpr) exprNode()   {}
 func (*IdentExpr) exprNode()     {}
 func (*ParenExpr) exprNode()     {}
 func (*UnaryExpr) exprNode()     {}
@@ -520,6 +526,7 @@ func (e *IntLitExpr) GetType() *Type    { return e.Typ }
 func (e *FloatLitExpr) GetType() *Type  { return e.Typ }
 func (e *BoolLitExpr) GetType() *Type   { return e.Typ }
 func (e *StringLitExpr) GetType() *Type { return e.Typ }
+func (e *ByteLitExpr) GetType() *Type   { return e.Typ }
 func (e *IdentExpr) GetType() *Type     { return e.Typ }
 func (e *ParenExpr) GetType() *Type     { return e.Typ }
 func (e *UnaryExpr) GetType() *Type     { return e.Typ }
