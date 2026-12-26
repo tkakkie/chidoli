@@ -31,7 +31,7 @@ func isIdentPart(b byte) bool {
 
 // findCopyCalls returns the 1-based line and byte column of every token
 // "copy" immediately followed by "(" (ignoring whitespace and newlines, and
-// skipping comments and string literals).
+// skipping comments, string literals, and byte literals).
 func findCopyCalls(src []byte) []copyCallPos {
 	var calls []copyCallPos
 	line, col := 1, 1
@@ -45,30 +45,16 @@ func findCopyCalls(src []byte) []copyCallPos {
 	}
 
 	for i := 0; i < len(src); {
+		if end, ok := skipChidoliLiteralOrComment(src, i); ok {
+			col += end - i
+			i = end
+			continue
+		}
 		b := src[i]
 		switch {
 		case b == ' ' || b == '\t' || b == '\r' || b == '\n':
 			advance(b)
 			i++
-		case b == '/' && i+1 < len(src) && src[i+1] == '/':
-			for i < len(src) && src[i] != '\n' {
-				advance(src[i])
-				i++
-			}
-		case b == '"':
-			advance(b)
-			i++
-			for i < len(src) && src[i] != '\n' {
-				c := src[i]
-				advance(c)
-				i++
-				if c == '\\' && i < len(src) && src[i] != '\n' {
-					advance(src[i])
-					i++
-				} else if c == '"' {
-					break
-				}
-			}
 		case isIdentStart(b):
 			startLine, startCol := line, col
 			start := i
@@ -550,6 +536,16 @@ fn main() {
 			t.Fatalf("findCopyCalls[%d] = %v, want %v", i, got[i], want[i])
 		}
 	}
+
+	t.Run("after_double_quote_byte_lit", func(t *testing.T) {
+		t.Parallel()
+		bsrc := []byte("fn main() {\n    let a: [2]u8 = [1, 2]\n    print('\"' + copy(a)[0])\n}\n")
+		got := findCopyCalls(bsrc)
+		want := []copyCallPos{{line: 3, col: 17}}
+		if len(got) != len(want) || got[0] != want[0] {
+			t.Fatalf("findCopyCalls = %v, want %v", got, want)
+		}
+	})
 }
 
 func TestCheckConformanceCorpus(t *testing.T) {
@@ -695,6 +691,14 @@ func TestCheckExactOutput(t *testing.T) {
 				"    print(b[0])\n" +
 				"}\n",
 			wantStdout: "a.chi:3:13: copy of 16 bytes\n",
+		},
+		{
+			name: "rule_12_7_after_double_quote_byte_lit",
+			src: "fn main() {\n" +
+				"    let a: [2]u8 = [1, 2]\n" +
+				"    print('\"' + copy(a)[0])\n" +
+				"}\n",
+			wantStdout: "a.chi:3:17: copy of 2 bytes\n",
 		},
 		{
 			name: "three_copies_one_line_nested",

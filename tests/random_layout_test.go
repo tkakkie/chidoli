@@ -398,6 +398,7 @@ func TestRandomLayout(t *testing.T) {
 	requireImplDir(t, "compiler", compilerDir)
 	compBin := buildImpl(t, compilerDir, "chidoli")
 	compRunner := testRunner{kind: implCompiler, bin: compBin, timeout: processTimeout}
+	ver := compilerVersion(t)
 
 	indices, skip := layoutIndices(cfg)
 	if skip {
@@ -409,7 +410,7 @@ func TestRandomLayout(t *testing.T) {
 	wants := make([][]string, len(indices))
 	withLines := 0
 	for k, idx := range indices {
-		src, st := generateRandomProgramWithStats(cfg.seed, idx)
+		src, st := generateRandomProgramWithStatsForVersion(cfg.seed, idx, ver)
 		fileName := fmt.Sprintf("rand_%d.chi", idx)
 		model, err := newLayoutModel(src, st.structs, st.unions, st.gLen)
 		if err != nil {

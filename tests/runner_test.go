@@ -1329,6 +1329,54 @@ func TestRunnerMultiError(t *testing.T) {
 	checkErrSubstr(t, rFail.runTest(t.TempDir(), "v0.0.3/17/sample.chi", src, hdr), "missing error 2")
 }
 
+func TestSkipChidoliLiteralOrComment(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		src     string
+		start   int
+		wantEnd int
+		wantOK  bool
+	}{
+		{"not_literal", "abc", 0, 0, false},
+		{"single_slash", "/a", 0, 0, false},
+		{"block_comment_not_skipped", "/*a*/", 0, 0, false},
+		{"at_eof", "a", 1, 1, false},
+		{"line_comment_eol", "// hi\nx", 0, 5, true},
+		{"line_comment_eof", "// hi", 0, 5, true},
+		{"string_closed", `"abc"x`, 0, 5, true},
+		{"string_empty", `""x`, 0, 2, true},
+		{"byte_closed", `'A'x`, 0, 3, true},
+		{"byte_escaped_quote", `'\''x`, 0, 4, true},
+		{"string_escaped_quote", `"\""x`, 0, 4, true},
+		{"byte_escaped_backslash", `'\\'x`, 0, 4, true},
+		{"string_escaped_backslash", `"\\"x`, 0, 4, true},
+		{"byte_unclosed_eol", "'abc\nx", 0, 4, true},
+		{"string_unclosed_eol", "\"abc\nx", 0, 4, true},
+		{"byte_unclosed_escaped_eol", "'\\'\nx", 0, 3, true},
+		{"string_unclosed_escaped_eol", "\"\\\"\nx", 0, 3, true},
+		{"byte_unclosed_backslash_eol", "'a\\\nx", 0, 3, true},
+		{"byte_unclosed_eof", "'abc", 0, 4, true},
+		{"string_unclosed_eof", "\"abc", 0, 4, true},
+		{"byte_unclosed_escaped_eof", "'\\'", 0, 3, true},
+		{"byte_holds_double_quote", `'"'x`, 0, 3, true},
+		{"string_holds_single_quote", `"'"x`, 0, 3, true},
+		{"byte_holds_slashes", `'//'x`, 0, 4, true},
+		{"nonzero_start", `let c = '"' + 1`, 8, 11, true},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gotEnd, gotOK := skipChidoliLiteralOrComment([]byte(tc.src), tc.start)
+			if gotEnd != tc.wantEnd || gotOK != tc.wantOK {
+				t.Fatalf("skipChidoliLiteralOrComment(%q, %d) = (%d, %v), want (%d, %v)",
+					tc.src, tc.start, gotEnd, gotOK, tc.wantEnd, tc.wantOK)
+			}
+		})
+	}
+}
+
 func TestDeclaresExtern(t *testing.T) {
 	t.Parallel()
 
@@ -1341,6 +1389,7 @@ func TestDeclaresExtern(t *testing.T) {
 		{"in_comment", "// extern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n", false},
 		{"in_string", "fn main() {\n    print(\"extern\")\n}\n", false},
 		{"in_escaped_string", "fn main() {\n    print(\"\\\"extern\\\"\")\n}\n", false},
+		{"after_double_quote_byte_lit", "fn f(x: u8, s: ref str) {}\n\nfn main() {\n    f('\"', \"extern\")\n}\n", false},
 		{"as_identifier_prefix", "fn external() {}\nfn main() {\n    external()\n}\n", false},
 		{"as_identifier_suffix", "fn my_extern() {}\nfn main() {\n    my_extern()\n}\n", false},
 		{"actual_extern", "extern \"abs\" fn abs(x: i32) -> i32\nfn main() {}\n", true},
