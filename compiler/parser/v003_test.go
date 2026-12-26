@@ -96,6 +96,7 @@ func TestV003SyntaxDiagnostics(t *testing.T) {
 		{body("f(mut a? @[0])"), "E2001", ""},
 		{body("let n = c ? @1 : 2"), "E2001", ternaryHelp},
 		{body("let n = c ? @a : b"), "E2001", ternaryHelp},
+		{body("let n = c ? @'a' : 'b'"), "E2001", ternaryHelp},
 		{body("let n = c? @return"), "E2001", ""},
 		{body("let n = read()\n// comment\n@?"), "E2007", questionHelp},
 		{"let n = read()\n@?", "E2007", questionHelp},
