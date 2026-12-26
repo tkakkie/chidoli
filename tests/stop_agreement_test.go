@@ -346,6 +346,11 @@ func TestIsRealGCC(t *testing.T) {
 			want: false,
 		},
 		{
+			name: "clang_that_names_gcc",
+			out:  "clang version 18.1.3\nSelected GCC installation: /usr/lib/gcc/x86_64-linux-gnu/13\n",
+			want: false,
+		},
+		{
 			name: "ubuntu_gcc",
 			out:  "gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0\nCopyright (C) 2023 Free Software Foundation, Inc.\n",
 			want: true,

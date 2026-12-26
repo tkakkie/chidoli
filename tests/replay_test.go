@@ -1232,6 +1232,7 @@ func TestReplayChecks(t *testing.T) {
 	const baseStop = "stop[R0601] a.chi:11:11: line 1 does not fit this call\n"
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (this program is not the one that was recorded)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program differs from the recorded one)\n"), "")
+	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (the program was modified after the recording)\n"), "")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, baseStop), "18.4")
 	checkErrSubstr(t, checkHashMismatchMessage(baseStop, "stop[R0601] a.chi:11:11: line 1 does not fit this call (program is identical to the one recorded)\n"), "18.4")
 }
