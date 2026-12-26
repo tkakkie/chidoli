@@ -1,0 +1,26 @@
+// rule: 21.3, 29.2, 30.2, 31.3
+// expect: run
+// stdout:
+// 42
+// 57
+// end
+struct Cell {
+    b: u8
+    v: i64
+}
+
+@noalloc
+fn fill(cs: mut soa [10]Cell) {
+    for c in '0'..('9' + 1) {
+        let idx = c - '0'
+        cs[idx].b = c
+        cs[idx].v = i64(idx)
+    }
+}
+
+fn main() {
+    var cs: soa [10]Cell = zeroed()
+    fill(mut cs)
+    print(cs['9' - '0'].v + 33)
+    print(cs[9].b)
+}

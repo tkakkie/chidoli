@@ -358,7 +358,12 @@ func TestCLIUnexpectedPanicExits3(t *testing.T) {
 	if stdout.String() != "1\n" {
 		t.Fatalf("stdout = %q, want %q", stdout.String(), "1\n")
 	}
-	if want := "internal: unexpected boom\n"; stderr.String() != want {
-		t.Fatalf("stderr = %q, want %q", stderr.String(), want)
+	gotErr := stderr.String()
+	first, rest, hasNL := strings.Cut(gotErr, "\n")
+	if !hasNL || first != "internal: unexpected boom" {
+		t.Fatalf("stderr first line = %q, want %q (full=%q)", first, "internal: unexpected boom", gotErr)
+	}
+	if !strings.Contains(rest, "goroutine ") || !strings.Contains(rest, "main_test.go") {
+		t.Fatalf("stderr missing panic stack trace: %q", gotErr)
 	}
 }

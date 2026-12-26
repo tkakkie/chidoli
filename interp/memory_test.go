@@ -10,6 +10,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"unsafe"
 	"weak"
 )
 
@@ -30,7 +31,7 @@ func TestNestedGlobalArrayLiteralMemory(t *testing.T) {
 	for range 24 {
 		b.WriteByte('[')
 	}
-	b.WriteString("base")
+	b.WriteString("copy(base)")
 	for range 24 {
 		b.WriteByte(']')
 	}
@@ -1323,7 +1324,7 @@ fn main() {
 `, "2\n10\n20\n11\n21\n12\n22\n3\n1\n", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			out, stop := runResSrc(t, head+tc.body+"}\n")
+			out, stop, _ := runCollect(t, head+tc.body+"}\n")
 			if out != tc.out {
 				t.Errorf("output = %q, want %q", out, tc.out)
 			}
@@ -1335,5 +1336,51 @@ fn main() {
 				t.Fatalf("unexpected stop: %+v", stop)
 			}
 		})
+	}
+}
+
+// TestInstrSize holds the size of a lowered VM instruction below 100 bytes.
+func TestInstrSize(t *testing.T) {
+	t.Parallel()
+	const maxInstrBytes = 99
+	if got := unsafe.Sizeof(instr{}); got > maxInstrBytes {
+		t.Fatalf("sizeof(instr) = %d bytes, want <= %d", got, maxInstrBytes)
+	} else {
+		t.Logf("sizeof(instr) = %d bytes", got)
+	}
+}
+
+// TestZeroLenFilledZeroedNoAlloc checks that an array of length 0 filled with
+// filled(zeroed()) in a constant does not build its element.
+func TestZeroLenFilledZeroedNoAlloc(t *testing.T) {
+	const src = `let empty: [0][1400][1400]i64 = filled(filled(zeroed()))
+
+fn main() {
+    print(empty.len)
+}
+`
+	toks, err := Lex([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.GC()
+	var m1, m2 runtime.MemStats
+	runtime.ReadMemStats(&m1)
+	cp, err := Check(prog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&m2)
+	gotBytes := m2.TotalAlloc - m1.TotalAlloc
+	const maxBytes = 5 << 20 // the element alone takes 15 MiB
+	if gotBytes > maxBytes {
+		t.Fatalf("Check allocated %d bytes, want <= %d", gotBytes, maxBytes)
+	}
+	if out := runCheckedOutput(t, cp); out != "0\n" {
+		t.Fatalf("output = %q, want %q", out, "0\n")
 	}
 }

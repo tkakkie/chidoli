@@ -1,0 +1,19 @@
+// rule: 31.2, 24.4
+// expect: run
+// stdout:
+// 90
+// end
+fn value_or[T](opt: Option[T], other: T) -> T {
+    match copy(opt) {
+        Some(v) {
+            return copy(v)
+        }
+        None {
+            return copy(other)
+        }
+    }
+}
+
+fn main() {
+    print(value_or(None, 'Z'))
+}

@@ -1,0 +1,13 @@
+// rule: 31.2, 10.1, 6.2
+// expect: run
+// stdout:
+// 66
+// 65
+// 0
+// end
+fn main() {
+    let t = true
+    print(select(false, 'A', 66))
+    print(select(t, 65, 'B'))
+    print(wrapping_add(select(t, 'A', 66), 191))
+}

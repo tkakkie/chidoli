@@ -341,7 +341,7 @@ func TestUndeclaredScalarRejected(t *testing.T) {
 		expectInternal(t, "borrow_before_decl", "access through uninitialized view or place", func() {
 			ev.pushFrame(fn, []instr{
 				{op: opPlaceIdent, arg: 1, isScalar: true, typ: TypeI64},
-				{op: opPushArgBorrow, typ: TypeI64, flag: true, name: "g"},
+				{op: opPushArgBorrow, typ: TypeI64, flag: true, extra: &instrExtra{name: "g"}},
 				{op: opReturnVoid},
 			})
 			ev.exec()
@@ -1730,7 +1730,7 @@ fn main() {
 						fn.code[i].flag = false
 					}
 					if fn.code[i].op == opPushString {
-						origStrings = append(origStrings, string(fn.code[i].bytes))
+						origStrings = append(origStrings, string(fn.code[i].extra.bytes))
 					}
 				}
 			}
@@ -1742,7 +1742,7 @@ fn main() {
 			for _, fn := range cp.Program.Funcs {
 				for _, ins := range fn.code {
 					if ins.op == opPushString {
-						if got := string(ins.bytes); got != origStrings[idx] {
+						if got := string(ins.extra.bytes); got != origStrings[idx] {
 							t.Fatalf("string literal mutated: got %q, want %q", got, origStrings[idx])
 						}
 						idx++

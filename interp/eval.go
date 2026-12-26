@@ -324,8 +324,8 @@ type placeRef struct {
 	bound    placeBound // non-nil owner when rooted in a list element or pool row
 	whole    bool       // true only for a variable itself, not a field or element
 	readOnly bool       // true for a place derived from a str
-	soaLen   int64      // > 0 when this place is an element ps[i] of a column array or slice
-	soaIndex int64      // element index i when soaLen > 0
+	soaLen   int64      // column array/slice length for an element ps[i] (typ.Kind != TySoaColumn) or a column ps.field (typ.Kind == TySoaColumn)
+	soaIndex int64      // element index i for an element ps[i], or field index for a column ps.field
 }
 
 type borrowRec struct {
@@ -1071,20 +1071,7 @@ func (idx *borrowIndex) add(rec borrowRec, steps *uint64) {
 		idx.addObj(rec.obj)
 	}
 	if rec.poolStruct != nil {
-		if idx.poolStructs == nil {
-			idx.poolStructs = make(map[*poolStructObj]int)
-		}
-		idx.poolStructs[rec.poolStruct]++
-		if idx.poolStructs[rec.poolStruct] > 1 {
-			return
-		}
-		for i := range rec.poolStruct.poolCount() {
-			if p := rec.poolStruct.poolAt(i); p != nil {
-				idx.addObj(p)
-				start, end := p.rowsSpan()
-				idx.addSpan(p.mem, start, end, steps)
-			}
-		}
+		internalf("pool struct borrow must go through pushPoolStructBorrow")
 	}
 	if rec.mapObj != nil {
 		m := rec.mapObj
@@ -1139,22 +1126,7 @@ func (idx *borrowIndex) conflicts(rec borrowRec, comparisons *uint64) bool {
 		return true
 	}
 	if rec.poolStruct != nil {
-		if idx.poolStructs[rec.poolStruct] > 0 {
-			*comparisons++
-			return true
-		}
-		for i := range rec.poolStruct.poolCount() {
-			if p := rec.poolStruct.poolAt(i); p != nil {
-				if idx.objs[p] > 0 {
-					*comparisons++
-					return true
-				}
-				start, end := p.rowsSpan()
-				if idx.overlapsSpan(p.mem, start, end, comparisons) {
-					return true
-				}
-			}
-		}
+		internalf("pool struct borrow must go through pushPoolStructBorrow")
 	}
 	if rec.mapObj != nil {
 		m := rec.mapObj
