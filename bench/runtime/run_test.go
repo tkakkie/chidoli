@@ -351,3 +351,41 @@ func TestParticlesLanesWorkloadSpec(t *testing.T) {
 		}
 	}
 }
+
+func TestSpritesWorkloadSpec(t *testing.T) {
+	var found *workloadSpec
+	for i := range defaultWorkloads {
+		if defaultWorkloads[i].name == "sprites" {
+			found = &defaultWorkloads[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("sprites missing from defaultWorkloads")
+	}
+	if found.targetChecked != 1.05 || found.targetUnchecked != 1.50 {
+		t.Fatalf("sprites targets = (%v, %v), want (1.05, 1.50)", found.targetChecked, found.targetUnchecked)
+	}
+	if found.linkFile != "sprites_draw.c" {
+		t.Fatalf("sprites linkFile = %q, want %q", found.linkFile, "sprites_draw.c")
+	}
+	if _, err := workloadFS.ReadFile("workloads/" + found.linkFile); err != nil {
+		t.Fatalf("read %s: %v", found.linkFile, err)
+	}
+	for _, f := range []struct {
+		name string
+		isC  bool
+	}{
+		{"workloads/sprites.chi", false},
+		{"workloads/sprites_checked.c", true},
+		{"workloads/sprites_unchecked.c", true},
+	} {
+		raw, err := workloadFS.ReadFile(f.name)
+		if err != nil {
+			t.Fatalf("read %s: %v", f.name, err)
+		}
+		if _, err := patchSource(raw, f.isC, 64, 2, 5); err != nil {
+			t.Fatalf("patchSource(%s): %v", f.name, err)
+		}
+	}
+}
