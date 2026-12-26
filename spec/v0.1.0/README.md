@@ -1,6 +1,6 @@
 # Chidoli v0.1.0 specification
 
-Status: Frozen for implementation on 2026-12-26, revision 1.
+Status: Frozen for implementation on 2026-12-26, revision 2.
 
 This index and the files listed below are one specification; "this document"
 and "this specification" in any of them mean all of them together. A section is a file
@@ -9,14 +9,14 @@ of its own so that a task loads only the sections it needs.
 The specification states rules only; reasons live in
 [`docs/design/`](../../docs/design/). Rules are numbered `<section>.<n>` and
 tests refer to them by number. Each rule that can be violated names the error
-code a conforming compiler reports. This draft starts with the rules and
-numbers of [v0.0.7](../v0.0.7/README.md), revision 4. Until a section is
-changed for v0.1.0, it keeps that text, also where it names v0.0.7.
+code a conforming compiler reports. The rules of
+[v0.0.7](../v0.0.7/README.md), revision 4, keep their numbers here.
+
+A [quick reference](../v0.1.0-quick-reference.md) for writing programs sums it up.
 
 The new syntax is confirmed ([#925](https://github.com/tkakkie/chidoli/pull/925)).
 Its design is in
-[`docs/design/syntax-v0.1.0.md`](../../docs/design/syntax-v0.1.0.md);
-the sections take it up one after the other.
+[`docs/design/syntax-v0.1.0.md`](../../docs/design/syntax-v0.1.0.md).
 
 An example without `fn main` is a fragment: its declarations or statements
 stand in an otherwise valid program that declares the names it uses as
