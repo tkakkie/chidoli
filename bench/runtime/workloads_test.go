@@ -967,6 +967,10 @@ func TestSpritesChecksumNoticesFaults(t *testing.T) {
 	}{
 		{"no_bounce_x", 64, "chk_neg_i32(" + row + ".vx)", row + ".vx"},
 		{"no_bounce_y", 64, "chk_neg_i32(" + row + ".vy)", row + ".vy"},
+		{"no_move_x", 64, row + ".x = nx;", ";"},
+		{"no_move_y", 64, row + ".y = ny;", ";"},
+		{"no_timer_step", 64, "chk_sub_i32(" + row + ".timer, 1)", row + ".timer"},
+		{"timer_reset_to_14", 64, row + ".timer = 15;", row + ".timer = 14;"},
 		{"no_colour_change", 64, row + ".color ^ 0x00102030u", row + ".color"},
 		{"last_not_drawn", 64, "sprites_draw(screen, rects->p, rects->len);", "sprites_draw(screen, rects->p, rects->len - 1);"},
 		// Only sprites at the same place show the order: many are needed.
@@ -980,6 +984,32 @@ func TestSpritesChecksumNoticesFaults(t *testing.T) {
 		wrong := runCChecksum(t, dir, tc.name, bytes.Replace(base, []byte(tc.old), []byte(tc.new), 1), 5, object)
 		if right == wrong {
 			t.Errorf("%s: the checksum stays %s", tc.name, right)
+		}
+	}
+}
+
+// TestSpritesArenaBudget checks the budget of the arena of each frame (14.13)
+// at its limit and one byte short.
+func TestSpritesArenaBudget(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, object, err := prepareLinkFile(benchutil.CCompiler(), dir, "sprites_draw.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "sprites_checked.c", 1, 0, 1)
+	const check = "        if (frame_bytes < 0 || frame_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();\n"
+	if bytes.Count(base, []byte(check)) != 1 {
+		t.Fatalf("sprites_checked.c: no single %q", check)
+	}
+	for short, wantExit := range []int{0, 101} {
+		set := fmt.Sprintf("        chd_open = CHD_ARENA_BUDGET - frame_bytes + %d;\n", short)
+		src := bytes.Replace(base, []byte(check), []byte(set+check), 1)
+		bin := compileC(t, dir, fmt.Sprintf("arena_%d", short), src, object)
+		if got := runCExitCode(t, bin); got != wantExit {
+			t.Errorf("%d bytes short: exit code = %d, want %d", short, got, wantExit)
 		}
 	}
 }

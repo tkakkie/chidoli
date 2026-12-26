@@ -39,19 +39,23 @@ func main() {
 	}
 }
 
+// selectWorkloads returns the workload with the name, or all of them for "".
+func selectWorkloads(only string) ([]workloadSpec, error) {
+	if only == "" {
+		return defaultWorkloads, nil
+	}
+	for _, w := range defaultWorkloads {
+		if w.name == only {
+			return []workloadSpec{w}, nil
+		}
+	}
+	return nil, fmt.Errorf("unknown workload %q", only)
+}
+
 func runAll(runs int, ratiosOut string, offset int, only string) error {
-	workloads := defaultWorkloads
-	if only != "" {
-		var matched []workloadSpec
-		for _, w := range defaultWorkloads {
-			if w.name == only {
-				matched = append(matched, w)
-			}
-		}
-		if len(matched) == 0 {
-			return fmt.Errorf("unknown workload %q", only)
-		}
-		workloads = matched
+	workloads, err := selectWorkloads(only)
+	if err != nil {
+		return err
 	}
 	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {

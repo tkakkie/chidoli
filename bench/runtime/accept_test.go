@@ -1058,6 +1058,15 @@ func TestMainAcceptExit(t *testing.T) {
 	}
 }
 
+func TestSelectWorkloads(t *testing.T) {
+	if all, err := selectWorkloads(""); err != nil || len(all) != len(defaultWorkloads) {
+		t.Errorf("no name: %d workloads, %v", len(all), err)
+	}
+	if one, err := selectWorkloads("sprites"); err != nil || len(one) != 1 || one[0].name != "sprites" {
+		t.Errorf("sprites: %v, %v", one, err)
+	}
+}
+
 func TestMainArgs(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {

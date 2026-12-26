@@ -347,6 +347,8 @@ static void *bench_main(void *arg) {
 
     free(frame_buf);
     free(pool_buf);
+    chd_open -= pool_bytes;
+    chd_top -= pool_bytes;
     chd_used -= COST_RUN;
     sprites_close(screen);
 
