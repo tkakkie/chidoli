@@ -549,14 +549,16 @@ func (l *lowerer) lowerCompositePart(e Expr, off int, typ *Type) {
 
 func (l *lowerer) lowerCall(call *CallExpr) {
 	switch call.Kind {
-	case CallUser:
+	case CallUser, CallExtern:
+		params, paramTypes := callSignature(call)
+		isUser := call.Kind == CallUser
 		borrows := 0
 		for i, arg := range call.Args {
-			mode := call.Fn.Params[i].Mode
-			pt := call.Fn.ParamTypes[i]
+			mode := params[i].Mode
+			pt := paramTypes[i]
 			if mode == ModeNone || mode == ModeMove {
 				l.lowerExpr(arg)
-				if pt.storage() != storeScalar {
+				if isUser && pt.storage() != storeScalar {
 					l.emit(instr{op: opPushArgVal, typ: pt})
 				}
 				continue
@@ -570,26 +572,11 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 				l.emit(instr{op: opPushArgRefVal, typ: pt, typ2: arg.GetType()})
 			}
 		}
-		l.emit(instr{op: opCallUser, fn: call.Fn, pos: call.NamePos, arg: borrows})
-	case CallExtern:
-		borrows := 0
-		for i, arg := range call.Args {
-			mode := call.Extern.Params[i].Mode
-			pt := call.Extern.ParamTypes[i]
-			if mode == ModeNone || mode == ModeMove {
-				l.lowerExpr(arg)
-				continue
-			}
-			if isPlace(arg, l.placeVisits) {
-				l.lowerPlace(arg)
-				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, name: call.Name})
-				borrows++
-			} else {
-				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefVal, typ: pt, typ2: arg.GetType()})
-			}
+		if isUser {
+			l.emit(instr{op: opCallUser, fn: call.Fn, pos: call.NamePos, arg: borrows})
+		} else {
+			l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos, arg: borrows})
 		}
-		l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos, arg: borrows})
 	case CallConv:
 		l.lowerExpr(call.Args[0])
 		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})
@@ -612,8 +599,12 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 		panic(fmt.Sprintf("unexpected CallKind %d: %s", call.Kind, call.Name))
 	}
 	borrows := 0
+	flag := false
 	for i, arg := range call.Args {
 		p := builtinArg(call, i)
+		if p.isIndex {
+			flag = arg.GetType().IsSigned()
+		}
 		switch p.mode {
 		case argValue:
 			l.lowerExpr(arg)
@@ -641,6 +632,5 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	if len(call.Args) > 0 {
 		argTyp = call.Args[0].GetType()
 	}
-	flag := (call.Kind == CallHandleAt || call.Kind == CallLoad4 || call.Kind == CallLoad8 || call.Kind == CallStore4 || call.Kind == CallStore8) && call.Args[1].GetType().IsSigned()
 	l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, typ2: argTyp, pos: call.NamePos, arg: borrows, flag: flag})
 }

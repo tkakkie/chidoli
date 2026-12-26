@@ -20,10 +20,12 @@ const (
 
 // builtinParam is one parameter of a built-in. typ is the type a borrowed
 // argument is taken as (a ref []u8 takes an array or list too); nil means the
-// argument's own type.
+// argument's own type. isIndex marks a value argument whose signedness is
+// passed to execution as the instruction flag.
 type builtinParam struct {
-	mode argMode
-	typ  *Type
+	mode    argMode
+	typ     *Type
+	isIndex bool
 }
 
 // builtinInfo describes a built-in function. Its parameters decide the modes
@@ -47,6 +49,7 @@ var (
 	refF32s  = builtinParam{mode: argRef, typ: sliceF32Type}
 	mutF32s  = builtinParam{mode: argMut, typ: sliceF32Type}
 	value    = builtinParam{mode: argValue}
+	index    = builtinParam{mode: argValue, isIndex: true}
 )
 
 var builtinTable = map[CallKind]builtinInfo{
@@ -83,16 +86,16 @@ var builtinTable = map[CallKind]builtinInfo{
 	CallGet:           {name: "get", params: []builtinParam{refOwn, value}},
 	CallSet:           {name: "set", params: []builtinParam{mutOwn, value, value}},
 	CallRemove:        {name: "remove", params: []builtinParam{mutOwn, value}},
-	CallHandleAt:      {name: "handle_at", params: []builtinParam{refOwn, value}},
+	CallHandleAt:      {name: "handle_at", params: []builtinParam{refOwn, index}},
 	CallDot:           {name: "dot", params: values(2)},
 	CallCross:         {name: "cross", params: values(2)},
 	CallSqrt:          {name: "sqrt", params: values(1)},
 	CallAllocMap:      {name: "alloc_map", params: []builtinParam{mutArena, value}},
 	CallPut:           {name: "put", params: []builtinParam{mutOwn, value, value}},
-	CallLoad4:         {name: "load4", params: []builtinParam{refF32s, value}},
-	CallLoad8:         {name: "load8", params: []builtinParam{refF32s, value}},
-	CallStore4:        {name: "store4", params: []builtinParam{mutF32s, value, value}},
-	CallStore8:        {name: "store8", params: []builtinParam{mutF32s, value, value}},
+	CallLoad4:         {name: "load4", params: []builtinParam{refF32s, index}},
+	CallLoad8:         {name: "load8", params: []builtinParam{refF32s, index}},
+	CallStore4:        {name: "store4", params: []builtinParam{mutF32s, index, value}},
+	CallStore8:        {name: "store8", params: []builtinParam{mutF32s, index, value}},
 	CallAnyOf:         {name: "any_of", params: values(1)},
 	CallAllOf:         {name: "all_of", params: values(1)},
 	CallCountOf:       {name: "count_of", params: values(1)},
@@ -125,32 +128,37 @@ func builtinArg(call *CallExpr, i int) builtinParam {
 	return p
 }
 
+func paramArgMode(m ParamMode) argMode {
+	switch m {
+	case ModeNone, ModeMove:
+		return argValue
+	case ModeRef:
+		return argRef
+	case ModeMut:
+		return argMut
+	default:
+		panic(fmt.Sprintf("unexpected ParamMode: %d", m))
+	}
+}
+
+func callSignature(call *CallExpr) ([]Param, []*Type) {
+	switch call.Kind {
+	case CallUser:
+		return call.Fn.Params, call.Fn.ParamTypes
+	case CallExtern:
+		return call.Extern.Params, call.Extern.ParamTypes
+	default:
+		panic(fmt.Sprintf("unexpected CallKind for signature: %d", call.Kind))
+	}
+}
+
 // callArgMode is how argument i of a checked call is passed: to a parameter
 // with a mode or not, of a built-in too (6.20, 11.3).
 func callArgMode(call *CallExpr, i int) argMode {
 	switch call.Kind {
-	case CallUser:
-		switch m := call.Fn.Params[i].Mode; m {
-		case ModeNone, ModeMove:
-			return argValue
-		case ModeRef:
-			return argRef
-		case ModeMut:
-			return argMut
-		default:
-			panic(fmt.Sprintf("unexpected ParamMode: %d", m))
-		}
-	case CallExtern:
-		switch m := call.Extern.Params[i].Mode; m {
-		case ModeNone, ModeMove:
-			return argValue
-		case ModeRef:
-			return argRef
-		case ModeMut:
-			return argMut
-		default:
-			panic(fmt.Sprintf("unexpected ParamMode: %d", m))
-		}
+	case CallUser, CallExtern:
+		params, _ := callSignature(call)
+		return paramArgMode(params[i].Mode)
 	case CallConv:
 		return argValue
 	case CallUnresolved:

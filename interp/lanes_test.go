@@ -296,11 +296,14 @@ func TestLanesFloatPrecisionAndSpecials(t *testing.T) {
 func TestLanesLoadStoreUnsignedAndPoolMapSources(t *testing.T) {
 	t.Parallel()
 	// Unsigned u64 max must not overflow i + 4 or i + 8.
-	for _, call := range []string{
-		"let v = load4(xs, 18446744073709551615)",
-		"let v = load8(xs, 18446744073709551615)",
-		"store4(mut xs, 18446744073709551615, v4)",
-		"store8(mut xs, 18446744073709551615, v8)",
+	for _, tc := range []struct {
+		call string
+		pos  Pos
+	}{
+		{"let v = load4(xs, 18446744073709551615)", Pos{Line: 6, Col: 13}},
+		{"let v = load8(xs, 18446744073709551615)", Pos{Line: 6, Col: 13}},
+		{"store4(mut xs, 18446744073709551615, v4)", Pos{Line: 6, Col: 5}},
+		{"store8(mut xs, 18446744073709551615, v8)", Pos{Line: 6, Col: 5}},
 	} {
 		src := fmt.Sprintf(`fn main() {
     var xs: [8]f32 = zeroed()
@@ -309,10 +312,10 @@ func TestLanesLoadStoreUnsignedAndPoolMapSources(t *testing.T) {
     let idx: u64 = 18446744073709551615
     %s
 }
-`, strings.ReplaceAll(call, "18446744073709551615", "idx"))
+`, strings.ReplaceAll(tc.call, "18446744073709551615", "idx"))
 		_, stop := runLanesSrc(t, src)
-		if stop == nil || stop.Code != "R0201" {
-			t.Fatalf("%s: got stop %+v, want R0201", call, stop)
+		if stop == nil || stop.Code != "R0201" || stop.Pos != tc.pos {
+			t.Fatalf("%s: got stop %+v, want R0201 at %d:%d", tc.call, stop, tc.pos.Line, tc.pos.Col)
 		}
 	}
 

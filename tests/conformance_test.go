@@ -1016,6 +1016,11 @@ func reportMissingConformance(listFile string, kind implKind, missing []string, 
 	return nil
 }
 
+const maxOutputBytes int64 = 64 << 20 // 64 MiB per stream
+
+// errOutputLimit is wrapped by the error of a program that printed too much.
+var errOutputLimit = errors.New("output limit exceeded")
+
 type testRunner struct {
 	kind      implKind
 	bin       string
@@ -1023,6 +1028,7 @@ type testRunner struct {
 	cc        string
 	timeout   time.Duration
 	waitDelay time.Duration // 0 means processWaitDelay
+	maxOutput int64         // 0 means maxOutputBytes per stream
 	sanitize  sanitizeMode
 	env       []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
@@ -1313,6 +1319,24 @@ func waitOutput(ctx context.Context, ioDone <-chan struct{}, ioEnd *time.Time, w
 	}
 }
 
+func readStreamLimited(r io.Reader, limit int64, cancel func()) (string, bool, error) {
+	var buf bytes.Buffer
+	_, err := io.Copy(&buf, io.LimitReader(r, limit))
+	if err != nil {
+		return buf.String(), false, err
+	}
+	var extra [1]byte
+	n, err := r.Read(extra[:])
+	if n > 0 {
+		cancel()
+		return buf.String(), true, nil
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return buf.String(), false, err
+	}
+	return buf.String(), false, nil
+}
+
 func (r testRunner) execCmd(dir, name string, args ...string) execResult {
 	return r.execCmdEnv(dir, nil, name, args...)
 }
@@ -1325,6 +1349,10 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	waitDelay := r.waitDelay
 	if waitDelay <= 0 {
 		waitDelay = processWaitDelay
+	}
+	maxOut := r.maxOutput
+	if maxOut <= 0 {
+		maxOut = maxOutputBytes
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -1381,7 +1409,8 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	_ = outW.Close()
 	_ = errW.Close()
 
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr string
+	var outExceeded, errExceeded bool
 	var outCopyErr, errCopyErr error
 	var ioEnd time.Time
 	ioDone := make(chan struct{})
@@ -1390,11 +1419,11 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_, outCopyErr = io.Copy(&stdout, outR)
+			stdout, outExceeded, outCopyErr = readStreamLimited(outR, maxOut, cancel)
 		}()
 		go func() {
 			defer wg.Done()
-			_, errCopyErr = io.Copy(&stderr, errR)
+			stderr, errExceeded, errCopyErr = readStreamLimited(errR, maxOut, cancel)
 		}()
 		wg.Wait()
 		ioEnd = time.Now()
@@ -1425,8 +1454,12 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	_ = errR.Close()
 	<-ioDone
 
-	res.stdout, res.stderr = stdout.String(), stderr.String()
+	res.stdout, res.stderr = stdout, stderr
 	switch {
+	case outExceeded:
+		res.exitCode, res.startErr = -1, fmt.Errorf("%w: stdout has more than %d bytes", errOutputLimit, maxOut)
+	case errExceeded:
+		res.exitCode, res.startErr = -1, fmt.Errorf("%w: stderr has more than %d bytes", errOutputLimit, maxOut)
 	case timedOut:
 		res.timedOut, res.exitCode = true, -1
 	case waitExpired:
@@ -1452,6 +1485,8 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 		return errors.New(formatFailure(fmt.Sprintf("%s timed out after %s", phase, r.timeout), res, wantOut))
 	case errors.Is(res.startErr, exec.ErrWaitDelay):
 		return errors.New(formatFailure(phase+": a child held the output open after the command ended", res, wantOut))
+	case errors.Is(res.startErr, errOutputLimit):
+		return errors.New(formatFailure(fmt.Sprintf("%s: %v", phase, res.startErr), res, wantOut))
 	case res.startErr != nil:
 		return errors.New(formatFailure(fmt.Sprintf("%s failed to start: %v", phase, res.startErr), res, wantOut))
 	case res.exitCode != wantCode:
