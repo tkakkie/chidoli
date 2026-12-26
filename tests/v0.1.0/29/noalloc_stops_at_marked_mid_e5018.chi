@@ -1,0 +1,26 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 14 column 5
+@noalloc
+fn a_fn(a: mut Arena) {
+    b_fn(mut a)
+}
+
+fn b_fn(a: mut Arena) {
+    c_fn(mut a)
+}
+
+@noalloc
+fn c_fn(a: mut Arena) {
+    d_fn(mut a)
+}
+
+fn d_fn(a: mut Arena) {
+    let s: []i32 = alloc_zeroed(mut a, 1)
+    print(s.len)
+}
+
+fn main() {
+    arena a(256) {
+        a_fn(mut a)
+    }
+}

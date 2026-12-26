@@ -1,0 +1,7 @@
+// rule: 29.2, 29.3, 23.3, 17.1
+// expect: compile-error E5018 work.chi line 3 column 5
+import work
+
+fn main() {
+    work.grow()
+}

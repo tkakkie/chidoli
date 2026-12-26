@@ -1,0 +1,10 @@
+// rule: 30.1, 30.2, 5.15, 6.14, 11.2
+// expect: stop R0104 line 9 column 11
+type Wide = distinct i32
+
+fn main() {
+    let c = clock_ns() == 0
+    let w: Wide = select(c, 256, 0)
+    let raw: i32 = i32(w)
+    print(u8(raw))
+}

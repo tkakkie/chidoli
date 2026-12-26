@@ -1,0 +1,20 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 19 column 9
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    id: i32
+    cells: soa [3]Cell
+}
+
+fn mix(xs: mut []f32, cells: ref soa []Cell) {}
+
+fn main() {
+    var ps: soa [2]Chunk = zeroed()
+    let i: i64 = 0
+    let j: i64 = 1
+    mix(mut ps[i].cells.heat, ps[j].cells)
+}

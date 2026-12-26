@@ -147,7 +147,7 @@ func recordHead(source []byte) string {
 }
 
 // beforeFirstSuite is the version before the oldest one in suiteVersions.
-const beforeFirstSuite = "v0.0.5"
+const beforeFirstSuite = "v0.0.6"
 
 // versionBefore returns the record version immediately before version in
 // suiteVersions, or beforeFirstSuite for the oldest one, for building a record of an

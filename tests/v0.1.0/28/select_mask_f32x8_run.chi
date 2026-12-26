@@ -1,0 +1,79 @@
+// rule: 28.5, 10.1, 22.1
+// expect: run
+// stdout:
+// 1
+// 3
+// 4
+// -0
+// -5
+// 6
+// nan
+// 0
+// 2
+// 5
+// 4
+// -0
+// -2
+// 8
+// nan
+// 0
+// 2
+// 3
+// 4
+// -0
+// -2
+// 8
+// nan
+// 0
+// 1
+// 5
+// nan
+// 0
+// -5
+// 6
+// 7
+// -0
+// true
+// false
+// false
+// true
+// true
+// false
+// false
+// true
+// 2
+// 0
+// end
+fn show8(v: f32x8) {
+    for k in 0..8 {
+        print(v[k])
+    }
+}
+
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let nan: f32 = z / z
+    let a = load8([1.0, 5.0, nan, 0.0, -5.0, 6.0, 7.0, nz], 0)
+    let b = load8([2.0, 3.0, 4.0, nz, -2.0, 8.0, nan, 0.0], 0)
+    let none: boolx8 = zeroed()
+    let all: boolx8 = filled(true)
+
+    show8(select(a < b, a, b))
+    show8(select(a > b, a, b))
+    show8(select(none, a, b))
+    show8(select(all, a, b))
+
+    let z8: f32x8 = zeroed()
+    let m = load8([1.0, -1.0, 1.0, -1.0, 1.0, -1.0, 1.0, -1.0], 0) > z8
+    let m1 = load8([1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, -1.0], 0) > z8
+    let m2 = load8([-1.0, -1.0, 1.0, 1.0, -1.0, -1.0, 1.0, 1.0], 0) > z8
+    let ms = select(m, m1, m2)
+    for k in 0..8 {
+        print(ms[k])
+    }
+
+    let picked = select(zeroed(), a, b)
+    print(picked[0])
+    print(picked[7])
+}

@@ -1,0 +1,10 @@
+// rule: 28.3, 6.20
+// expect: compile-error E4021 line 9 column 10
+fn show(x: f32) {
+    print(x)
+}
+
+fn main() {
+    var v: f32x8 = zeroed()
+    show(mut v[0])
+}

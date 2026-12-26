@@ -1,0 +1,15 @@
+// rule: 29.2, 29.3, 24.1
+// expect: run
+// stdout:
+// 7
+// true
+// end
+@noalloc
+fn keep[T](x: T) -> T {
+    return copy(x)
+}
+
+fn main() {
+    print(keep(7))
+    print(keep(true))
+}

@@ -1,0 +1,4 @@
+@noalloc
+pub fn add_double(a: i64, b: i64) -> i64 {
+    return a + b * 2
+}

@@ -1,0 +1,12 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 6 column 9
+@noalloc
+fn f() {
+    if false {
+        arena a(64) {}
+    }
+}
+
+fn main() {
+    f()
+}

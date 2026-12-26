@@ -1,0 +1,6 @@
+// rule: 28.4, 6.1
+// expect: compile-error E4001 line 5 column 23
+fn main() {
+    var xs: [4]f32 = zeroed()
+    store4(mut xs, 0, 1.0)
+}

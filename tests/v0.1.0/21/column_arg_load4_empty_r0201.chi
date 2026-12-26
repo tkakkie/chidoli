@@ -1,0 +1,16 @@
+// rule: 21.10, 28.4, 11.2
+// expect: stop R0201 line 14 column 13
+// stdout:
+// 1
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [0]Dot = zeroed()
+    print(1)
+    let v = load4(ps.x, 0)
+    print(v[0])
+}

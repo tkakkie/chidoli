@@ -1,0 +1,14 @@
+// rule: 21.10, 6.20, 8.3
+// expect: compile-error E5003 line 13 column 13
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn add(xs: mut []f32, by: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    let fixed = copy(ps)
+    add(mut fixed.x, ps.vx)
+}

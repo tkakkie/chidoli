@@ -1,0 +1,33 @@
+// rule: 28.5, 22.5, 22.1, 12.4
+// expect: run
+// stdout:
+// 2
+// 1.41421354
+// 0
+// -0
+// inf
+// nan
+// nan
+// nan
+// 3.74339207e-23
+// 3
+// 0.5
+// 4
+// end
+fn show4(v: f32x4) {
+    for k in 0..4 {
+        print(v[k])
+    }
+}
+
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let inf: f32 = 1.0 / z
+    let ninf: f32 = -1.0 / z
+    let nan: f32 = z / z
+    let sub: f32 = 1.401298464324817e-45
+    show4(sqrt(load4([4.0, 2.0, 0.0, nz], 0)))
+    show4(sqrt(load4([inf, ninf, -1.0, nan], 0)))
+    show4(sqrt(load4([sub, 9.0, 0.25, 16.0], 0)))
+}

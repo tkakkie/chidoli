@@ -1,0 +1,18 @@
+// rule: 28.1, 28.3, 28.4, 28.5, 11.3, 5.5, 11.2
+// expect: stop R0401 line 10 column 9
+fn down(xs: ref []f32, v: f32x8, k: i64, n: i64) {
+    if n > 0 {
+        let w = load8(xs, 0)
+        let next = select(v > w, v, w)
+        if next[k] < 0.0 {
+            return
+        }
+        down(xs, next, k, n - 1)
+    }
+}
+
+fn main() {
+    let xs: [8]f32 = zeroed()
+    let v: f32x8 = zeroed()
+    down(xs, v, 0, 89957)
+}

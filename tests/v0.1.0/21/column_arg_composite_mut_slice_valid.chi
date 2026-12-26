@@ -1,0 +1,273 @@
+// rule: 21.10, 21.2, 6.20
+// expect: run
+// stdout:
+// 11
+// 22
+// 33
+// 1011
+// 2022
+// 3033
+// 41
+// 52
+// 63
+// 101
+// 102
+// 103
+// 201
+// 202
+// 203
+// 301
+// 302
+// 303
+// 14
+// 24
+// 34
+// 411
+// 0
+// 433
+// 511
+// -1
+// 533
+// 901
+// 902
+// 903
+// 12
+// 23
+// 34
+// 1021
+// 2032
+// 3043
+// 42
+// 53
+// 64
+// 111
+// 112
+// 113
+// 211
+// 212
+// 213
+// 311
+// 312
+// 313
+// 15
+// 25
+// 35
+// 421
+// 0
+// 443
+// 521
+// -1
+// 543
+// 911
+// 912
+// 913
+// end
+struct Padded {
+    tag: u8
+    val: i32
+    tail: u8
+}
+
+union Tag {
+    Empty
+    Code(i32)
+}
+
+struct Rec {
+    lead: u8
+    pad: Padded
+    arr: [3]u16
+    mat: [2][2]i16
+    tag: Tag
+    opt: Option[i32]
+    trail: i64
+}
+
+fn mut_padded(xs: mut []Padded, by: i32) {
+    for i in 0..xs.len {
+        xs[i].tag += u8(by)
+        xs[i].val += by * 10
+        xs[i].tail += u8(by)
+    }
+}
+
+fn mut_arr(xs: mut [][3]u16, by: u16) {
+    for i in 0..xs.len {
+        xs[i][0] += by
+        xs[i][1] += by
+        xs[i][2] += by
+    }
+}
+
+fn mut_mat(xs: mut [][2][2]i16, by: i16) {
+    for i in 0..xs.len {
+        xs[i][1][1] += by
+    }
+}
+
+fn mut_tag(xs: mut []Tag, by: i32) {
+    for i in 0..xs.len {
+        match xs[i] {
+            Tag.Empty {}
+            Tag.Code(v) {
+                xs[i] = Tag.Code(v + by)
+            }
+        }
+    }
+}
+
+fn mut_opt(xs: mut []Option[i32], by: i32) {
+    for i in 0..xs.len {
+        match xs[i] {
+            Some(v) {
+                xs[i] = Some(v + by)
+            }
+            None {}
+        }
+    }
+}
+
+fn print_tag(t: Tag) {
+    match t {
+        Tag.Empty {
+            print(0)
+        }
+        Tag.Code(v) {
+            print(v)
+        }
+    }
+}
+
+fn print_opt(o: Option[i32]) {
+    match o {
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(-1)
+        }
+    }
+}
+
+fn main() {
+    var ps: soa [3]Rec = zeroed()
+    ps[0].lead = 1
+    ps[1].lead = 2
+    ps[2].lead = 3
+    ps[0].pad = Padded{tag: 10, val: 1001, tail: 40}
+    ps[1].pad = Padded{tag: 21, val: 2012, tail: 51}
+    ps[2].pad = Padded{tag: 32, val: 3023, tail: 62}
+    ps[0].arr = [91, 92, 93]
+    ps[1].arr = [191, 192, 193]
+    ps[2].arr = [291, 292, 293]
+    ps[0].mat = [[1, 2], [3, 4]]
+    ps[1].mat = [[11, 12], [13, 14]]
+    ps[2].mat = [[21, 22], [23, 24]]
+    ps[0].tag = Tag.Code(401)
+    ps[1].tag = Tag.Empty
+    ps[2].tag = Tag.Code(423)
+    ps[0].opt = Some(501)
+    ps[1].opt = None
+    ps[2].opt = Some(523)
+    ps[0].trail = 901
+    ps[1].trail = 902
+    ps[2].trail = 903
+
+    mut_padded(mut ps.pad, 1)
+    mut_arr(mut ps.arr, 10)
+    mut_mat(mut ps.mat, 10)
+    mut_tag(mut ps.tag, 10)
+    mut_opt(mut ps.opt, 10)
+
+    assert(ps[0].lead == 1)
+    assert(ps[1].lead == 2)
+    assert(ps[2].lead == 3)
+    for i in 0..ps.len {
+        print(ps[i].pad.tag)
+    }
+    for i in 0..ps.len {
+        print(ps[i].pad.val)
+    }
+    for i in 0..ps.len {
+        print(ps[i].pad.tail)
+    }
+    for i in 0..ps.len {
+        for j in 0..3 {
+            print(ps[i].arr[j])
+        }
+    }
+    for i in 0..ps.len {
+        print(ps[i].mat[1][1])
+    }
+    for i in 0..ps.len {
+        print_tag(ps[i].tag)
+    }
+    for i in 0..ps.len {
+        print_opt(ps[i].opt)
+    }
+    for i in 0..ps.len {
+        print(ps[i].trail)
+    }
+
+    // Arena-backed column slice.
+    arena a(1024) {
+        var sl: soa []Rec = alloc_zeroed(mut a, 3)
+        sl[0].lead = 4
+        sl[1].lead = 5
+        sl[2].lead = 6
+        sl[0].pad = Padded{tag: 10, val: 1001, tail: 40}
+        sl[1].pad = Padded{tag: 21, val: 2012, tail: 51}
+        sl[2].pad = Padded{tag: 32, val: 3023, tail: 62}
+        sl[0].arr = [91, 92, 93]
+        sl[1].arr = [191, 192, 193]
+        sl[2].arr = [291, 292, 293]
+        sl[0].mat = [[1, 2], [3, 4]]
+        sl[1].mat = [[11, 12], [13, 14]]
+        sl[2].mat = [[21, 22], [23, 24]]
+        sl[0].tag = Tag.Code(401)
+        sl[1].tag = Tag.Empty
+        sl[2].tag = Tag.Code(423)
+        sl[0].opt = Some(501)
+        sl[1].opt = None
+        sl[2].opt = Some(523)
+        sl[0].trail = 911
+        sl[1].trail = 912
+        sl[2].trail = 913
+
+        mut_padded(mut sl.pad, 2)
+        mut_arr(mut sl.arr, 20)
+        mut_mat(mut sl.mat, 11)
+        mut_tag(mut sl.tag, 20)
+        mut_opt(mut sl.opt, 20)
+
+        assert(sl[0].lead == 4)
+        assert(sl[1].lead == 5)
+        assert(sl[2].lead == 6)
+        for i in 0..sl.len {
+            print(sl[i].pad.tag)
+        }
+        for i in 0..sl.len {
+            print(sl[i].pad.val)
+        }
+        for i in 0..sl.len {
+            print(sl[i].pad.tail)
+        }
+        for i in 0..sl.len {
+            for j in 0..3 {
+                print(sl[i].arr[j])
+            }
+        }
+        for i in 0..sl.len {
+            print(sl[i].mat[1][1])
+        }
+        for i in 0..sl.len {
+            print_tag(sl[i].tag)
+        }
+        for i in 0..sl.len {
+            print_opt(sl[i].opt)
+        }
+        for i in 0..sl.len {
+            print(sl[i].trail)
+        }
+    }
+}

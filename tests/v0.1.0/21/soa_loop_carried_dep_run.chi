@@ -1,0 +1,31 @@
+// rule: 21.9
+// expect: run
+// stdout:
+// 3
+// 66
+// 2080
+// end
+struct P {
+    x: f32
+    y: f32
+}
+
+fn prefix(ps: mut soa []P) {
+    for i in 1..ps.len {
+        ps[i].x = ps[i - 1].x + ps[i].y
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var ps: soa []P = alloc_zeroed(mut a, 64)
+        ps[0].x = 1.0
+        for i in 0..64 {
+            ps[i].y = f32(i + 1)
+        }
+        prefix(mut ps)
+        print(ps[1].x)
+        print(ps[10].x)
+        print(ps[63].x)
+    }
+}

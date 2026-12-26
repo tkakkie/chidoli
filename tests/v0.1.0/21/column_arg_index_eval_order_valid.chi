@@ -1,0 +1,95 @@
+// rule: 21.10, 6.17, 6.21
+// expect: run
+// stdout:
+// 101
+// 102
+// 103
+// 104
+// 61.5
+// 62.5
+// 63.5
+// 7
+// 8
+// 9
+// 1.5
+// 4.5
+// 14.5
+// 201
+// 202
+// 203
+// 204
+// 187.5
+// end
+struct Cell {
+    heat: f32
+    kind: u8
+}
+
+struct Chunk {
+    cells: soa [3]Cell
+}
+
+fn pick_row(mark: i32, idx: i64) -> i64 {
+    print(mark)
+    return idx
+}
+
+fn pick_col(mark: i32, idx: i64) -> i64 {
+    print(mark)
+    return idx
+}
+
+fn delta_val(mark: i32, v: f32) -> f32 {
+    print(mark)
+    return v
+}
+
+fn warm(xs: mut []f32, by: f32) {
+    print(104)
+    for i in 0..xs.len {
+        xs[i] += by
+    }
+}
+
+fn check_sum(xs: ref []f32, mark: i32) {
+    print(mark)
+    var sum: f32 = 0.0
+    for i in 0..xs.len {
+        sum += xs[i]
+    }
+    print(sum)
+}
+
+fn main() {
+    var grid: [2]soa [2]Chunk = zeroed()
+
+    grid[0][0].cells[0] = Cell{heat: 1.5, kind: 1}
+    grid[0][0].cells[1] = Cell{heat: 2.5, kind: 2}
+    grid[0][0].cells[2] = Cell{heat: 3.5, kind: 3}
+
+    grid[0][1].cells[0] = Cell{heat: 4.5, kind: 4}
+    grid[0][1].cells[1] = Cell{heat: 5.5, kind: 5}
+    grid[0][1].cells[2] = Cell{heat: 6.5, kind: 6}
+
+    grid[1][0].cells[0] = Cell{heat: 11.5, kind: 7}
+    grid[1][0].cells[1] = Cell{heat: 12.5, kind: 8}
+    grid[1][0].cells[2] = Cell{heat: 13.5, kind: 9}
+
+    grid[1][1].cells[0] = Cell{heat: 14.5, kind: 10}
+    grid[1][1].cells[1] = Cell{heat: 15.5, kind: 11}
+    grid[1][1].cells[2] = Cell{heat: 16.5, kind: 12}
+
+    warm(mut grid[pick_row(101, 1)][pick_col(102, 0)].cells.heat, delta_val(103, 50.0))
+
+    print(grid[1][0].cells[0].heat)
+    print(grid[1][0].cells[1].heat)
+    print(grid[1][0].cells[2].heat)
+    print(grid[1][0].cells[0].kind)
+    print(grid[1][0].cells[1].kind)
+    print(grid[1][0].cells[2].kind)
+    print(grid[0][0].cells[0].heat)
+    print(grid[0][1].cells[0].heat)
+    print(grid[1][1].cells[0].heat)
+
+    check_sum(grid[pick_row(201, 1)][pick_col(202, 0)].cells.heat, i32(delta_val(203, 204.0)))
+}

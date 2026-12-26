@@ -1,0 +1,6 @@
+// rule: 28.4, 7.4
+// expect: compile-error E4017 line 5 column 5
+fn main() {
+    let xs: [4]f32 = zeroed()
+    load4(xs, 0)
+}

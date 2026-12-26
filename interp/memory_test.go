@@ -219,7 +219,7 @@ func TestLoadUnreadableDirectory(t *testing.T) {
 // allocate per boolean, float or integer value.
 func TestCheckRecordNoValueAllocs(t *testing.T) {
 	var buf bytes.Buffer
-	buf.WriteString("chidoli-record v0.0.7\nprogram " + strings.Repeat("0", 64) + "\n")
+	buf.WriteString("chidoli-record v0.1.0\nprogram " + strings.Repeat("0", 64) + "\n")
 	for range 10000 {
 		buf.WriteString("call f true false 0x3f800000 0x3ff0000000000000 -42 18446744073709551615 #7 none = nan\n")
 	}
@@ -235,7 +235,7 @@ func TestCheckRecordNoValueAllocs(t *testing.T) {
 	}
 	// Verify invalid forms are still rejected.
 	for _, bad := range []string{"0x7fc00000", "0x3F800000", "0x7ff8000000000000", "-0", "#0", "#9223372036854775808", "18446744073709551616", "-9223372036854775809"} {
-		rec := "chidoli-record v0.0.7\nprogram " + strings.Repeat("0", 64) + "\ncall f " + bad + " =\n"
+		rec := "chidoli-record v0.1.0\nprogram " + strings.Repeat("0", 64) + "\ncall f " + bad + " =\n"
 		if _, err := checkRecord(strings.NewReader(rec)); err == nil {
 			t.Fatalf("checkRecord accepted invalid value %q", bad)
 		}

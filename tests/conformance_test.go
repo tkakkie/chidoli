@@ -20,8 +20,8 @@ import (
 
 // suiteVersions lists the versions in the tree, the current one last.
 var suiteVersions = []string{
-	"v0.0.6",
 	"v0.0.7",
+	"v0.1.0",
 }
 
 // currentVersion is the newest version in suiteVersions. The compiler may still
