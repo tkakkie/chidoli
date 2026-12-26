@@ -1863,6 +1863,7 @@ func TestRunnerExecOutputLimit(t *testing.T) {
 	// A program that never stops printing is ended long before its time is over.
 	for _, script := range []string{
 		`while :; do echo 0123456789abcdef; done`,
+		`while :; do echo 0123456789abcdef >&2; done`,
 		`while :; do echo 0123456789abcdef; echo 0123456789abcdef >&2; done`,
 	} {
 		slow := testRunner{timeout: time.Minute, waitDelay: time.Second, maxOutput: 16}
