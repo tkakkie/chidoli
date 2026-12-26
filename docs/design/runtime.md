@@ -65,8 +65,10 @@ Even without a GC, reallocation, page faults and lock contention cause
 variation. Frame memory is allocated up front and reused. Since v0.0.7 the
 mark `@noalloc` before a function forbids taking memory from the system or an
 arena, in it and in everything it calls. For a C function the mark is a promise
-that nothing checks. The stack, and what the runtime needs for `print`, a stop
-or a record, do not count (29.2 to 29.5).
+that nothing checks, and the guarantee for its callers holds only if it is kept.
+Not counted are the stack and what the runtime, the C library and the operating
+system need for `print`, `clock_ns`, a stop, `--record` and `--replay` (29.2 to
+29.5).
 
 ## Handles and pools
 

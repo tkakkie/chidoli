@@ -58,11 +58,14 @@ and `fn(mut Player)`.
 Because a borrow lives only for the duration of a call, checking is
 completed within a single statement (8.7). One exception from v0.0.4: a range
 `for` whose end reads `p.rows.len` holds the rows of pool `p` for its whole
-body, where `insert` and `remove` on `p`, and passing `p` or a place that
-contains it as `mut`, are errors; reading and writing `p.rows[i]` and passing
-`mut p.rows` are not (`syntax-v0.0.4-rules.md`). A map in such a loop is held in
-the same way against `put`, `remove` and `clear` (25.5). Views come only from
-allocation, or, for the length of a call, from an argument such as an array, the
+body. There, `insert` and `remove` on `p` are errors, and so is passing `p` or a
+place that contains it as `mut` to a function declared in the program; `set` on
+`p`, reading and writing `p.rows[i]` and passing `mut p.rows` are not (8.8). A
+range `for` whose end reads `m.keys.len` or `m.values.len` holds the rows of map
+`m`: there, `put`, `remove` and `clear` on `m`, and passing `mut m` to a function
+declared in the program, are errors; passing `mut m.values` is not (25.5).
+
+Views come only from allocation, or, for the length of a call, from an argument such as an array, the
 rows of a pool or a column (21.10). They can be neither copied nor sub-sliced,
 so different local variables refer to different memory; two `ref` parameters
 may share it. String literals are the exception: they may
@@ -161,7 +164,7 @@ to `set` on a pool.
    `alloc_list` makes an empty list, whose unused capacity cannot be read, and
    `copy_string` makes a complete string.
 8. `alloc_zeroed` gives each element the value `zeroed()`. A union is then its
-   first case, whose tag is 0, with a zeroed payload (5.5).
+   first case (5.16), whose tag is 0 (5.5), with a zeroed payload if it has one.
 
 Implementation: record the scope depth of each view, and after type checking
 look for three things: views in structs, overlapping argument paths, and
