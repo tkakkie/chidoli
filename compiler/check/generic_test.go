@@ -375,6 +375,32 @@ func TestGenericLayoutUnknownSize(t *testing.T) {
 	}
 }
 
+// The error for Pair is reported only after the layout of G (13.3).
+func TestGenericLayoutUnsizedDeclaration(t *testing.T) {
+	for _, tc := range []struct{ kind, unknown, large string }{
+		{"struct", "a: Holder", "b: [2]T"},
+		{"struct", "a: Option[Holder]", "b: [2]T"},
+		{"union", "A(Holder)", "B([2]T)"},
+	} {
+		for i, members := range [][2]string{{tc.unknown, tc.large}, {tc.large, tc.unknown}} {
+			for _, holder := range []string{"struct Holder {\n    p: Pair[[9000000]u8]\n}\n\n", "union Holder {\n    P(Pair[[9000000]u8])\n}\n\n"} {
+				t.Run(fmt.Sprintf("%s/%s/%d/%s", tc.kind, tc.unknown, i, holder[:5]), func(t *testing.T) {
+					generic := fmt.Sprintf("%s G[T] {\n    %s\n    %s\n}\n\n", tc.kind, members[0], members[1])
+					pair := "struct Pair[T] {\n    x: [2]T\n}\n\n"
+					use := "fn f(g: ref G[[16777215]u8]) {}\n\nfn main() {}\n"
+					for _, source := range []string{pair + holder + generic + use, generic + holder + pair + use} {
+						_, ds := analyzeAll(parse(t, source))
+						if ds == nil || ds.Code != "E4012" || len(ds.Rest) != 0 ||
+							!strings.Contains(strings.Split(source, "\n")[ds.Line-1], "Pair[[") {
+							t.Fatalf("want only E4012 at the use of Pair, got %+v\n%s", ds, source)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestGenericLayoutStopsOnStorageError(t *testing.T) {
 	source := branchingTypes(16) + "struct Top[T] {\n    bad: [2]T\n    other: S0[T]\n}\n\n" +
 		"fn f(x: ref Top[[9000000]u8]) {}\n\nfn main() {}\n"
