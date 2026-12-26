@@ -72,8 +72,9 @@ static inline DotCols alloc_zeroed_dots(Arena *a, int64_t n) {
         return empty;
     }
     int64_t start = align_up(a->used, (int64_t)_Alignof(float));
-    int64_t size = n * 4 * (int64_t)sizeof(float);
-    if (start > a->cap || size > a->cap - start) stop_now();
+    int64_t elem_size = 4 * (int64_t)sizeof(float);
+    if (start > a->cap || n > (a->cap - start) / elem_size) stop_now();
+    int64_t size = n * elem_size;
     a->used = start + size;
     unsigned char *p = a->base + start;
     memset(p, 0, (size_t)size);
@@ -377,10 +378,16 @@ static void *bench_main(void *arg) {
     Arena mem = {buf, cap_bytes, 0};
     DotCols ps = alloc_zeroed_dots(&mem, COUNT);
 
-    float *x_c = (float *)(void *)(ps.p + 0);
-    float *y_c = (float *)(void *)(ps.p + ps.len * (int64_t)sizeof(float));
-    float *vx_c = (float *)(void *)(ps.p + ps.len * 2 * (int64_t)sizeof(float));
-    float *vy_c = (float *)(void *)(ps.p + ps.len * 3 * (int64_t)sizeof(float));
+    float *x_c = NULL;
+    float *y_c = NULL;
+    float *vx_c = NULL;
+    float *vy_c = NULL;
+    if (ps.len > 0) {
+        x_c = (float *)(void *)(ps.p + 0);
+        y_c = (float *)(void *)(ps.p + ps.len * (int64_t)sizeof(float));
+        vx_c = (float *)(void *)(ps.p + ps.len * 2 * (int64_t)sizeof(float));
+        vy_c = (float *)(void *)(ps.p + ps.len * 3 * (int64_t)sizeof(float));
+    }
 
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < ps.len; i++) {

@@ -53,6 +53,11 @@ func TestParseFrontEnd(t *testing.T) {
 		{"missing B/op", strings.Replace(feOutput, "29795041 B/op", "29795041 X/op", 1)},
 		{"reported twice", feOutput + "BenchmarkFrontEnd/Program/1000-10 40 3100000 ns/op 3000000 B/op\n"},
 		{"bad value", strings.Replace(feOutput, "31684483 ns/op", "fast ns/op", 1)},
+		{"duplicate ns/op before B/op", strings.Replace(feOutput, "31684483 ns/op", "31684483 ns/op 31684484 ns/op", 1)},
+		{"duplicate ns/op after B/op", strings.Replace(feOutput, "29795041 B/op", "29795041 B/op 31684484 ns/op", 1)},
+		{"duplicate ns/op starting with zero", strings.Replace(feOutput, "31684483 ns/op", "0 ns/op 31684483 ns/op", 1)},
+		{"duplicate B/op after ns/op", strings.Replace(feOutput, "29795041 B/op", "29795041 B/op 29795042 B/op", 1)},
+		{"duplicate B/op before and after ns/op", strings.Replace(feOutput, "31684483 ns/op", "29795042 B/op 31684483 ns/op", 1)},
 	} {
 		if _, err := parseFrontEnd([]byte(tc.out)); err == nil {
 			t.Errorf("%s: no error", tc.name)
@@ -732,9 +737,11 @@ func TestFrontEndResults(t *testing.T) {
 		t.Fatalf("exit code %d, want 1", code)
 	}
 	status := map[string]string{}
+	foundItem := false
 	for _, it := range items {
 		status[it.Name] = it.Status
 		if it.Name == "1: Front end (Program/1000)" {
+			foundItem = true
 			// Sorted 100,000, 200,000, 250,000, 500,000: median 225,000;
 			// quartiles 175,000 and 312,500.
 			if it.Median != 225000 || it.IQR != 137500 {
@@ -742,13 +749,23 @@ func TestFrontEndResults(t *testing.T) {
 			}
 		}
 	}
+	if !foundItem {
+		t.Fatal("missing JSON item 1: Front end (Program/1000)")
+	}
 	if status["1: Front-end time linearity (max growth/r)"] != "miss" || status["1: Front-end bytes linearity (max growth/r)"] != "pass" {
 		t.Fatalf("statuses %v", status)
 	}
+	foundRow := false
 	for _, r := range rows {
-		if r.item == "1: Front end (Program/1000)" && (r.median != "225000 lines/s" || r.iqr != "137500 lines/s") {
-			t.Errorf("row %+v, want median 225000 lines/s and IQR 137500 lines/s", r)
+		if r.item == "1: Front end (Program/1000)" {
+			foundRow = true
+			if r.median != "225000 lines/s" || r.iqr != "137500 lines/s" {
+				t.Errorf("row %+v, want median 225000 lines/s and IQR 137500 lines/s", r)
+			}
 		}
+	}
+	if !foundRow {
+		t.Fatal("missing report row 1: Front end (Program/1000)")
 	}
 
 	// The allocated bytes of every sub-benchmark are recorded without a

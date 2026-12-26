@@ -284,6 +284,7 @@ func TestParseArgs(t *testing.T) {
 	}{
 		{"default", nil, cliConfig{runs: 1}},
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
+		{"runs max", []string{"-runs", "1000"}, cliConfig{runs: 1000}},
 		{"accept", []string{"-accept"}, cliConfig{runs: defaultRuns, accept: true}},
 		{"only", []string{"-only", "sprites"}, cliConfig{runs: 1, only: "sprites"}},
 		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json"}},
@@ -312,6 +313,7 @@ func TestParseArgs(t *testing.T) {
 		{"accept with offset", []string{"-accept", "-offset", "1"}},
 		{"runs zero", []string{"-runs", "0"}},
 		{"runs negative", []string{"-runs", "-2"}},
+		{"runs above max", []string{"-runs", "1001"}},
 		{"extra arg", []string{"extra"}},
 		{"unknown flag", []string{"-bogus"}},
 	}
@@ -763,16 +765,20 @@ func TestEvaluateAcceptInputRefusals(t *testing.T) {
 }
 
 func TestExtractRatiosRefusals(t *testing.T) {
+	validPlaces := [numPlaces]float64{100, 100, 100, 100}
 	cases := []struct {
 		name      string
+		chidoli   float64
 		checked   float64
 		unchecked float64
 		wantSub   string
 	}{
-		{"checked zero", 0, 100, "(checked=0"},
-		{"checked negative", -5, 100, "(checked=-5"},
-		{"unchecked zero", 100, 0, "unchecked=0"},
-		{"unchecked negative", 100, -5, "unchecked=-5"},
+		{"chidoli zero", 0, 100, 100, "chidoli=0"},
+		{"chidoli negative", -5, 100, 100, "chidoli=-5"},
+		{"checked zero", 100, 0, 100, "checked=0"},
+		{"checked negative", 100, -5, 100, "checked=-5"},
+		{"unchecked zero", 100, 100, 0, "unchecked=0"},
+		{"unchecked negative", 100, 100, -5, "unchecked=-5"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -780,9 +786,9 @@ func TestExtractRatiosRefusals(t *testing.T) {
 				{
 					spec: workloadSpec{name: "particles_aos"},
 					stats: [3]versionStats{
-						{figure: 100},
-						{figure: tc.checked},
-						{figure: tc.unchecked},
+						{figure: tc.chidoli, placeMedians: validPlaces},
+						{figure: tc.checked, placeMedians: validPlaces},
+						{figure: tc.unchecked, placeMedians: validPlaces},
 					},
 				},
 			}
@@ -795,6 +801,38 @@ func TestExtractRatiosRefusals(t *testing.T) {
 				t.Fatalf("error %q must name workload particles_aos and %q", msg, tc.wantSub)
 			}
 		})
+	}
+
+	for v := 0; v < 3; v++ {
+		for _, bad := range []struct {
+			name string
+			val  float64
+		}{
+			{"zero", 0},
+			{"negative", -1},
+		} {
+			t.Run(versionNames[v]+" place median "+bad.name, func(t *testing.T) {
+				res := []workloadResult{
+					{
+						spec: workloadSpec{name: "particles_aos"},
+						stats: [3]versionStats{
+							{figure: 100, placeMedians: validPlaces},
+							{figure: 100, placeMedians: validPlaces},
+							{figure: 100, placeMedians: validPlaces},
+						},
+					},
+				}
+				res[0].stats[v].placeMedians[2] = bad.val
+				_, err := extractRatios(res)
+				if err == nil {
+					t.Fatalf("extractRatios(%s place=%v) succeeded, want error", versionNames[v], bad.val)
+				}
+				msg := err.Error()
+				if !strings.Contains(msg, "particles_aos") || !strings.Contains(msg, versionNames[v]) {
+					t.Fatalf("error %q must name workload particles_aos and %q", msg, versionNames[v])
+				}
+			})
+		}
 	}
 }
 
@@ -1089,6 +1127,12 @@ func TestMainArgs(t *testing.T) {
 			args:       []string{"-nonsense"},
 			wantCode:   2,
 			wantStderr: []string{"-nonsense", usageLine},
+		},
+		{
+			name:       "runs above max",
+			args:       []string{"-runs", "1001"},
+			wantCode:   2,
+			wantStderr: []string{"-runs must be between 1 and 1000", usageLine},
 		},
 		{
 			name:       "unknown workload",
