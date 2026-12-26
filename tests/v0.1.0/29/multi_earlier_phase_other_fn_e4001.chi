@@ -1,0 +1,16 @@
+// rule: 29.3, 17.1, 13.3
+// expect: compile-error E4001 line 9 column 18
+@noalloc
+fn first() {
+    arena a(64) {}
+}
+
+fn second() {
+    let x: i32 = true
+    print(x)
+}
+
+fn main() {
+    first()
+    second()
+}

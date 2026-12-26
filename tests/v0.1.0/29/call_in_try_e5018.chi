@@ -1,0 +1,21 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 10 column 13
+fn find() -> Option[i64] {
+    arena a(64) {}
+    return Some(1)
+}
+
+@noalloc
+fn f() -> Option[i64] {
+    let n = find()?
+    return Some(n + 1)
+}
+
+fn main() {
+    match f() {
+        Some(n) {
+            print(n)
+        }
+        None {}
+    }
+}

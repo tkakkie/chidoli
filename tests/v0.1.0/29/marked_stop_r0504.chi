@@ -1,0 +1,14 @@
+// rule: 29.2, 29.5, 10.6, 11.2
+// expect: stop R0504 line 5 column 5
+@noalloc
+fn push_one(xs: mut List[i64], v: i64) {
+    append(mut xs, v)
+}
+
+fn main() {
+    arena storage(64) {
+        var xs: List[i64] = alloc_list(mut storage, 1)
+        push_one(mut xs, 10)
+        push_one(mut xs, 20)
+    }
+}

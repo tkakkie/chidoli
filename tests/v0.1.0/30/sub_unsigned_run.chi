@@ -1,0 +1,38 @@
+// rule: 30.1, 30.2, 6.5
+// expect: run
+// stdout:
+// 0
+// 255
+// 1
+// 65535
+// 2
+// 4294967295
+// 3
+// 18446744073709551615
+// end
+fn main() {
+    for t in 0..2 {
+        let low = t == 0
+        let a8: u8 = select(low, 10, 255)
+        let b8: u8 = select(low, 10, 0)
+        print(a8 - b8)
+    }
+    for t in 0..2 {
+        let low = t == 0
+        let a16: u16 = select(low, 100, 65535)
+        let b16: u16 = select(low, 99, 0)
+        print(a16 - b16)
+    }
+    for t in 0..2 {
+        let low = t == 0
+        let a32: u32 = select(low, 1000, 4294967295)
+        let b32: u32 = select(low, 998, 0)
+        print(a32 - b32)
+    }
+    for t in 0..2 {
+        let low = t == 0
+        let a64: u64 = select(low, 10000, 18446744073709551615)
+        let b64: u64 = select(low, 9997, 0)
+        print(a64 - b64)
+    }
+}

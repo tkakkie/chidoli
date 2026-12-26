@@ -1,0 +1,6 @@
+// rule: 28.2, 6.4
+// expect: compile-error E4002 line 5 column 15
+fn main() {
+    let m: boolx4 = zeroed()
+    let r = m + m
+}

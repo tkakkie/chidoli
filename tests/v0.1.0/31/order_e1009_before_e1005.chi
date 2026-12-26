@@ -1,0 +1,6 @@
+// rule: 31.1, 2.13, 13.3, 17.1
+// expect: compile-error E1009 line 4 column 13
+fn main() {
+    let x = ''
+    let y = 1;
+}

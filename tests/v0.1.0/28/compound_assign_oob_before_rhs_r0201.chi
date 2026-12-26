@@ -1,0 +1,19 @@
+// rule: 28.2, 6.18
+// expect: stop R0201 line 18 column 8
+// stdout:
+// 1
+// end
+fn bad_idx() -> i64 {
+    print(1)
+    return 5
+}
+
+fn rhs() -> f32x4 {
+    print(2)
+    return filled(1.0)
+}
+
+fn main() {
+    var arr: [2]f32x4 = [filled(1.0), filled(2.0)]
+    arr[bad_idx()] += rhs()
+}

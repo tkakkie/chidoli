@@ -1,0 +1,13 @@
+// rule: 21.10
+// expect: compile-error E4005 line 11 column 21
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    arena a(128) {
+        var sl: soa []Dot = alloc_zeroed(mut a, 3)
+        let xs = sl.x
+    }
+}

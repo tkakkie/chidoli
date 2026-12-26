@@ -1,0 +1,33 @@
+// rule: 28.4, 6.20, 10.5
+// expect: run
+// stdout:
+// 1
+// 4
+// 3
+// 6
+// 1
+// 2
+// 9
+// 8
+// 7
+// 6
+// end
+fn main() {
+    arena a(64) {
+        var s: []f32 = alloc_zeroed(mut a, 6)
+        for i in 0..6 {
+            s[i] = f32(i + 1)
+        }
+        let first = load4(s, 0)
+        print(first[0])
+        print(first[3])
+        let last = load4(s, 2)
+        print(last[0])
+        print(last[3])
+        let patch = load4([9.0, 8.0, 7.0, 6.0], 0)
+        store4(mut s, 2, patch)
+        for i in 0..6 {
+            print(s[i])
+        }
+    }
+}

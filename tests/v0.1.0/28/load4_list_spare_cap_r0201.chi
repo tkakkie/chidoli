@@ -1,0 +1,12 @@
+// rule: 28.4, 11.2
+// expect: stop R0201 line 9 column 17
+fn main() {
+    arena a(64) {
+        var xs: List[f32] = alloc_list(mut a, 8)
+        for i in 0..3 {
+            append(mut xs, f32(i))
+        }
+        let v = load4(xs, 0)
+        print(v[0])
+    }
+}

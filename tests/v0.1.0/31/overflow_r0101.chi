@@ -1,0 +1,5 @@
+// rule: 31.3, 6.5, 11.2
+// expect: stop R0101 line 4 column 15
+fn main() {
+    print('z' + 134)
+}

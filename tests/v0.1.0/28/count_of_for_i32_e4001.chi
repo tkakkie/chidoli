@@ -1,0 +1,6 @@
+// rule: 28.5, 7.1
+// expect: compile-error E4001 line 5 column 18
+fn main() {
+    let m: boolx4 = zeroed()
+    let n: i32 = count_of(m)
+}

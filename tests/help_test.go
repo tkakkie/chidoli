@@ -19,9 +19,9 @@ const (
 )
 
 // helpAlwaysDue lists the codes of which every trigger has a row in 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7 or 29.6.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6 or 31.4.
 var helpAlwaysDue = map[string]bool{
-	"E1005": true, "E1006": true,
+	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true,
 	"E3003": true, "E3004": true, "E3008": true, "E3010": true, "E3011": true,
 	"E4021": true, "E4026": true, "E4028": true,
@@ -32,7 +32,7 @@ var helpAlwaysDue = map[string]bool{
 // helpPartialCodes lists the codes for which the help tables have one or more
 // triggers, but not every error with that code requires a help line.
 var helpPartialCodes = map[string]bool{
-	"E1003": true, "E1004": true, "E1008": true,
+	"E1001": true, "E1003": true, "E1004": true, "E1008": true,
 	"E2001": true, "E2006": true,
 	"E3005": true,
 	"E4001": true, "E4002": true, "E4003": true, "E4005": true, "E4009": true, "E4020": true, "E4022": true, "E4024": true,
@@ -45,6 +45,10 @@ var helpPartialCodes = map[string]bool{
 // used instead. Grouped by trigger. Paths without a version prefix apply to
 // every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
+	// E1001: non-ASCII character (other than BOM) in a closed byte literal (31.4)
+	"31/char_and_non_ascii_e1001.chi":         true,
+	"31/closed_non_ascii_e1001.chi":           true,
+	"31/wrong_escape_and_non_ascii_e1001.chi": true,
 	// E4005: a column that is no whole argument for a slice (21.7)
 	"21/column_arg_generic_mut_t_e4005.chi":       true,
 	"21/column_arg_generic_ref_t_e4005.chi":       true,
@@ -108,8 +112,8 @@ var helpDueEntries = map[string]bool{
 	"22/swizzle_field_assign_target_e5008.chi":     true,
 	"22/vec_swizzle_soa_assign_e5008.chi":          true,
 	"21/soa_slice_escape_param_no_mode_e4020.chi":  true,
-	// E4005: ps.f as a value (21.7, 21.10; v0.0.7 only)
-	"v0.0.7/21/soa_column_whole_access_e4005.chi": true,
+	// E4005: ps.f as a value (21.7, 21.10)
+	"21/soa_column_whole_access_e4005.chi": true,
 	// E2001: operand right after ? (c ? a : b)
 	"03/disallowed_ternary.chi":                                true,
 	"03/question_identifier_same_line_else_if_e2001.chi":       true,
@@ -532,6 +536,26 @@ var helpNotDueEntries = map[string]bool{
 	"03/union_text_after_close_brace.chi":          true,
 	"03/union_two_cases_one_line.chi":              true,
 
+	// E1001: byte order mark, ASCII or invalid UTF-8 in a byte literal (no row in 31.4)
+	"31/closed_bom_e1001.chi":          true,
+	"31/closed_control_e1001.chi":      true,
+	"31/closed_invalid_utf8_e1001.chi": true,
+	"31/closed_tab_e1001.chi":          true,
+	// E4001: byte literal where another type is expected (31.2: no row in 31.4)
+	"31/add_i64_left_e4001.chi":        true,
+	"31/alloc_zeroed_count_e4001.chi":  true,
+	"31/arg_i64_e4001.chi":             true,
+	"31/arena_capacity_e4001.chi":      true,
+	"31/array_elem_i64_e4001.chi":      true,
+	"31/assign_i64_e4001.chi":          true,
+	"31/distinct_init_e4001.chi":       true,
+	"31/eq_str_e4001.chi":              true,
+	"31/field_i64_e4001.chi":           true,
+	"31/let_i64_e4001.chi":             true,
+	"31/let_i64_literal_add_e4001.chi": true,
+	"31/return_i64_e4001.chi":          true,
+	// E4002: unary minus on byte literal (31.2: no row in 31.4)
+	"31/negate_e4002.chi": true,
 	// E4001: integer literal where a non-float type is expected
 	"24/body_literal_for_type_param_e4001.chi":              true,
 	"24/call_number_for_slice_e4001.chi":                    true,
@@ -1075,17 +1099,17 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	}
 	switch want.code {
+	case "E1001":
+		// 31.4 has a row only for a character that is not ASCII in a byte
+		// literal: a program with a `'` before the place needs an entry.
+		if !strings.Contains(strings.TrimSuffix(lineText, rest), "'") {
+			return helpNotDue
+		}
 	case "E1003":
-		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'"} {
+		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'", "@"} {
 			if strings.HasPrefix(rest, p) {
 				return helpDue
 			}
-		}
-		if strings.HasPrefix(rest, "@") {
-			if versionOf(relPath) == "v0.0.6" {
-				return helpNotDue
-			}
-			return helpDue
 		}
 		for _, p := range []string{"\\", "`", "$", "#"} {
 			if strings.HasPrefix(rest, p) {
@@ -1123,7 +1147,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	case "E4003", "E4009":
 		return helpNotDue // only 28.7 has rows
 	case "E4005":
-		if !hasGenericFn(src) && !containsWord(src, "Map") && (!containsWord(src, "soa") || versionOf(relPath) == "v0.0.6") {
+		if !hasGenericFn(src) && !containsWord(src, "Map") && !containsWord(src, "soa") {
 			return helpNotDue
 		}
 	case "E4020":
@@ -1284,6 +1308,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"27-c-functions.md", "**27.7**"},
 		{"28-lanes.md", "**28.7**"},
 		{"29-noalloc.md", "**29.6**"},
+		{"31-byte-literals.md", "**31.4**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1476,6 +1501,8 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"resource_uninit_e4022", "resource File\nfn f() {\n    var file: File\n}\n", expectedError{code: "E4022", line: 3, column: 9}, helpUnclassified},
 		{"move_overlap_e5009", "resource File\nfn f(file: move File) {\n    rename(file, move file)\n}\n", expectedError{code: "E5009", line: 3, column: 18}, helpDue},
 		{"map_loop_e5011", "fn f(m: mut Map[u8, i64]) {\n    for i in 0..m.keys.len {\n        clear(mut m)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 15}, helpUnclassified},
+		{"byte_literal_e1001", "fn main() {\n    let b = 'é'\n}\n", expectedError{code: "E1001", line: 2, column: 14}, helpUnclassified},
+		{"non_ascii_code_e1001", "fn main() {\n    let b = 3 × 4\n}\n", expectedError{code: "E1001", line: 2, column: 15}, helpNotDue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1487,7 +1514,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.6/17/fake_multi.chi"
+		const p = "v0.0.7/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1509,7 +1536,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.6/23/fake_mod/main.chi"
+		const p = "v0.0.7/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}
@@ -1578,7 +1605,11 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"question_dot", "02/op_question_dot_e1003.chi", 0},
 		{"question_question", "02/op_question_question_e1003.chi", 0},
 		{"unary_amp", "02/disallowed_unary_amp.chi", 0},
-		{"single_quote", "02/disallowed_single_quote.chi", 0},
+		{"byte_not_closed", "31/not_closed_e1009.chi", 0},
+		{"byte_empty", "31/empty_e1009.chi", 0},
+		{"byte_multi", "31/two_chars_e1009.chi", 0},
+		{"byte_wrong_escape", "31/wrong_escape_quote_e1009.chi", 0},
+		{"byte_non_ascii", "31/closed_non_ascii_e1001.chi", 0},
 		{"at_sign", "02/disallowed_at.chi", 0},
 		// E2001
 		{"ternary", "03/disallowed_ternary.chi", 0},
@@ -1750,7 +1781,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 }
 
 type helpContentCase struct {
-	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
+	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
 	path     string             // path under tests/<currentVersion>/; mutually exclusive with src
@@ -1778,7 +1809,7 @@ func checkExclusiveRange(help string) error {
 
 // helpContentCases checks the definite tokens (program names, functions, types,
 // files, operators or keywords) required by the help tables of rules 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8 and 27.7 without fixing the wording.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7 and 31.4 without fixing the wording.
 // Rows for which no such definite token follows from the specification are
 // omitted.
 var helpContentCases = []helpContentCase{
@@ -1803,7 +1834,11 @@ var helpContentCases = []helpContentCase{
 	{"13.5", "match_arm_else", "E2001", "03/match_arm_else.chi", "", []string{"match"}, nil, nil, nil},
 	{"13.5", "unary_amp", "E1003", "02/disallowed_unary_amp.chi", "", []string{"mut"}, nil, nil, nil},
 	{"13.5", "is_utf8_str", "E4001", "10/is_utf8_str_arg.chi", "", []string{"u8"}, nil, nil, nil},
-	{"13.5", "single_quote", "E1003", "02/disallowed_single_quote.chi", "", []string{`"`}, nil, nil, nil},
+	{"31.4", "byte_not_closed", "E1009", "31/not_closed_e1009.chi", "", []string{`'\''`}, nil, nil, nil},
+	{"31.4", "byte_empty", "E1009", "31/empty_e1009.chi", "", []string{`""`}, nil, nil, nil},
+	{"31.4", "byte_multi", "E1009", "31/two_chars_e1009.chi", "", []string{`"..."`}, nil, nil, nil},
+	{"31.4", "byte_wrong_escape", "E1009", "31/wrong_escape_quote_e1009.chi", "", []string{`\n`, `\t`, `\\`, `\'`, `'"'`}, nil, nil, nil},
+	{"31.4", "byte_non_ascii", "E1001", "31/closed_non_ascii_e1001.chi", "", []string{`"é"`}, nil, nil, nil},
 	{"13.5", "invalid_escape", "E1008", "02/string_invalid_escape.chi", "", []string{`\n`, `\t`, `\\`, `\"`, `\u{`}, nil, nil, nil},
 	{"13.5", "semicolon", "E1005", "02/semicolon_rejected.chi", "", []string{";", "for"}, nil, nil, nil},
 	{"13.5", "block_comment", "E1006", "02/block_comment.chi", "", []string{"//"}, nil, nil, nil},
@@ -1989,8 +2024,18 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, missingErr, "has no help line")
 }
 
+// inOlderSuite says whether a suite before the current one has the program.
+func inOlderSuite(path string) bool {
+	for _, v := range suiteVersions[:len(suiteVersions)-1] {
+		if _, err := os.Stat(filepath.FromSlash(v + "/" + path)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
-// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
+// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 31.4)
 // has the expected error code and names the definite tokens required by the
 // specification.
 func TestCompilerHelpContent(t *testing.T) {
@@ -1999,6 +2044,14 @@ func TestCompilerHelpContent(t *testing.T) {
 		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
 	})
 	cur := currentVersion()
+	all, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := loadConformanceListMode("../compiler/conformance.txt", all, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range helpContentCases {
 		tc := tc
@@ -2011,6 +2064,11 @@ func TestCompilerHelpContent(t *testing.T) {
 			var baseName string
 			if tc.path != "" {
 				relPath := cur + "/" + tc.path
+				// The compiler may still implement an older version: a program
+				// that only the current one has waits until the compiler lists it.
+				if !listed[relPath] && !inOlderSuite(tc.path) {
+					t.Skipf("the compiler does not list %s, which no older suite has", relPath)
+				}
 				raw, err := os.ReadFile(filepath.FromSlash(relPath))
 				if err != nil {
 					t.Fatalf("reading %s: %v", relPath, err)

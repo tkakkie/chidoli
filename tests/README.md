@@ -5,10 +5,10 @@ rule number and checks the expected error code, exit code or output. The
 format is defined by section 15 of the specification. There are two versions in
 this tree:
 
-- `tests/v0.0.6/`: the conformance suite for v0.0.6 (frozen, still used by the
+- `tests/v0.0.7/`: the conformance suite for v0.0.7 (frozen, still used by the
   compiler).
-- `tests/v0.0.7/`: the conformance suite for v0.0.7 (current), carried over from
-  v0.0.6; tests of the new rules follow.
+- `tests/v0.1.0/`: the conformance suite for v0.1.0 (current), carried over from
+  v0.0.7; tests of the new rules follow.
 
 A suite is removed once a later version replaces it and nothing lists it; git
 history keeps the older suites.
@@ -26,8 +26,8 @@ When the suite of a new version is added beside an older one:
 - The compiler accepts only records of its own version (18.2), and the runner has
   the interpreter replay what the compiler wrote. So while two versions stand
   side by side, the interpreter takes records of one version in each run: of the
-  current one (`v0.0.7`) by default, and of the older one with
-  `--record-version v0.0.6`, which the runner passes for records of `v0.0.6`.
+  current one (`v0.1.0`) by default, and of the older one with
+  `--record-version v0.0.7`, which the runner passes for records of `v0.0.7`.
 
 ## Running
 
@@ -38,7 +38,7 @@ directory, and builds reuse only what this run stored. Tests that need a fresh
 build say `--no-cache` themselves.
 
 - `go test ./tests/...` runs format checks (also of the pairs of files in
-  `tests/v0.0.6/16/` and `tests/v0.0.7/16/`), runner unit
+  `tests/v0.0.7/16/` and `tests/v0.1.0/16/`), runner unit
   tests, and every test listed in each implementation's `conformance.txt`. This
   includes the generated rule 5.6 type depth limit tests in `limits_test.go`,
   which run when at least one test of a `05/` section is listed. It
@@ -58,6 +58,9 @@ build say `--no-cache` themselves.
   `compiler/conformance.txt` lists tests of a `21/` and a `22/` section (some of its cases use vectors), and
   `TestCompilerLayoutListVectors` (vectors) when it lists a test of a
   `22/` section; both also run under `CHIDOLI_ALL=1`.
+  `TestGameSample` (`game_test.go`) checks the v0.1.0 game sample (Appendices H
+  and I): header, C11/C23, `--sanitize`, replay, `@noalloc`, no screen, and the pictures;
+  it runs when a test of a `27/` section is listed, or under `CHIDOLI_ALL=1`.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that

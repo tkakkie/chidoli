@@ -1,0 +1,15 @@
+// rule: 21.10, 5.15
+// expect: compile-error E4001 line 14 column 11
+type Meters = distinct f32
+
+struct Dot {
+    x: Meters
+    vx: f32
+}
+
+fn total(xs: ref []f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    total(ps.x)
+}

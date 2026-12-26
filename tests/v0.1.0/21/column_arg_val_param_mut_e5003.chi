@@ -1,0 +1,17 @@
+// rule: 21.10, 6.20, 8.3
+// expect: compile-error E5003 line 11 column 14
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn zero(xs: mut []f32) {}
+
+fn step(ps: soa [3]Dot) {
+    zero(mut ps.x)
+}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    step(copy(ps))
+}

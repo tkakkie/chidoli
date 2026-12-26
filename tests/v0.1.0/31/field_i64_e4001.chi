@@ -1,0 +1,10 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 8 column 20
+struct Box {
+    n: i64
+}
+
+fn main() {
+    let b = Box{n: '0'}
+    print(b.n)
+}

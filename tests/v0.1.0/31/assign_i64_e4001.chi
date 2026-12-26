@@ -1,0 +1,7 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 5 column 9
+fn main() {
+    var x: i64 = 0
+    x = 'a'
+    print(x)
+}

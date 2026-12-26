@@ -1,0 +1,27 @@
+// rule: 28.4, 6.17, 6.21
+// expect: run
+// stdout:
+// 1
+// 2
+// 11
+// 18
+// end
+fn pick_row() -> i64 {
+    print(1)
+    return 1
+}
+
+fn pick_idx() -> i64 {
+    print(2)
+    return 1
+}
+
+fn main() {
+    let grid: [2][9]f32 = [
+        [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0],
+        [10.0, 11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0],
+    ]
+    let v = load8(grid[pick_row()], pick_idx())
+    print(v[0])
+    print(v[7])
+}

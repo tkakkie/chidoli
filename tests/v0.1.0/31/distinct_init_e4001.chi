@@ -1,0 +1,8 @@
+// rule: 31.2, 6.2, 5.15
+// expect: compile-error E4001 line 6 column 18
+type Key = distinct u8
+
+fn main() {
+    let k: Key = 'w'
+    print(u8(k))
+}

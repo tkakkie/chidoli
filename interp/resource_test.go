@@ -526,7 +526,7 @@ func TestResourceRecordSyntaxValidation(t *testing.T) {
 		"call f # =\n",
 		"call f #-1 =\n",
 	}
-	for _, ver := range []string{"v0.0.6", "v0.0.7"} {
+	for _, ver := range []string{"v0.0.7", "v0.1.0"} {
 		for _, line := range goodLines {
 			rec := "chidoli-record " + ver + "\nprogram " + hash + "\n" + line
 			if _, err := checkRecordVersion(strings.NewReader(rec), ver); err != nil {
@@ -648,34 +648,6 @@ fn main() {}
 	}
 	if fnF.ParamTypes[0].Equal(fnF.ParamTypes[1]) {
 		t.Fatalf("a.Res and b.Res must not be equal (23.9)")
-	}
-}
-
-// TestV005MoveAndResourceNames checks 26.1 and 26.2: `move` and `resource` are
-// keywords in v0.0.6 only, so v0.0.5 programs using them as names still run.
-func TestV005MoveAndResourceNames(t *testing.T) {
-	t.Parallel()
-	const src = `struct Box {
-    resource: i64
-    move: i64
-}
-
-fn resource(move: i64) -> i64 {
-    let resource = move + 1
-    return resource + move
-}
-
-fn main() {
-    var move = 10
-    let b = Box{resource: 3, move: 4}
-    move = move + b.resource + b.move
-    print(resource(move))
-}
-`
-	out, stop := runResSrc(t, src)
-	want := "35\n"
-	if out != want || stop != nil {
-		t.Fatalf("output %q, stop %q, want %q, nil", out, place(stop), want)
 	}
 }
 
@@ -981,8 +953,7 @@ fn main() {
 }
 
 // TestResourceAndMoveNewlines checks 2.4 and 2.12: `move` and `resource` are
-// keywords in v0.0.6, so no NL stands after them at the end of a line, while
-// v0.0.5 programs using `move` as a name at the end of a line still work.
+// keywords, so no NL stands after them at the end of a line.
 func TestResourceAndMoveNewlines(t *testing.T) {
 	t.Parallel()
 	const v6Src = `resource
@@ -1056,36 +1027,6 @@ fn main() {
 	want := "7\n"
 	if out != want || stop != nil {
 		t.Fatalf("v6Src: output %q, stop %q, want %q, nil", out, place(stop), want)
-	}
-
-	// v0.0.5: `move` as a variable name at the end of a line, followed by a call.
-	const v5CallSrc = `fn bump(x: i64) {
-    print(x + 1)
-}
-
-fn main() {
-    let move = 41
-    let a = move
-    bump(a)
-}
-`
-	out, stop = runResSrc(t, v5CallSrc)
-	if out != "42\n" || stop != nil {
-		t.Fatalf("v5CallSrc: output %q, stop %q, want \"42\\n\", nil", out, place(stop))
-	}
-
-	// v0.0.5: `move` as a variable name at the end of a line, followed by an assignment.
-	const v5AssignSrc = `fn main() {
-    let move = 10
-    var b = 0
-    let a = move
-    b = a + 5
-    print(b)
-}
-`
-	out, stop = runResSrc(t, v5AssignSrc)
-	if out != "15\n" || stop != nil {
-		t.Fatalf("v5AssignSrc: output %q, stop %q, want \"15\\n\", nil", out, place(stop))
 	}
 }
 

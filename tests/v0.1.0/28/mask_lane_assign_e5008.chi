@@ -1,0 +1,6 @@
+// rule: 28.3
+// expect: compile-error E5008 line 5 column 5
+fn main() {
+    var m: boolx8 = zeroed()
+    m[0] = true
+}

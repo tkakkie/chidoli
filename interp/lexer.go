@@ -19,6 +19,7 @@ const (
 	TokInt
 	TokFloat
 	TokString
+	TokByte
 
 	// Keywords (2.4)
 	TokFn
@@ -131,7 +132,7 @@ var oneCharOps = map[byte]TokenKind{
 
 func insertsNL(k TokenKind) bool {
 	switch k {
-	case TokIdent, TokInt, TokFloat, TokString, TokTrue, TokFalse,
+	case TokIdent, TokInt, TokFloat, TokString, TokByte, TokTrue, TokFalse,
 		TokBreak, TokContinue, TokReturn,
 		TokRParen, TokRBracket, TokRBrace, TokQuestion, TokAtNoalloc:
 		return true
@@ -207,6 +208,16 @@ func Lex(src []byte) ([]Token, error) {
 			}
 			i, col = nextI, nextCol
 			emit(TokString, string(val), pos)
+			continue
+		}
+
+		if c == '\'' {
+			b, nextI, nextCol, err := lexByte(src, i, line, col)
+			if err != nil {
+				return nil, err
+			}
+			i, col = nextI, nextCol
+			emit(TokByte, string([]byte{b}), pos)
 			continue
 		}
 
@@ -397,4 +408,54 @@ func lexString(src []byte, start, line, col int) ([]byte, int, int, error) {
 		col++
 	}
 	return nil, i, col, fmt.Errorf("unterminated string literal at %d:%d", line, col)
+}
+
+func lexByte(src []byte, start, line, col int) (byte, int, int, error) {
+	n := len(src)
+	i := start + 1
+	c := col + 1
+	if i >= n || src[i] == '\n' || src[i] == '\r' {
+		return 0, i, c, fmt.Errorf("unterminated byte literal at %d:%d", line, col)
+	}
+	if src[i] == '\'' {
+		return 0, i + 1, c + 1, fmt.Errorf("empty byte literal at %d:%d", line, col)
+	}
+	var val byte
+	if src[i] == '\\' {
+		escCol := c
+		i++
+		c++
+		if i >= n || src[i] == '\n' || src[i] == '\r' {
+			return 0, i, c, fmt.Errorf("unterminated byte literal at %d:%d", line, col)
+		}
+		switch src[i] {
+		case 'n':
+			val = '\n'
+		case 't':
+			val = '\t'
+		case '\\':
+			val = '\\'
+		case '\'':
+			val = '\''
+		default:
+			return 0, i, c, fmt.Errorf("invalid byte escape \\%c at %d:%d", src[i], line, escCol)
+		}
+		i++
+		c++
+	} else {
+		b := src[i]
+		if b < 0x20 || b > 0x7E {
+			return 0, i, c, fmt.Errorf("invalid byte 0x%02x in byte literal at %d:%d", b, line, c)
+		}
+		val = b
+		i++
+		c++
+	}
+	if i >= n || src[i] == '\n' || src[i] == '\r' {
+		return 0, i, c, fmt.Errorf("unterminated byte literal at %d:%d", line, col)
+	}
+	if src[i] != '\'' {
+		return 0, i, c, fmt.Errorf("malformed byte literal at %d:%d", line, col)
+	}
+	return val, i + 1, c + 1, nil
 }

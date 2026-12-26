@@ -1,0 +1,13 @@
+// rule: 21.10, 28.4
+// expect: compile-error E4001 line 12 column 16
+type Meters = distinct f32
+
+struct Dot {
+    x: Meters
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [8]Dot = zeroed()
+    store8(mut ps.x, 0, filled(1.0))
+}

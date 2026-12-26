@@ -1,0 +1,23 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 15 column 21
+fn make() -> i64 {
+    arena a(64) {}
+    return 1
+}
+
+@noalloc
+fn f(v: Option[i64]) {
+    match v {
+        Some(n) {
+            print(n)
+        }
+        None {
+            let n = make()
+            print(n)
+        }
+    }
+}
+
+fn main() {
+    f(None)
+}

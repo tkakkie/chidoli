@@ -1,0 +1,7 @@
+// rule: 28.4, 6.20
+// expect: compile-error E5003 line 4 column 16
+fn write(xs: ref []f32, v: f32x4) {
+    store4(mut xs, 0, v)
+}
+
+fn main() {}

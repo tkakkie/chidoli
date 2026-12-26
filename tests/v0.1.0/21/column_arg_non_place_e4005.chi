@@ -1,0 +1,16 @@
+// rule: 21.10
+// expect: compile-error E4005 line 15 column 18
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn total(xs: ref []f32) {}
+
+fn make() -> soa [3]Dot {
+    return zeroed()
+}
+
+fn main() {
+    total(make().x)
+}

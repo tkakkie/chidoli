@@ -550,7 +550,7 @@ func (c *checker) collectDeps(mod *Module, e Expr) []*LetDecl {
 		cur := work[len(work)-1]
 		work = work[:len(work)-1]
 		switch x := cur.(type) {
-		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr:
+		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr:
 		case *IdentExpr:
 			targetMod := mod
 			if x.Module != "" {
@@ -935,7 +935,7 @@ func (c *checker) isLiteralExpr(e Expr) bool {
 			b.litState = boolToMemo(res)
 		}
 		return res
-	case *BoolLitExpr, *StringLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
+	case *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *IdentExpr, *FieldExpr, *IndexExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
 		*CaseValueExpr, *QuestionExpr, *MoveExpr:
 		return false
 	default:
@@ -1121,6 +1121,8 @@ func exprPos(e Expr) Pos {
 		case *BoolLitExpr:
 			return x.Pos
 		case *StringLitExpr:
+			return x.Pos
+		case *ByteLitExpr:
 			return x.Pos
 		case *IdentExpr:
 			return x.Pos
@@ -1345,6 +1347,9 @@ func (c *checker) checkExprAllowRows(e Expr, expected *Type) *Type {
 	case *StringLitExpr:
 		x.Typ = TypeStr
 		return TypeStr
+	case *ByteLitExpr:
+		x.Typ = TypeU8
+		return TypeU8
 	case *IdentExpr:
 		if x.Module == "" {
 			if lv, ok := c.lookupLocal(x.Name); ok {
@@ -1712,38 +1717,16 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 		return dt
 	}
 	if x, ok := m.externs[call.Name]; ok {
-		requireArgs(call, len(x.Params))
-		for i := range call.Args {
-			checkArgMut(call, i, x.Params[i].Mode == ModeMut)
-		}
 		call.Kind, call.Extern, call.Typ = CallExtern, x, x.ReturnType
-		for i, arg := range call.Args {
-			mode := x.Params[i].Mode
-			if (mode == ModeRef || mode == ModeMut) && x.ParamTypes[i].Kind == TySlice {
-				c.checkSliceArg(arg, x.ParamTypes[i], mode == ModeRef)
-			} else {
-				c.checkExpr(arg, x.ParamTypes[i])
-			}
-		}
+		c.checkCallArgs(call, x.Params, x.ParamTypes)
 		return x.ReturnType
 	}
 	if fn, ok := m.funcs[call.Name]; ok {
 		if len(fn.TypeParams) > 0 {
 			return c.checkGenericCall(fn, call)
 		}
-		requireArgs(call, len(fn.Params))
-		for i := range call.Args {
-			checkArgMut(call, i, fn.Params[i].Mode == ModeMut)
-		}
 		call.Kind, call.Fn, call.Typ = CallUser, fn, fn.ReturnType
-		for i, arg := range call.Args {
-			mode := fn.Params[i].Mode
-			if (mode == ModeRef || mode == ModeMut) && fn.ParamTypes[i].Kind == TySlice {
-				c.checkSliceArg(arg, fn.ParamTypes[i], mode == ModeRef)
-			} else {
-				c.checkExpr(arg, fn.ParamTypes[i])
-			}
-		}
+		c.checkCallArgs(call, fn.Params, fn.ParamTypes)
 		return fn.ReturnType
 	}
 	if call.Module == "" {
@@ -1753,6 +1736,21 @@ func (c *checker) checkCall(call *CallExpr, expected *Type) *Type {
 	}
 	failf("E3001: undefined function %q at %d:%d", call.Name, call.NamePos.Line, call.NamePos.Col)
 	return nil
+}
+
+func (c *checker) checkCallArgs(call *CallExpr, params []Param, paramTypes []*Type) {
+	requireArgs(call, len(params))
+	for i := range call.Args {
+		checkArgMut(call, i, params[i].Mode == ModeMut)
+	}
+	for i, arg := range call.Args {
+		mode := params[i].Mode
+		if (mode == ModeRef || mode == ModeMut) && paramTypes[i].Kind == TySlice {
+			c.checkSliceArg(arg, paramTypes[i], mode == ModeRef)
+		} else {
+			c.checkExpr(arg, paramTypes[i])
+		}
+	}
 }
 
 func (c *checker) checkSelectNoExpected(left, right Expr) *Type {
@@ -2116,7 +2114,7 @@ func isPlace(e Expr, visits *uint64) bool {
 				cur = x.Base
 				continue
 			}
-		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
+		case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *UnaryExpr, *BinaryExpr, *CallExpr, *StructLitExpr, *ArrayLitExpr,
 			*CaseValueExpr, *QuestionExpr, *MoveExpr:
 			res = false
 		default:
@@ -2252,7 +2250,7 @@ func exprCost(e Expr, excluded bool, placeVisits *uint64) int64 {
 				return cost + exprCost(cur, curExcl, placeVisits)
 			}
 		}
-	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *IdentExpr, *MoveExpr:
+	case *IntLitExpr, *FloatLitExpr, *BoolLitExpr, *StringLitExpr, *ByteLitExpr, *IdentExpr, *MoveExpr:
 		return self
 	case *UnaryExpr:
 		return self + exprCost(x.Operand, false, placeVisits)

@@ -201,7 +201,6 @@ func TestDiagnostics(t *testing.T) {
 		{"ampersand after NL", "x\n// comment\n& x", "E1003", 3, 1, ampHelp},
 		{"ampersand after question and NL", "a?\n& b", "E1003", 2, 1, ampHelp},
 		{"ampersand after return", "return & x", "E1003", 1, 8, ampHelp},
-		{"single quote", "'a'", "E1003", 1, 1, "Write a string as `\"...\"`. There are no character literals."},
 		{"backslash outside a literal", `\n`, "E1003", 1, 1, ""},
 		{"reserved", "let x = enum", "E1004", 1, 9, ""},
 		{"semicolon before invalid UTF-8", "x\n;\xff", "E1005", 2, 1, "Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`."},

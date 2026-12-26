@@ -1,0 +1,7 @@
+// rule: 28.2, 6.2
+// expect: compile-error E4001 line 6 column 19
+fn main() {
+    let v: f32x4 = zeroed()
+    let w: f32x4 = zeroed()
+    let b: bool = v < w
+}

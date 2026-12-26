@@ -1,0 +1,18 @@
+// rule: 21.10, 8.7
+// expect: compile-error E5009 line 17 column 15
+struct Pair {
+    a: f32
+    b: f32
+}
+
+struct Body {
+    pos: Pair
+    vel: Pair
+}
+
+fn with_part(xs: mut []Pair, v: f32) {}
+
+fn main() {
+    var ps: soa [3]Body = zeroed()
+    with_part(mut ps.pos, ps[0].pos.a)
+}

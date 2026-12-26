@@ -179,8 +179,9 @@ var knownCopySizes = map[string][]int{
 	"29/marked_generic_run.chi":                                  {8},
 	"30/generic_index_oob_r0201.chi":                             {4},
 	"30/generic_index_run.chi":                                   {4, 4, 4, 4, 4, 4, 4},
-	"v0.0.7/21/column_arg_list_pool_map_run.chi":                 {16},
-	"v0.0.7/28/generic_select_lanes_run.chi":                     {32, 32},
+	"31/constants_generics_and_ranges_run.chi":                   {8, 1, 1},
+	"21/column_arg_list_pool_map_run.chi":                        {16},
+	"28/generic_select_lanes_run.chi":                            {32, 32},
 }
 
 func lookupKnownCopySizesIn(table map[string][]int, relPath string) ([]int, string) {
