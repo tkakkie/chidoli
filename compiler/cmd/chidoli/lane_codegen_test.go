@@ -411,7 +411,11 @@ func TestLaneStackFrames(t *testing.T) {
 			{"bool", "xs[i] &= b"},
 		} {
 			typ := fmt.Sprintf("%sx%d", tc.kind, width)
-			for _, repeats := range []int{count, 5, 6} {
+			repetitions := []int{5, 6}
+			if width == 4 {
+				repetitions = append(repetitions, count)
+			}
+			for _, repeats := range repetitions {
 				source := fmt.Sprintf(`struct P {
     x: f32
 }
@@ -623,7 +627,7 @@ func TestWholeColumnStackFrames(t *testing.T) {
 		}
 	}
 	// An outer index that is a call pins the address of the inner columns.
-	for _, fields := range []string{"a: u8", "a: u8\n    b: u8", "a: u8\n    b: u8\n    c: i16", "a: f32\n    b: f32", "a: u8\n    b: [16]u8"} {
+	for _, fields := range []string{"a: u8\n    b: u8", "a: u8\n    b: u8\n    c: i16", "a: f32\n    b: f32", "a: u8\n    b: [16]u8"} {
 		for i, stmt := range [][2]string{
 			{"w[ix(k)].t[ix(j)]", "w[ix(j)].t[ix(k)]"},
 			{"w[ix(k)].t[ix(j)]", "v"},

@@ -138,9 +138,12 @@ func (g *generator) columnAccessOffset(t check.Type, length string, index int, a
 	return fmt.Sprintf("(%s + %s[%s & %d])", bytes, helper.symbol(g.cType(t)), length, check.MaxAlignment-1)
 }
 
-// maxInlineRow is the size in bytes of the largest whole element that is moved
-// field by field in place, without a call of a helper.
-const maxInlineRow = 16
+const (
+	maxInlineRowBytes = 16
+	// The four-field limit keeps column transfers in the lane workload
+	// inline while bounding the number of C statements at each site.
+	maxInlineRowFields = 4
+)
 
 func (g *generator) loadColumnElement(at lexer.Position, p cPlace) string {
 	result := g.storage(at, p.sequence.Elem(), "")
@@ -164,11 +167,12 @@ func (g *generator) transferColumnElement(at lexer.Position, p cPlace, value str
 		return // The preceding bounds check always stops.
 	}
 	elem := p.sequence.Elem()
-	if elem.Size() <= maxInlineRow {
+	fields := g.program.FieldCount(elem)
+	if elem.Size() <= maxInlineRowBytes && fields <= maxInlineRowFields {
 		// For small rows, spills of the call arguments can cost more
 		// than the row itself, especially in the two copies of a loop.
 		// The base and index have already been evaluated and checked.
-		for i := range g.program.FieldCount(elem) {
+		for i := range fields {
 			field, ft := g.program.Field(elem, i)
 			entry := g.columnMember(p, i)
 			member := g.elementPlace(value+"."+g.fieldName(elem, field), ft)
