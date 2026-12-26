@@ -214,7 +214,7 @@ is accepted ("success" tests catch rules that are too strict).
   Arrays (14.16) in structs, arrays, slices, lists, pools, maps, columns and payloads, copied each way, also onto themselves, and passed from each of these places; with length 0 too. Structs, fields and resources named like keywords, functions,
   types and macros of C, of its headers and of the system, such as `errno`, `st_mtime`, `NULL` and `FILE`, and a struct of a module `chdu`. Parameters `atomic: ref str` and `atomic_len` together. The C files that include the header, compiled at `-O0`, `-O2` and `-O3` by both compilers. That a C compiler
   itself finds the types of both sides compatible: it compiles the header and, after it in the same file, the C of `--emit-c` with each `chdx_f` named `f`, as C23, which allows a type to be defined twice only if both are the same. The names `f` are here ones that C can declare and that this C does not use otherwise.
-  So are the programs of Appendix F and of the quick reference tested with their C files, and every other C file that comes with a program of this specification.
+  So are the programs of Appendix F, of Appendices H and I together and of the quick reference tested with their C files, and every other C file that comes with a program of this specification.
 - Maps (25): each key type with its smallest and largest values, and handles that differ in one part; many keys, removed and put again; the order of
   the rows after each way to change it; a full map with a new and with a known key; a capacity of 0; arenas that fit exactly and by one byte not, with each alignment;
   the forms of `keys` and `values`; loops that hold the rows.

@@ -68,3 +68,5 @@ each must do and where they must agree.
 | [Appendix E. Columns sample](appendix-e-columns-sample.md) |
 | [Appendix F. Level sample](appendix-f-level-sample.md) |
 | [Appendix G. Lanes sample](appendix-g-lanes-sample.md) |
+| [Appendix H. Game sample: the game](appendix-h-game-sample.md) |
+| [Appendix I. Game sample: the screen](appendix-i-game-sample-screen.md) |
