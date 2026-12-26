@@ -164,9 +164,9 @@ taken.
   places in one sample are few, and a function such as `is_root` gives the question a name.
 - **A global constant of the type `str`.** The trial wanted one, for the room. It
   is written as an argument instead.
-- **Bytes from values** ([`roadmap.md`](roadmap.md) says "around v0.1.0"), such as
-  for a saved game. The game saves nothing. It comes with the first
-  sample that does; its layout, and what a later version of the program may read,
+- **Bytes from values**, such as
+  for a saved game. The game saves nothing. They come with the first
+  sample that does ([`roadmap.md`](roadmap.md)); their layout, and what a later version of the program may read,
   have to be designed then.
 - **`bool` in a struct that C writes.** The input uses `i32` instead: C could
   write a value that is neither `true` nor `false`.
