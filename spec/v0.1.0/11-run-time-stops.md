@@ -128,12 +128,23 @@ depend on the machine and are outside the agreement of 12.5.
 2. Every other report is one of the runtime, of the functions of 19.2, of the functions for columns or of `main`; if its name is none of theirs, with or without a `.` and more, the build fails.
    The functions for columns are those that the compiler makes to read, write or fill whole elements of columns or to compute the size of columns (21.8). The reports of each, found by its name as in 1,
    are `static` or `dynamic,bounded`, and the sum of their sizes, each with 16 bytes added, is at most 4 KiB; if not, the build fails.
-3. Every compilation of the C has the same flags. If there are Chidoli functions other than `main` that the C calls in exactly one place and whose own C calls no Chidoli function, it is first compiled with these marked
+3. Every compilation of the C has the same flags. If there are Chidoli functions **to inline**, it is first compiled with these marked
    `inline __attribute__((always_inline))` as well. If the C compiler succeeds and gives no diagnostic, every Chidoli function passes, and all of 2 and
    19.2 holds, this is the result. If not, the build does not fail here, and nothing of this compilation is kept or reported.
    The C without these marks is compiled at most three times. If a Chidoli function does not pass the first time, all of them are marked `__attribute__((noinline))`. If one does not pass then, each one that did
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC), and has in the C only the second copy of each loop that 21.9 allows twice. If one still does not pass, the build fails. The other functions keep their marks throughout, and
    `--emit-c` writes the C of the first of these three times, whether or not it was compiled. This check covers only what this build makes, not what someone else compiles from that file.
+
+The functions to inline of item 3 are chosen one after the other, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main` is one if all of these hold:
+
+- The C calls `f` in exactly one place. Or it does so in exactly two, these come from two different calls in the program and not from one, as the two copies of a loop do, and `f` is small: at most 100 tokens in its
+  declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.
+- Every Chidoli function that the C of `f` calls is itself one to inline. So none is on a cycle of calls.
+- `f` fits into each function `g` whose C calls it. `need(g)` is `cost(g)` and the `need` of each different function to inline chosen so far that the C of `g` calls. With `need(f)` added, `need(g)` is at most 2 × `cost(g)`.
+
+The functions wait in a queue, and the first one in it is looked at next. At the start it holds those whose C calls no Chidoli function, in the order of the bytes of their names in C. When a function is chosen, each function whose C calls it and for which
+the second condition now holds goes to the end, several of these in the order of their definitions in the C. That order, and the numbers in the names of 24.9, are left to the compiler; they are the same each time it translates the same program.
+This choice changes only how fast a program and its build are, never what the program does.
 
 A build that fails here exits with code 3, an internal error. That is a compiler bug, never a conforming result for a program within the limits of 12.6. The C of `--link` is no part of this check.
 
