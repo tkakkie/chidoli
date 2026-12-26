@@ -2,6 +2,7 @@ package cgen
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/internal/builtin"
@@ -11,13 +12,13 @@ import (
 func lane(value, index string) string { return value + ".e[" + index + "]" }
 
 func (g *generator) laneResult(at lexer.Position, t check.Type, expr func(string) string) string {
-	result := g.storage(at, t, "")
-	// Constant subscripts avoid a sanitizer-instrumented loop per use.
-	for i := int64(0); i < t.Length(); i++ {
-		index := strconv.FormatInt(i, 10)
-		g.emit(at, "%s = %s;", lane(result, index), expr(index))
+	// A sanitizer checks every subscript, and a loop costs its C compiler
+	// most, so one initializer holds all lanes. Each expr is free of effects.
+	lanes := make([]string, t.Length())
+	for i := range lanes {
+		lanes[i] = expr(strconv.Itoa(i))
 	}
-	return result
+	return g.storage(at, t, "{{"+strings.Join(lanes, ", ")+"}}")
 }
 
 func (g *generator) laneOperator(op lexer.Token, t check.Type, a, b string) string {

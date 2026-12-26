@@ -88,7 +88,8 @@ fn main() {}
 }
 
 // 28.6 and 11.8. Repeating lane expressions adds straight-line work
-// without adding C loops or growing the function's vector scratch.
+// without adding C loops, assignments of single lanes, whose subscripts a
+// sanitizer checks, or growing the function's vector scratch.
 func TestLaneCRepeatedExpressions(t *testing.T) {
 	for _, count := range []int{8, 64} {
 		t.Run(fmt.Sprint(count), func(t *testing.T) {
@@ -99,6 +100,9 @@ func TestLaneCRepeatedExpressions(t *testing.T) {
 			loop := regexp.MustCompile(`\b(for|while)\s*\(`)
 			if got := len(loop.FindAllStringIndex(body, -1)); got != 0 {
 				t.Errorf("got %d C loops, want 0", got)
+			}
+			if got := len(regexp.MustCompile(`\.e\[\w+\] = `).FindAllString(body, -1)); got != 0 {
+				t.Errorf("got %d assignments of single lanes, want 0", got)
 			}
 			if got := strings.Count(body, "vector_size(16)"); got != 2 {
 				t.Errorf("got %d vector scratch declarations, want 2", got)
