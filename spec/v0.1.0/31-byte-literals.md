@@ -63,4 +63,4 @@ Rejected: `let sum = 'z' + 134` at top level (E7001).
 | `''` | E1009 | A byte literal holds one byte. The empty string is `""`. |
 | A literal that is not closed | E1009 | Close it with `'` on the same line. A `'` itself is `'\''`. |
 | A `\` in a closed byte literal that starts no escape | E1009 | The escapes are `\n`, `\t`, `\\` and `\'`. Write `'"'` for `"`, and a number for any other byte. |
-| A character that is not ASCII, other than a byte order mark, in a closed byte literal | E1001 | It has more than one byte in UTF-8. Write a string, `"é"`. |
+| A character that is not ASCII, other than a byte order mark, in a closed byte literal | E1001 | It has more than one byte in UTF-8. Write a string, such as `"é"`. |
