@@ -1134,8 +1134,18 @@ func TestMapsChecksumNoticesFaults(t *testing.T) {
 	}{
 		{
 			"skip_lookup_shuffle",
-			"        int32_t tmp = lookup_keys.p[chk_idx(sh, lookup_keys.len)];",
-			"        break; int32_t tmp = lookup_keys.p[chk_idx(sh, lookup_keys.len)];",
+			"        lookup_keys.p[chk_idx(sh, lookup_keys.len)] = lookup_keys.p[chk_idx(j, lookup_keys.len)];\n        lookup_keys.p[chk_idx(j, lookup_keys.len)] = tmp;",
+			"        (void)tmp; (void)j;",
+		},
+		{
+			"replace_keeps_old_value",
+			"            m->values[row] = v;\n            return out;",
+			"            return out;",
+		},
+		{
+			"remove_leaves_last_value",
+			"        m->values[row] = m->values[last];",
+			"        ;",
 		},
 		{
 			"reverse_lookup_order",

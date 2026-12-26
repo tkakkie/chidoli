@@ -115,4 +115,8 @@ sections 14.7 and 14.9 not replicated in C:
   takes its memory from one buffer: a test and an addition less in each frame.
 - `chidoli build` compiles the file that `sprites` links with the flags of 14.9;
   the baselines link an object compiled with the flags above.
+- The map of `maps` in C stores the mask of its table; the struct of 25.6 has no
+  room for one, so Chidoli works it out from `cap`. The hash (one multiplication)
+  and the linear search are the C's own choice, as 25.6 leaves them to Chidoli's
+  compiler. The mask makes the target harder.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

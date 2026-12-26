@@ -5,7 +5,7 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-/* Rule 11.3: main = 256 base + (320 + 8*MEASURED_FRAMES) locals/arena + (1764 + 8*MEASURED_FRAMES) exprs/mode-args = 2340 + 16*MEASURED_FRAMES */
+/* Rule 11.3: main = 256 base + (328 + 8*MEASURED_FRAMES) locals/arena + (1756 + 8*MEASURED_FRAMES) exprs/mode-args = 2340 + 16*MEASURED_FRAMES */
 #define COST_MAIN ((int64_t)(2340 + 16 * MEASURED_FRAMES))
 /* Rule 11.3: lookup_pass = 256 base + 40 params + 8 result + 40 locals/payload + 220 exprs/mode-args = 564 */
 #define COST_LOOKUP_PASS ((int64_t)564)
