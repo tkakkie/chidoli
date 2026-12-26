@@ -1,4 +1,4 @@
-// rule: 5.17, 10.10, 25.3
+// rule: 10.10, 5.17, 25.3
 // expect: run
 // stdout:
 // false
