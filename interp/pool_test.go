@@ -780,13 +780,10 @@ func TestSelectMismatchedLiteralsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	cp, err := Check(prog)
-	if err != nil {
-		return
-	}
-	stop := Run(cp, RunOptions{VirtualClock: true})
-	if stop == nil || !stop.IsInternal {
-		t.Fatalf("Run succeeded or stopped cleanly (stop=%+v), want check error or internal error", stop)
+	_, err = Check(prog)
+	const wantErr = "unexpected float literal type kind"
+	if err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("Check error = %v, want substring %q", err, wantErr)
 	}
 }
 

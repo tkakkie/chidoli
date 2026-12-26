@@ -1828,3 +1828,55 @@ func TestRunnerGoTraceback(t *testing.T) {
 		t.Fatalf("GOTRACEBACK = %q, want %q", res.stdout, "single")
 	}
 }
+
+func TestRunnerExecOutputLimit(t *testing.T) {
+	t.Parallel()
+	r := testRunner{timeout: 5 * time.Second, waitDelay: time.Second, maxOutput: 16}
+
+	// Exactly at the limit succeeds.
+	okRes := r.execCmd(t.TempDir(), "sh", "-c", `printf '0123456789abcdef'`)
+	if err := r.checkExecOK(okRes, 0, "at limit", nil); err != nil {
+		t.Fatalf("at limit failed: %v", err)
+	}
+	if okRes.stdout != "0123456789abcdef" {
+		t.Fatalf("stdout = %q, want 16 bytes", okRes.stdout)
+	}
+
+	// Going past the limit on stdout fails and names the limit.
+	outRes := r.execCmd(t.TempDir(), "sh", "-c", `printf '0123456789abcdefX'`)
+	if outRes.exitCode != -1 || outRes.startErr == nil || !strings.Contains(outRes.startErr.Error(), "16 bytes") {
+		t.Fatalf("stdout over limit: got exitCode=%d startErr=%v, want failure naming 16 bytes", outRes.exitCode, outRes.startErr)
+	}
+	if outRes.timedOut {
+		t.Fatalf("stdout over limit reported as timeout")
+	}
+
+	// Going past the limit on stderr fails and names the limit.
+	errRes := r.execCmd(t.TempDir(), "sh", "-c", `printf '0123456789abcdefX' >&2`)
+	if errRes.exitCode != -1 || errRes.startErr == nil || !strings.Contains(errRes.startErr.Error(), "16 bytes") {
+		t.Fatalf("stderr over limit: got exitCode=%d startErr=%v, want failure naming 16 bytes", errRes.exitCode, errRes.startErr)
+	}
+	if errRes.timedOut {
+		t.Fatalf("stderr over limit reported as timeout")
+	}
+
+	// A program that never stops printing is ended long before its time is over.
+	for _, script := range []string{
+		`while :; do echo 0123456789abcdef; done`,
+		`while :; do echo 0123456789abcdef >&2; done`,
+		`while :; do echo 0123456789abcdef; echo 0123456789abcdef >&2; done`,
+	} {
+		slow := testRunner{timeout: time.Minute, waitDelay: time.Second, maxOutput: 16}
+		start := time.Now()
+		res := slow.execCmd(t.TempDir(), "sh", "-c", script)
+		if !errors.Is(res.startErr, errOutputLimit) || res.timedOut {
+			t.Fatalf("%s: got startErr=%v timedOut=%v, want the output limit", script, res.startErr, res.timedOut)
+		}
+		if d := time.Since(start); d > 30*time.Second {
+			t.Fatalf("%s: ended after %s, want an end at the limit", script, d)
+		}
+		if err := slow.checkExecOK(res, 0, "run", nil); err == nil || !strings.Contains(err.Error(), "run: output limit exceeded") {
+			t.Fatalf("%s: message = %v", script, err)
+		}
+	}
+}
