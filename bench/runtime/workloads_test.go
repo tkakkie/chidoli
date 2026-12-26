@@ -14,7 +14,7 @@ import (
 	"github.com/tkakkie/chidoli/bench/benchutil"
 )
 
-func compileC(t *testing.T, dir, name string, src []byte) string {
+func compileC(t *testing.T, dir, name string, src []byte, objects ...string) string {
 	t.Helper()
 	srcPath := filepath.Join(dir, name+".c")
 	binPath := filepath.Join(dir, name)
@@ -23,6 +23,7 @@ func compileC(t *testing.T, dir, name string, src []byte) string {
 	}
 	args := append([]string{"-I", dir}, cFlags...)
 	args = append(args, "-o", binPath, srcPath)
+	args = append(args, objects...)
 	if out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput(); err != nil {
 		t.Fatalf("compile %s: %v\n%s", name, err, out)
 	}
@@ -44,9 +45,9 @@ func runCExitCode(t *testing.T, bin string) int {
 	return -1
 }
 
-func runCChecksum(t *testing.T, dir, name string, src []byte, wantFrames int) string {
+func runCChecksum(t *testing.T, dir, name string, src []byte, wantFrames int, objects ...string) string {
 	t.Helper()
-	bin := compileC(t, dir, name, src)
+	bin := compileC(t, dir, name, src, objects...)
 	_, sum, _, err := runBinary(bin, wantFrames)
 	if err != nil {
 		t.Fatal(err)
@@ -523,7 +524,19 @@ func TestCheckedCCosts(t *testing.T) {
 		"particles_lanes":   {"main", "advance_axis", "bounce_lanes"},
 		"handles":           {"main", "lookup_pass"},
 		"slices":            {"main", "axpy", "smooth3"},
+		"sprites":           {"main", "run", "update_sprites", "draw_sprites", "is_wall"},
 	} {
+		var linkFile string
+		for _, w := range defaultWorkloads {
+			if w.name == name {
+				linkFile = w.linkFile
+				break
+			}
+		}
+		linkPath, linkObj, err := prepareLinkFile(benchutil.CCompiler(), dir, linkFile)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 		raw, err := workloadFS.ReadFile("workloads/" + name + ".chi")
 		if err != nil {
 			t.Fatal(err)
@@ -537,6 +550,9 @@ func TestCheckedCCosts(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := append(chidoliBuildArgs(path, filepath.Join(dir, name)), "--emit-c", cPath)
+		if linkPath != "" {
+			args = append(args, "--link", linkPath)
+		}
 		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
 			t.Fatalf("build %s: %v\n%s", name, err, out)
 		}
@@ -552,7 +568,11 @@ func TestCheckedCCosts(t *testing.T) {
 			}
 			checked = fmt.Appendf(checked, "_Static_assert(COST_%s == %s, \"cost of %s\");\n", strings.ToUpper(f), m[1], f)
 		}
-		compileC(t, dir, name+"_costs", checked)
+		var objects []string
+		if linkObj != "" {
+			objects = append(objects, linkObj)
+		}
+		compileC(t, dir, name+"_costs", checked, objects...)
 	}
 }
 
@@ -874,6 +894,122 @@ int main(int argc, char **argv) {
 					t.Fatalf("%s(len=%d, idx=%d): exit code = %d, want %d", op.name, tc.len, tc.idx, got, tc.wantExit)
 				}
 			})
+		}
+	}
+}
+
+// TestSpritesBudgetBoundaries does the same as TestCheckedCBudgetBoundaries for
+// each call in the timed loop of sprites. The budget is set right before the
+// check, and what follows the call needs less or does not run.
+func TestSpritesBudgetBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, object, err := prepareLinkFile(benchutil.CCompiler(), dir, "sprites_draw.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		updateCheck = "        if (chd_used + COST_UPDATE_SPRITES > CHD_BUDGET) stop_now();\n"
+		drawCheck   = "        if (chd_used + COST_DRAW_SPRITES > CHD_BUDGET) stop_now();\n"
+		firstWall   = "        bool wall_x = is_wall(room, nx, cur_y);\n        chd_used -= COST_IS_WALL;\n"
+		beforeY     = "        int32_t cur_x = sprites->rows[chk_idx(i, (int64_t)sprites->len)].x;\n"
+	)
+	for _, tc := range []struct {
+		name          string
+		count         int
+		cost          int
+		before, after string // the budget is set before the one or after the other
+		leave         string // update_sprites returns after this
+	}{
+		{name: "update_sprites", count: 0, cost: 583, before: updateCheck},
+		{name: "draw_sprites", count: 1, cost: 488, before: drawCheck},
+		{name: "is_wall_x", count: 1, cost: 583 + 440, before: updateCheck, leave: firstWall},
+		{name: "is_wall_y", count: 1, cost: 440, after: beforeY},
+	} {
+		base := readPatchedWorkloadC(t, "sprites_checked.c", tc.count, 0, 1)
+		for _, marker := range []string{tc.before, tc.after, tc.leave} {
+			if marker != "" && bytes.Count(base, []byte(marker)) != 1 {
+				t.Fatalf("sprites_checked.c: no single %q", marker)
+			}
+		}
+		if tc.leave != "" {
+			base = bytes.Replace(base, []byte(tc.leave), []byte(tc.leave+"        return;\n"), 1)
+		}
+		for short, wantExit := range []int{0, 101} {
+			set := fmt.Sprintf("        chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
+			src := bytes.Replace(base, []byte(tc.before+tc.after), []byte(tc.after+set+tc.before), 1)
+			bin := compileC(t, dir, fmt.Sprintf("%s_%d", tc.name, short), src, object)
+			if got := runCExitCode(t, bin); got != wantExit {
+				t.Errorf("%s, %d bytes short: exit code = %d, want %d", tc.name, short, got, wantExit)
+			}
+		}
+	}
+}
+
+// TestSpritesChecksumNoticesFaults changes one part of the timed work at a
+// time: each change must give another checksum.
+func TestSpritesChecksumNoticesFaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, object, err := prepareLinkFile(benchutil.CCompiler(), dir, "sprites_draw.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const row = "sprites->rows[chk_idx(i, (int64_t)sprites->len)]"
+	for _, tc := range []struct {
+		name     string
+		count    int
+		old, new string
+	}{
+		{"no_bounce_x", 64, "chk_neg_i32(" + row + ".vx)", row + ".vx"},
+		{"no_bounce_y", 64, "chk_neg_i32(" + row + ".vy)", row + ".vy"},
+		{"no_move_x", 64, row + ".x = nx;", ";"},
+		{"no_move_y", 64, row + ".y = ny;", ";"},
+		{"no_timer_step", 64, "chk_sub_i32(" + row + ".timer, 1)", row + ".timer"},
+		{"timer_reset_to_14", 64, row + ".timer = 15;", row + ".timer = 14;"},
+		{"no_colour_change", 64, row + ".color ^ 0x00102030u", row + ".color"},
+		{"last_not_drawn", 64, "sprites_draw(screen, rects->p, rects->len);", "sprites_draw(screen, rects->p, rects->len - 1);"},
+		// Only sprites at the same place show the order: many are needed.
+		{"reverse_order", 2000, "        Sprite s = " + row + ";", "        Sprite s = sprites->rows[(int64_t)sprites->len - 1 - i];"},
+	} {
+		base := readPatchedWorkloadC(t, "sprites_checked.c", tc.count, 2, 5)
+		if bytes.Count(base, []byte(tc.old)) != 1 {
+			t.Fatalf("sprites_checked.c: no single %q", tc.old)
+		}
+		right := runCChecksum(t, dir, tc.name+"_right", base, 5, object)
+		wrong := runCChecksum(t, dir, tc.name, bytes.Replace(base, []byte(tc.old), []byte(tc.new), 1), 5, object)
+		if right == wrong {
+			t.Errorf("%s: the checksum stays %s", tc.name, right)
+		}
+	}
+}
+
+// TestSpritesArenaBudget checks the budget of the arena of each frame (14.13)
+// at its limit and one byte short.
+func TestSpritesArenaBudget(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	_, object, err := prepareLinkFile(benchutil.CCompiler(), dir, "sprites_draw.c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "sprites_checked.c", 1, 0, 1)
+	const check = "        if (frame_bytes < 0 || frame_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();\n"
+	if bytes.Count(base, []byte(check)) != 1 {
+		t.Fatalf("sprites_checked.c: no single %q", check)
+	}
+	for short, wantExit := range []int{0, 101} {
+		set := fmt.Sprintf("        chd_open = CHD_ARENA_BUDGET - frame_bytes + %d;\n", short)
+		src := bytes.Replace(base, []byte(check), []byte(set+check), 1)
+		bin := compileC(t, dir, fmt.Sprintf("arena_%d", short), src, object)
+		if got := runCExitCode(t, bin); got != wantExit {
+			t.Errorf("%d bytes short: exit code = %d, want %d", short, got, wantExit)
 		}
 	}
 }
