@@ -13,6 +13,7 @@
 #define SCREEN_HEIGHT 96
 
 #define CHD_BUDGET ((int64_t)67108864)
+#define CHD_ARENA_BUDGET ((int64_t)1073741824)
 #define COST_IS_WALL ((int64_t)440)
 #define COST_UPDATE_SPRITES ((int64_t)583)
 #define COST_DRAW_SPRITES ((int64_t)488)
@@ -88,6 +89,8 @@ typedef struct {
 } Arena;
 
 static int64_t chd_used = 0;
+static int64_t chd_open = 0;
+static int64_t chd_top = 0;
 static uint32_t chd_pool_count = 0;
 
 static inline int32_t chk_add_i32(int32_t a, int32_t b) {
@@ -192,10 +195,8 @@ static bool is_wall(const Room *room, int32_t x, int32_t y) {
         return false;
     case 1:
         return true;
-    case 2:
-        return false;
     default:
-        stop_now();
+        return false;
     }
 }
 
@@ -287,7 +288,10 @@ static void *bench_main(void *arg) {
     uint8_t *frame_buf = (uint8_t *)malloc((size_t)frame_bytes);
     if (pool_buf == NULL || frame_buf == NULL) stop_now();
 
+    if (pool_bytes < 0 || pool_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
     Arena mem = {pool_buf, pool_bytes, 0};
+    chd_open += pool_bytes;
+    chd_top += pool_bytes;
     SpritePool sprites = pool_alloc(&mem, COUNT);
     uint32_t rng = (uint32_t)(2463534242LL + bias);
     for (int64_t i = 0; i < COUNT; i++) {
@@ -301,14 +305,19 @@ static void *bench_main(void *arg) {
         int32_t y = (int32_t)(16 + (int64_t)(rng % 64u));
         int32_t vx = ((i + bias) % 2 == 0) ? -1 : 1;
         int32_t vy = ((i + bias) % 3 == 0) ? -1 : 1;
-        uint32_t color = (uint32_t)(0x204060LL + (chk_mul_i64(i, 2654435761LL) & 0x00ffffffLL));
+        uint32_t color = (uint32_t)(0x204060LL + ((i * 2654435761LL) & 0x00ffffffLL));
         Sprite s = {x, y, vx, vy, (int32_t)((i + bias) % 16), color};
         (void)pool_insert(&sprites, s);
     }
 
     for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
         int64_t t0 = clock_ns();
+        if (frame_bytes < 0 || frame_bytes > CHD_ARENA_BUDGET - chd_open) stop_now();
+        int64_t saved_open = chd_open;
+        int64_t saved_top = chd_top;
         Arena frame_mem = {frame_buf, frame_bytes, 0};
+        chd_open = saved_open + frame_bytes;
+        chd_top = align_up(saved_top, 8) + frame_bytes;
         RectList rects = list_alloc(&frame_mem, COUNT);
         if (chd_used + COST_UPDATE_SPRITES > CHD_BUDGET) stop_now();
         chd_used += COST_UPDATE_SPRITES;
@@ -318,6 +327,8 @@ static void *bench_main(void *arg) {
         chd_used += COST_DRAW_SPRITES;
         draw_sprites(screen, &sprites, &rects);
         chd_used -= COST_DRAW_SPRITES;
+        chd_open = saved_open;
+        chd_top = saved_top;
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[frame - WARMUP_FRAMES] = t1 - t0;

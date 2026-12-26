@@ -87,7 +87,7 @@ compare the two again:
 | `frame_arena` | bounds of the slices, `a[k]` included; growth of the list | bounds of `out[i]` (7); `i * 3 + 1` (1); `% count` (2, 3) |
 | `particles_columns` | bounds of each column access | none |
 | `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
-| `sprites` | bounds of `room.tiles` and `sprites.rows`; overflow of `x + vx`, `-vx`, `y + vy`, `-vy`, `timer - 1`; growth of the list | division by constant `tile_size`; `row * room_width + col` |
+| `sprites` | bounds of `room.tiles` and `sprites.rows`; overflow of `x + vx`, `-vx`, `y + vy`, `-vy`, `timer - 1`; growth of the list | `x / tile_size`, `y / tile_size` (2, 3); `row * room_width + col` (1) |
 
 ## Differences between Chidoli and C baselines
 
@@ -100,9 +100,11 @@ sections 14.7 and 14.9 not replicated in C:
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
-  and `particles_lanes`, plus `sprites`; other workloads call no user function when timed, and
+  `particles_lanes` and `sprites`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
   `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
   inline a helper in the baselines only; that makes the targets harder to meet.
+- `chidoli build` compiles the file that `sprites` links with the flags of 14.9;
+  the baselines link an object compiled with the flags above.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

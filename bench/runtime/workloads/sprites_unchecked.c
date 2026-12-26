@@ -159,10 +159,8 @@ static bool is_wall(const Room *room, int32_t x, int32_t y) {
         return false;
     case 1:
         return true;
-    case 2:
-        return false;
     default:
-        stop_now();
+        return false;
     }
 }
 

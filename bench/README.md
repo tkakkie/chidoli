@@ -1,7 +1,7 @@
 # Benchmarks
 
 Compile-time and run-time workloads, measurements, and smoke checks for
-Chidoli v0.0.7. Targets:
+Chidoli v0.1.0. Targets:
 [`docs/design/compile-time.md`](../docs/design/compile-time.md) (D26) and
 [`docs/design/roadmap.md`](../docs/design/roadmap.md#performance) (D19).
 
@@ -55,6 +55,9 @@ go run ./bench/runtime
 # Change repetitions per place
 go run ./bench/runtime -runs 3
 
+# One workload only
+go run ./bench/runtime -only sprites
+
 # D19 acceptance check (5 processes, 3 repetitions per place; about 15 minutes)
 go run ./bench/runtime -accept
 
@@ -103,9 +106,9 @@ Exit codes (the built binary; `go run` itself exits `1`):
   Precedence: `2` > `3` > `1`.
 - `bench/runtime` (single run): `0` all workloads measured and checksums matched
   (whatever the ratios), `2` measurement failure, checksum mismatch, or invalid
-  usage.
+  usage, such as an unknown name after `-only`.
 - `bench/runtime -accept` (5 separate processes, D19; cannot combine with
-  `-runs`): compares unrounded 5-run medians against each figure and records
+  `-runs` or `-only`): compares unrounded 5-run medians against each figure and records
   each run's per-place medians (ns) and 5-run per-place ratios (record only);
   `0` all binding targets met (even if a goal is missed), `1` any binding
   target missed, `2` measurement failure, checksum mismatch, or invalid usage.
