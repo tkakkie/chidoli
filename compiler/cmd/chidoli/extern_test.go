@@ -253,6 +253,40 @@ func TestLinkUsage(t *testing.T) {
 	}
 }
 
+// 12.8, 12.9. The leading @ is part of the file name, and a quoted
+// include still starts its search beside that file.
+func TestLinkAtPrefixedSource(t *testing.T) {
+	linkDir(t)
+	clang, err := exec.LookPath("clang")
+	if err != nil {
+		t.Skip("Clang is unavailable")
+	}
+	t.Setenv("CHIDOLI_TEST_CLANG", clang)
+	driver := testFile(t, filepath.Join(t.TempDir(), "clang"), `#!/bin/sh
+for input do
+    case "${input##*/}" in
+        @*.c) echo "response-file-like source reached the driver" >&2; exit 2 ;;
+    esac
+done
+exec "$CHIDOLI_TEST_CLANG" "$@"
+`, 0700)
+	t.Setenv("CC", driver)
+	cache := filepath.Join(t.TempDir(), "cache")
+	t.Setenv("XDG_CACHE_HOME", cache)
+	if err := os.Mkdir("d", 0700); err != nil {
+		t.Fatal(err)
+	}
+	const source = "extern \"linked\" fn linked() -> i32\n\nfn main() {\n    print(linked())\n}\n"
+	for _, path := range []string{"@eat.c", "d/@eat.c", "d/@with space.c", `d/@back\slash.c`, `d/@with"quote.c`, `d/@with">.c`} {
+		t.Run(path, func(t *testing.T) {
+			testFile(t, filepath.Join(filepath.Dir(path), "value.h"), "#define LINKED_VALUE 42\n", 0600)
+			testFile(t, path, "#include \"value.h\"\n#include <stdint.h>\nint32_t linked(void) { return LINKED_VALUE; }\n", 0600)
+			runProgram(t, source, "42\n", "", "--link", path)
+			checkAbsent(t, cache)
+		})
+	}
+}
+
 func TestLinkFailures(t *testing.T) {
 	linkDir(t)
 	testFile(t, "main.chi", "extern \"absent_chidoli_symbol\" fn unused()\n\nfn main() {}\n", 0600)

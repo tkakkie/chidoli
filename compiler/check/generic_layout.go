@@ -11,9 +11,11 @@ import (
 // routines. Arguments of handles and pools have no bearing on their layout.
 func (c *checker) layoutSpecialized(root *checkedType) {
 	type frame struct {
-		typ  *checkedType
-		next int
-		args []*checkedType
+		typ        *checkedType
+		next       int
+		args       []*checkedType
+		storageErr string
+		incomplete bool
 	}
 	stack := []frame{{typ: root, next: -1}}
 	active := map[*checkedType]bool{root: true}
@@ -51,7 +53,10 @@ walk:
 		if t.generic != nil {
 			count = len(f.args)
 		}
-		if t.layoutError == "" && f.next < count {
+		// With earlier diagnostics, another member can have an unknown
+		// size independently of this storage error. Use the same walk
+		// budget to look for it. Otherwise keep the early exit.
+		if !f.incomplete && (f.storageErr == "" || c.errorCount != 0) && f.next < count {
 			var child *checkedType
 			if t.generic != nil {
 				child = f.args[f.next]
@@ -63,9 +68,11 @@ walk:
 			case child.layoutLimited:
 				break walk
 			case active[child]:
-				t.layoutError = "recursive type"
+				f.storageErr = "recursive type"
 			case child.layoutError != "":
-				t.layoutError = child.layoutError
+				if f.storageErr == "" {
+					f.storageErr = child.layoutError
+				}
 			case child.pending && child.hasIdentity():
 				active[child] = true
 				stack = append(stack, frame{typ: child, next: -1})
@@ -74,12 +81,17 @@ walk:
 				// Preparation owns the layout of non-generic declarations.
 				// This use may have been reached through an unstored argument.
 				return
+			case child.layoutFailed():
+				f.incomplete = true
 			}
 			f.next++
 			continue
 		}
 		t.pending = false
-		if t.layoutError == "" {
+		if !f.incomplete {
+			t.layoutError = f.storageErr
+		}
+		if !f.incomplete && t.layoutError == "" {
 			at := lexer.Position{}
 			// exhaustiveness: omit unknownKind boolKind integerKind floatKind stringKind sliceKind listKind arenaKind distinctKind poolKind mapKind handleKind resourceKind parameterKind laneKind
 			switch t.kind {

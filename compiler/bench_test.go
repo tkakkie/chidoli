@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/tkakkie/chidoli/bench/gen"
 	"github.com/tkakkie/chidoli/compiler/ast"
 	"github.com/tkakkie/chidoli/compiler/cgen"
+	"github.com/tkakkie/chidoli/compiler/check"
 	"github.com/tkakkie/chidoli/compiler/lexer"
 	"github.com/tkakkie/chidoli/compiler/parser"
 )
@@ -136,11 +138,34 @@ func TestFrontEndThroughput(t *testing.T) {
 	t.Fatalf("front-end throughput fell below %d lines/s on both attempts", minimum)
 }
 
+// 12.6. A scan of the globals for each initializer exceeds this bound.
+func TestGlobalAnalysisTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping global analysis time check")
+	}
+	var source strings.Builder
+	for i := range 80_000 {
+		fmt.Fprintf(&source, "let g%d = base\n", i)
+	}
+	source.WriteString("let base = 1\n\nfn main() {}\n")
+	tree := parse(t, scan(t, []byte(source.String())))
+	cpuStart, start := processCPUTime(t), time.Now()
+	_, diagnostic := check.AnalyzeForTranslation(tree)
+	elapsed := min(time.Since(start), processCPUTime(t)-cpuStart)
+	if diagnostic != nil {
+		t.Fatal(diagnostic.Format(benchmarkPath))
+	}
+	const limit = 1750 * time.Millisecond
+	t.Logf("global analysis took %v", elapsed)
+	if elapsed > limit {
+		t.Fatalf("global analysis exceeded %v", limit)
+	}
+}
+
 func TestFrontEndAllocationLinear(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping front-end allocation growth check")
 	}
-	// Only BenchmarkFrontEnd shows how time grows with input size. No test checks that growth.
 	type sample struct {
 		lines, bytes int
 		allocated    uint64
