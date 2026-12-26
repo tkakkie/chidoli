@@ -2,10 +2,10 @@
 // expect: compile-error E5018 line 5 column 5
 @noalloc
 fn f() {
-    g()
+    fill_row()
 }
 
-fn g() {
+fn fill_row() {
     arena a(64) {}
 }
 

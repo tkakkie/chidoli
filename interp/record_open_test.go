@@ -183,7 +183,7 @@ func TestOpenRecordUnchanged(t *testing.T) {
 	}
 	defer rec.Close()
 	var out []byte
-	stop := Run(compileSrc(t, exampleSrc), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
+	stop := Run(mustCheck(t, exampleSrc), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
 		out = append(out, b...)
 		return nil
 	}})

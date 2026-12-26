@@ -1,0 +1,36 @@
+// rule: 31.2, 25.1, 25.3
+// expect: run
+// stdout:
+// 10
+// true
+// false
+// end
+fn has_key(m: ref Map[u8, i64], k: u8) -> bool {
+    match get(m, k) {
+        Some(v) {
+            return true
+        }
+        None {
+            return false
+        }
+    }
+}
+
+fn main() {
+    arena a(1024) {
+        var m: Map[u8, i64] = alloc_map(mut a, 8)
+        let p1 = put(mut m, 'A', 10)
+        let p2 = put(mut m, '\n', 20)
+        match get(m, 'A') {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+        print(has_key(m, '\n'))
+        let gone = remove(mut m, '\n')
+        print(has_key(m, '\n'))
+    }
+}

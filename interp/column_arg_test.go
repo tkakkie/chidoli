@@ -11,31 +11,6 @@ import (
 	"testing"
 )
 
-func checkAndRunOutput(t *testing.T, src string) (string, *StopError) {
-	t.Helper()
-	toks, err := Lex([]byte(src))
-	if err != nil {
-		t.Fatalf("Lex: %v", err)
-	}
-	prog, err := Parse(toks)
-	if err != nil {
-		t.Fatalf("Parse: %v", err)
-	}
-	cp, err := Check(prog)
-	if err != nil {
-		t.Fatalf("Check: %v", err)
-	}
-	var buf bytes.Buffer
-	stop := Run(cp, RunOptions{
-		VirtualClock: true,
-		WriteLine: func(b []byte) error {
-			buf.Write(b)
-			return nil
-		},
-	})
-	return buf.String(), stop
-}
-
 func TestColumnArgDirectAliasingAndForwarding(t *testing.T) {
 	t.Parallel()
 	const src = `struct Dot {
@@ -82,7 +57,7 @@ fn main() {
     }
 }
 `
-	out, stop := checkAndRunOutput(t, src)
+	out, stop, _ := runCollect(t, src)
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}
@@ -153,7 +128,9 @@ func TestColumnArgBorrowExclusivity(t *testing.T) {
 			name: "disjoint_soa_array_cols",
 			src: `struct Dot { x: f32
     vx: f32 }
-fn f(a: mut []f32, b: ref []f32) { a[0] += b[0] }
+fn f(a: mut []f32, b: ref []f32) {
+    a[0] += b[0]
+}
 fn main() {
     var ps: soa [2]Dot = filled(Dot{x: 1.0, vx: 2.0})
     f(mut ps.x, ps.vx)
@@ -164,7 +141,9 @@ fn main() {
 			name: "disjoint_soa_array_elem_other_field",
 			src: `struct Dot { x: f32
     vx: f32 }
-fn f(a: mut []f32, b: ref f32) { a[0] += b }
+fn f(a: mut []f32, b: ref f32) {
+    a[0] += b
+}
 fn main() {
     var ps: soa [2]Dot = filled(Dot{x: 1.0, vx: 2.0})
     f(mut ps.x, ps[0].vx)
@@ -175,7 +154,9 @@ fn main() {
 			name: "disjoint_empty_soa_array_and_slice",
 			src: `struct Dot { x: f32
     vx: f32 }
-fn f(a: mut []f32, b: ref []f32) { assert(a.len == 0 and b.len == 0) }
+fn f(a: mut []f32, b: ref []f32) {
+    assert(a.len == 0 and b.len == 0)
+}
 fn main() {
     var z: soa [0]Dot = zeroed()
     f(mut z.x, z.vx)
@@ -189,7 +170,7 @@ fn main() {
 	for _, tc := range okCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, stop := checkAndRunOutput(t, tc.src); stop != nil {
+			if _, stop, _ := runCollect(t, tc.src); stop != nil {
 				t.Fatalf("unexpected stop: %+v", stop)
 			}
 		})
@@ -323,7 +304,7 @@ fn main() {
 	for _, tc := range conflictCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, stop := checkAndRunOutput(t, tc.src)
+			_, stop, _ := runCollect(t, tc.src)
 			if stop == nil || !stop.IsInternal {
 				t.Fatalf("got stop = %+v, want internal borrow conflict", stop)
 			}
@@ -391,7 +372,7 @@ fn main() {
     c_use(groups[2].x)
 }
 `
-	_, oobStop := checkAndRunOutput(t, oobSrc)
+	_, oobStop, _ := runCollect(t, oobSrc)
 	if oobStop == nil || oobStop.Code != "R0201" {
 		t.Fatalf("got stop = %+v, want R0201", oobStop)
 	}
@@ -408,7 +389,7 @@ fn main() {
     c_use(groups[pick()].x)
 }
 `
-	extOut, extStop := checkAndRunOutput(t, extSrc)
+	extOut, extStop, _ := runCollect(t, extSrc)
 	if extStop == nil || !extStop.IsExtern {
 		t.Fatalf("got stop = %+v, want IsExtern", extStop)
 	}
@@ -456,8 +437,12 @@ fn main() {
 
     fill_opt(Some(7), mut rows.opt)
     match rows[1].opt {
-        Some(v) { print(v) }
-        None { print(0) }
+        Some(v) {
+            print(v)
+        }
+        None {
+            print(0)
+        }
     }
 
     print(is_utf8(rows.ch))
@@ -478,7 +463,7 @@ fn main() {
     print(pairs[1].second[1])
 }
 `
-	out, stop := checkAndRunOutput(t, src)
+	out, stop, _ := runCollect(t, src)
 	if stop != nil {
 		t.Fatalf("unexpected stop: %+v", stop)
 	}

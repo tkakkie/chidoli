@@ -1,0 +1,15 @@
+// rule: 30.1, 30.2, 31.3
+// expect: run
+// stdout:
+// 25
+// 0
+// end
+type Ch = distinct u8
+
+fn main() {
+    let a: [26]i32 = zeroed()
+    let c = Ch('z')
+    let i = u8(c) - 'a'
+    print(i)
+    print(a[i])
+}

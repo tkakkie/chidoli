@@ -99,16 +99,10 @@ func (rec *Record) SetProgramHash(sum [sha256.Size]byte) {
 // OpenRecord and the opening of the file. Only tests set it.
 var recordOpenHook func(path string)
 
-// OpenRecord checks the record at path (18.4) for a run of the program with
-// the source src, and copies it whole in the same pass, so that the run does
-// not depend on the file (18.1). Every error is one with exit code 2.
-func OpenRecord(path string, src []byte) (*Record, error) {
-	return OpenRecordVersion(path, src, DefaultRecordVersion)
-}
-
-// OpenRecordVersion is like OpenRecord, but checks that the first line of the
-// record names version instead of DefaultRecordVersion.
-func OpenRecordVersion(path string, src []byte, version string) (*Record, error) {
+// OpenRecordVersion checks the record at path (18.4) against version and
+// copies it whole in the same pass, so that the run does not depend on the file
+// (18.1). Call SetProgramHash before running. Every error is one with exit code 2.
+func OpenRecordVersion(path string, version string) (*Record, error) {
 	if !validRecordVersion(version) {
 		return nil, fmt.Errorf("invalid record version %q", version)
 	}
@@ -144,7 +138,7 @@ func OpenRecordVersion(path string, src []byte, version string) (*Record, error)
 	if err != nil {
 		return nil, err
 	}
-	rec, err := copyRecord(tmp, in, src, version)
+	rec, err := copyRecord(tmp, in, version)
 	if err != nil {
 		tmp.Close()
 		return nil, err
@@ -152,7 +146,7 @@ func OpenRecordVersion(path string, src []byte, version string) (*Record, error)
 	return rec, nil
 }
 
-func copyRecord(tmp *os.File, in io.Reader, src []byte, version string) (*Record, error) {
+func copyRecord(tmp *os.File, in io.Reader, version string) (*Record, error) {
 	// Without its name the copy goes away with the process, however it ends.
 	if err := os.Remove(tmp.Name()); err != nil {
 		return nil, err
@@ -164,7 +158,7 @@ func copyRecord(tmp *os.File, in io.Reader, src []byte, version string) (*Record
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	rec, err := newRecord(tmp, hash, src, version)
+	rec, err := newRecord(tmp, hash, version)
 	if err != nil {
 		return nil, err
 	}
@@ -172,18 +166,17 @@ func copyRecord(tmp *os.File, in io.Reader, src []byte, version string) (*Record
 	return rec, nil
 }
 
-// newRecord reads a record that checkRecord accepted, from its start.
-func newRecord(r io.ReadSeeker, hash string, src []byte, version string) (*Record, error) {
+// newRecord reads a record that checkRecordVersion accepted, from its start.
+func newRecord(r io.ReadSeeker, hash string, version string) (*Record, error) {
 	if _, err := io.CopyN(io.Discard, r, int64(len(recordPrefix(version))+hashDigits+1)); err != nil {
 		return nil, err
 	}
-	sum := recordProgramHash(src)
 	return &Record{
 		rs:           r,
 		lines:        bufio.NewReaderSize(r, recordBufSize),
 		line:         2,
 		hash:         hash,
-		otherProgram: hash != hex.EncodeToString(sum[:]),
+		otherProgram: true,
 	}, nil
 }
 
@@ -202,12 +195,6 @@ const (
 	lineFull                    // a form that takes no other part
 	lineBad                     // no form of 18.4
 )
-
-// checkRecord reads r to its end, checks it as 18.4 says for
-// DefaultRecordVersion, and returns its hash.
-func checkRecord(r io.Reader) (hash string, err error) {
-	return checkRecordVersion(r, DefaultRecordVersion)
-}
 
 // checkRecordVersion reads r to its end, checks it as 18.4 says for version,
 // and returns its hash. It keeps one part of one line at a time, so its memory
@@ -270,11 +257,6 @@ func checkRecordVersion(r io.Reader, version string) (hash string, err error) {
 			line++
 		}
 	}
-}
-
-// next is the state after one more part.
-func (s lineState) next(part string, isXHex bool) lineState {
-	return s.nextBytes([]byte(part), isXHex)
 }
 
 func (s lineState) nextBytes(part []byte, isXHex bool) lineState {

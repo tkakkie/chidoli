@@ -8,16 +8,6 @@ import (
 	"testing"
 )
 
-func runResSrc(t testing.TB, src string) (string, *StopError) {
-	t.Helper()
-	var out strings.Builder
-	stop := Run(mustCheck(t, src), RunOptions{WriteLine: func(b []byte) error {
-		out.Write(b)
-		return nil
-	}})
-	return out.String(), stop
-}
-
 // TestResourceMovePositions checks 26.2, 26.3, 26.6 and 27.4: `move x` in
 // every allowed position (user and extern arguments, Some, Ok, ok_or, after
 // `=` of let and var, after return, after match, and in arguments of defer
@@ -772,7 +762,7 @@ fn main() {
     print(1)
 }
 `
-	if out, stop := runResSrc(t, fitSrc); out != "1\n" || stop != nil {
+	if out, stop, _ := runCollect(t, fitSrc); out != "1\n" || stop != nil {
 		t.Fatalf("fitSrc: output %q, stop %q, want \"1\\n\", nil", out, place(stop))
 	}
 	const stopSrc = `resource File
@@ -798,7 +788,7 @@ fn main() {
     print(1)
 }
 `
-	if _, stop := runResSrc(t, stopSrc); stop == nil || stop.Code != "R0401" || stop.Pos.Line != 7 {
+	if _, stop, _ := runCollect(t, stopSrc); stop == nil || stop.Code != "R0401" || stop.Pos.Line != 7 {
 		t.Fatalf("stopSrc: got %q, want R0401 at line 7", place(stop))
 	}
 }
@@ -825,7 +815,7 @@ fn main() {
     }
 }
 `
-	if out, stop := runResSrc(t, noCallSrc); out != "7\n" || stop != nil {
+	if out, stop, _ := runCollect(t, noCallSrc); out != "7\n" || stop != nil {
 		t.Fatalf("noCallSrc: output %q, stop %q, want \"7\\n\", nil", out, place(stop))
 	}
 
@@ -843,7 +833,7 @@ fn main() {
     }
 }
 `
-	_, stop := runResSrc(t, callSrc)
+	_, stop, _ := runCollect(t, callSrc)
 	if stop == nil || !stop.IsExtern || stop.Pos.Line != 7 {
 		t.Fatalf("callSrc: got stop %+v, want IsExtern at line 7", stop)
 	}
@@ -1056,7 +1046,7 @@ fn main() {
     drop_opt(move opt)
 }
 `
-		_, stop := runResSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
 			t.Fatalf("got stop %+v, want internal moved resource error", stop)
 		}
@@ -1083,7 +1073,7 @@ fn main() {
     drop_res(move res)
 }
 `
-		_, stop := runResSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
 			t.Fatalf("got stop %+v, want internal moved resource error", stop)
 		}
@@ -1114,7 +1104,7 @@ fn main() {
     drop_opt(move dup)
 }
 `
-		_, stop := runResSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
 			t.Fatalf("copy(opt) after move: got stop %+v, want internal moved resource error", stop)
 		}
@@ -1148,7 +1138,7 @@ fn main() {
     drop_res(move dup)
 }
 `
-		_, stop := runResSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "moved resource") {
 			t.Fatalf("copy(res) after move: got stop %+v, want internal moved resource error", stop)
 		}
@@ -1224,7 +1214,7 @@ fn main() {
     let other = opt
 }
 `
-		_, stop := runResSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "use of resource without move") {
 			t.Fatalf("got stop %+v, want internal use of resource without move error", stop)
 		}
@@ -1239,7 +1229,7 @@ fn main() {
     opt = None
 }
 `
-		_, stop := runResSrc(t, src)
+		_, stop, _ := runCollect(t, src)
 		if stop == nil || !stop.IsInternal || !strings.Contains(stop.Msg, "cannot assign to resource") {
 			t.Fatalf("got stop %+v, want internal cannot assign to resource error", stop)
 		}

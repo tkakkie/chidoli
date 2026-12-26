@@ -102,13 +102,19 @@ func testColumnAccessCSize(t *testing.T, fields, sizeRatio int) {
 }
 
 func TestColumnTransferLimits(t *testing.T) {
-	for _, fields := range []int{16, 17, 64, 65} {
-		t.Run(fmt.Sprint(fields), func(t *testing.T) {
+	for _, tc := range []struct {
+		fields int
+		typ    string
+		helper bool
+	}{
+		{4, "u8", false}, {4, "f32", false}, {5, "u8", true}, {16, "u8", true},
+		{16, "u16", true}, {17, "u16", true}, {64, "u16", true}, {65, "u16", true},
+	} {
+		t.Run(fmt.Sprintf("%d-%s", tc.fields, tc.typ), func(t *testing.T) {
 			var source strings.Builder
 			source.WriteString("struct Row {\n")
-			// Even the narrowest case must use transfer helpers.
-			for i := range fields {
-				fmt.Fprintf(&source, "    f%d: u16\n", i)
+			for i := range tc.fields {
+				fmt.Fprintf(&source, "    f%d: %s\n", i, tc.typ)
 			}
 			source.WriteString(`}
 
@@ -127,21 +133,24 @@ fn main() {}
 				for _, op := range []string{"read", "write"} {
 					pattern := fmt.Sprintf(`(?m)^(.*)void chd_%s_[0-9]+_%s\([^\n]*\) \{\n([^}]*)`, sequence, op)
 					definition := regexp.MustCompile(pattern).FindStringSubmatch(code)
-					if definition == nil {
-						t.Errorf("missing %s %s helper", sequence, op)
+					if (definition != nil) != tc.helper {
+						t.Errorf("%s %s helper present = %t, want %t", sequence, op, definition != nil, tc.helper)
+						continue
+					}
+					if !tc.helper {
 						continue
 					}
 					wantPrefix := noinlinePrefix
-					if fields <= 16 {
+					if tc.fields <= 16 {
 						wantPrefix = functionPrefix + "inline "
 					}
 					if definition[1] != wantPrefix {
 						t.Errorf("%s %s helper prefix = %q, want %q", sequence, op, definition[1], wantPrefix)
 					}
-					loop := fmt.Sprintf("for (int f = 0; f < %d; ++f)", fields)
-					wantLoop := fields > 64
+					loop := fmt.Sprintf("for (int f = 0; f < %d; ++f)", tc.fields)
+					wantLoop := tc.fields > 64
 					if got := strings.Contains(definition[2], loop); got != wantLoop {
-						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, fields, got, wantLoop)
+						t.Errorf("%s %s helper has %d-field loop = %t, want %t", sequence, op, tc.fields, got, wantLoop)
 					}
 				}
 			}

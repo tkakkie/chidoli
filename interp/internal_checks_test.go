@@ -341,7 +341,7 @@ func TestUndeclaredScalarRejected(t *testing.T) {
 		expectInternal(t, "borrow_before_decl", "access through uninitialized view or place", func() {
 			ev.pushFrame(fn, []instr{
 				{op: opPlaceIdent, arg: 1, isScalar: true, typ: TypeI64},
-				{op: opPushArgBorrow, typ: TypeI64, flag: true, name: "g"},
+				{op: opPushArgBorrow, typ: TypeI64, flag: true, extra: &instrExtra{name: "g"}},
 				{op: opReturnVoid},
 			})
 			ev.exec()
@@ -1730,7 +1730,7 @@ fn main() {
 						fn.code[i].flag = false
 					}
 					if fn.code[i].op == opPushString {
-						origStrings = append(origStrings, string(fn.code[i].bytes))
+						origStrings = append(origStrings, string(fn.code[i].extra.bytes))
 					}
 				}
 			}
@@ -1742,7 +1742,7 @@ fn main() {
 			for _, fn := range cp.Program.Funcs {
 				for _, ins := range fn.code {
 					if ins.op == opPushString {
-						if got := string(ins.bytes); got != origStrings[idx] {
+						if got := string(ins.extra.bytes); got != origStrings[idx] {
 							t.Fatalf("string literal mutated: got %q, want %q", got, origStrings[idx])
 						}
 						idx++
@@ -1782,6 +1782,62 @@ fn main() {
 		}
 		if out != "98\n98\n97\n122\n" {
 			t.Fatalf("stdout = %q, want %q", out, "98\n98\n97\n122\n")
+		}
+	})
+}
+
+func TestMakeTempSliceInternalErrors(t *testing.T) {
+	t.Parallel()
+
+	sliceI64 := NewSliceType(TypeI64)
+	arrI64x2 := NewArrayType(TypeI64, 2)
+	arrI32x2 := NewArrayType(TypeI32, 2)
+
+	t.Run("wrong_element_type", func(t *testing.T) {
+		t.Parallel()
+		expectInternal(t, "wrong_element_type", "cannot borrow temporary as slice", func() {
+			makeTempSlice(sliceI64, arrI32x2, Value{ref: make([]byte, arrI32x2.Size)})
+		})
+	})
+
+	t.Run("nil_arg_type", func(t *testing.T) {
+		t.Parallel()
+		expectInternal(t, "nil_arg_type", "cannot borrow temporary as slice", func() {
+			makeTempSlice(sliceI64, nil, Value{ref: make([]byte, 8)})
+		})
+	})
+
+	t.Run("non_array_arg_type", func(t *testing.T) {
+		t.Parallel()
+		expectInternal(t, "non_array_arg_type", "cannot borrow temporary as slice", func() {
+			makeTempSlice(sliceI64, TypeI64, Value{u: 1})
+		})
+	})
+
+	t.Run("wrong_size", func(t *testing.T) {
+		t.Parallel()
+		expectInternal(t, "wrong_size", "temporary array size mismatch", func() {
+			makeTempSlice(sliceI64, arrI64x2, Value{ref: make([]byte, arrI64x2.Size-1)})
+		})
+	})
+
+	t.Run("non_bytes_value", func(t *testing.T) {
+		t.Parallel()
+		expectInternal(t, "non_bytes_value", "temporary array size mismatch", func() {
+			makeTempSlice(sliceI64, arrI64x2, Value{u: 42})
+		})
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		t.Parallel()
+		buf := make([]byte, arrI64x2.Size)
+		slot := makeTempSlice(sliceI64, arrI64x2, Value{ref: buf})
+		sv, ok := slot.ref.(*sliceView)
+		if !ok || sv == nil {
+			t.Fatalf("slot.ref = %T, want *sliceView", slot.ref)
+		}
+		if sv.length != arrI64x2.Len || !sameType(sv.elemType, sliceI64.Elem) || sv.off != 0 || len(sv.mem.buf) != len(buf) {
+			t.Fatalf("unexpected sliceView: %+v", sv)
 		}
 	})
 }

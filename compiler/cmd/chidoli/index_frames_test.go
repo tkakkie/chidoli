@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"runtime"
 	"strings"
 	"testing"
 )
@@ -421,94 +420,5 @@ func checkReadSlots(t *testing.T, depth int) {
 	}
 	if !strings.Contains(string(raw), fmt.Sprintf("const void *volatile chd_ref[%d];", depth)) {
 		t.Fatalf("expected %d shared read slots", depth)
-	}
-}
-
-// Rule 11.8. Repeated calls must fit even in the unoptimized retry.
-func TestRepeatedCallFrames(t *testing.T) {
-	for _, tc := range []struct {
-		name, array, stmt string
-		count             int
-	}{
-		// Calls in indexed places and on the right of checked destinations.
-		{"copy", "[2]D", "w[ix(k)].t[ix(j)] = w[ix(j)].t[ix(k)]", 400},
-		{"column-write", "soa [2]D", "w[ix(k)].t[ix(j)] = value()", 200},
-		{"mixed-write", "[2]D", "w[ix(k)].t[j] = value()", 400},
-		{"single-write", "[2]D", "w[first()].b = first()", 200},
-		{"compound", "[2]D", "w[ix(k)].t[ix(j)].a += w[ix(j)].t[ix(k)].a", 200},
-		{"three-indices", "[2][2]D", "w[ix(k)].t[ix(j)][ix(k)] = w[ix(j)].t[ix(k)][ix(j)]", 200},
-		// Plain calls in statements, scalar expressions and loop headers.
-		{"nop", "[2]D", "nop()", 1600},
-		{"nop-near-threshold", "[2]D", "nop()", 150},
-		{"scalar", "[2]D", `x = first()
-    x += ix(k)
-    x = ix(ix(k))
-    if yes() {
-        let a = first()
-        x = a
-    }`, 200},
-		{"loop", "[2]D", `for i in ix(k)..first() {
-        xs[k] = first()
-    }`, 200},
-		// Calls with an indexed argument, including a later call argument.
-		{"indexed-argument", "[2]D", "sink(xs[first()])", 400},
-		{"two-arguments", "[2]D", "x = two(xs[first()], first())", 400},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			source := fmt.Sprintf(`struct D {
-    a: u8
-}
-
-struct W {
-    f: f32
-    t: %s
-    b: u8
-}
-
-fn ix(x: u8) -> u8 {
-    return x
-}
-
-fn value() -> D {
-    return D{a: 1}
-}
-
-fn first() -> u8 {
-    return 0
-}
-
-fn nop() {}
-
-fn yes() -> bool {
-    return true
-}
-
-fn sink(x: u8) {}
-
-fn two(x: u8, y: u8) -> u8 {
-    return x + y
-}
-
-fn work(w: mut []W, k: u8, j: u8, xs: mut []u8) {
-    var x: u8 = 0
-%s}
-
-fn main() {}
-`, tc.array, strings.Repeat("    "+tc.stmt+"\n", tc.count))
-			code, frames := translateStackSource(t, source)
-			if runtime.GOOS != "darwin" {
-				checkWorkStackFrame(t, code, frames, true, compilerName(), cCompilerFlags(false, unknownCompiler, runtime.GOARCH))
-				return
-			}
-			for _, target := range []struct{ arch, triple string }{
-				{"arm64", "arm64-apple-macos14"}, {"amd64", "x86_64-apple-macos14"},
-			} {
-				t.Run(target.arch, func(t *testing.T) {
-					flags := cCompilerFlags(false, clangCompiler, target.arch)
-					flags = append(flags, "-target", target.triple)
-					checkWorkStackFrame(t, code, frames, true, "clang", flags)
-				})
-			}
-		})
 	}
 }

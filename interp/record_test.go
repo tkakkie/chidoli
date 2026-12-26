@@ -21,14 +21,31 @@ const testHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd
 // testHead is the first two lines of a record of some other program.
 const testHead = "chidoli-record v0.1.0\nprogram " + testHash + "\n"
 
+// OpenRecord checks the record at path (18.4) for a run of the program with
+// the source src.
+func OpenRecord(path string, src []byte) (*Record, error) {
+	rec, err := OpenRecordVersion(path, DefaultRecordVersion)
+	if err != nil {
+		return nil, err
+	}
+	rec.SetProgramHash(recordProgramHash(src))
+	return rec, nil
+}
+
+// checkRecord reads r to its end, checks it as 18.4 says for
+// DefaultRecordVersion, and returns its hash.
+func checkRecord(r io.Reader) (hash string, err error) {
+	return checkRecordVersion(r, DefaultRecordVersion)
+}
+
+// next is the state after one more part.
+func (s lineState) next(part string, isXHex bool) lineState {
+	return s.nextBytes([]byte(part), isXHex)
+}
+
 // recordOf puts the two first lines for src before the lines in body.
 func recordOf(src, body string) string {
 	return fmt.Sprintf("chidoli-record v0.1.0\nprogram %x\n%s", recordProgramHash([]byte(src)), body)
-}
-
-func compileSrc(t testing.TB, src string) *CheckedProgram {
-	t.Helper()
-	return mustCheck(t, src)
 }
 
 func openRecord(t testing.TB, src, record string) (*Record, error) {
@@ -50,7 +67,7 @@ func replaySrc(t testing.TB, src, record string) (string, *StopError) {
 	}
 	defer rec.Close()
 	var out strings.Builder
-	stop := Run(compileSrc(t, src), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
+	stop := Run(mustCheck(t, src), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
 		out.Write(b)
 		return nil
 	}})
@@ -149,10 +166,11 @@ func TestRecordHead(t *testing.T) {
 			if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			rec, err := OpenRecordVersion(path, src, ver)
+			rec, err := OpenRecordVersion(path, ver)
 			if err != nil {
 				t.Fatalf("%s: %v", tc.name, err)
 			}
+			rec.SetProgramHash(recordProgramHash(src))
 			got := rec.otherProgram
 			rec.Close()
 			if got != tc.wantOther {
@@ -164,7 +182,7 @@ func TestRecordHead(t *testing.T) {
 		if _, err := checkRecordVersion(strings.NewReader(testHead), badVer); err == nil {
 			t.Errorf("checkRecordVersion(%q): accepted", badVer)
 		}
-		if _, err := OpenRecordVersion(filepath.Join(t.TempDir(), "x.rec"), src, badVer); err == nil {
+		if _, err := OpenRecordVersion(filepath.Join(t.TempDir(), "x.rec"), badVer); err == nil {
 			t.Errorf("OpenRecordVersion(%q): accepted", badVer)
 		}
 	}
@@ -627,7 +645,7 @@ func TestReplayUsesCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	stop := Run(compileSrc(t, exampleSrc), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
+	stop := Run(mustCheck(t, exampleSrc), RunOptions{Replay: rec, WriteLine: func(b []byte) error {
 		out.Write(b)
 		return nil
 	}})
@@ -651,7 +669,7 @@ func TestReplayUnreadableCopy(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec.Close()
-		if stop := Run(compileSrc(t, src), RunOptions{Replay: rec}); stop == nil || !stop.IsReadErr || stop.Code != "" {
+		if stop := Run(mustCheck(t, src), RunOptions{Replay: rec}); stop == nil || !stop.IsReadErr || stop.Code != "" {
 			t.Errorf("stop %s, want a read error", place(stop))
 		}
 	}
@@ -773,7 +791,7 @@ func TestReplayManyLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rec.Close()
-	cp := compileSrc(t, src)
+	cp := mustCheck(t, src)
 	var before, after runtime.MemStats
 	var out string
 	runtime.GC()
@@ -855,7 +873,7 @@ func FuzzRecord(f *testing.F) {
 	}
 	f.Add("")
 	f.Add("chidoli-record v0.0.7\nprogram " + testHash + "\n")
-	cp := compileSrc(f, replayMixedSrc)
+	cp := mustCheck(f, replayMixedSrc)
 	f.Fuzz(func(t *testing.T, record string) {
 		hash, err := checkRecord(strings.NewReader(record))
 		if want := wantRecord(record); (err == nil) != want {
@@ -864,7 +882,7 @@ func FuzzRecord(f *testing.F) {
 		if err != nil {
 			return
 		}
-		rec, err := newRecord(strings.NewReader(record), hash, nil, DefaultRecordVersion)
+		rec, err := newRecord(strings.NewReader(record), hash, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}

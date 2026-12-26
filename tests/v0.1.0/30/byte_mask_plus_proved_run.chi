@@ -1,0 +1,11 @@
+// rule: 30.1, 30.2, 31.3
+// expect: run
+// stdout:
+// 7
+// end
+fn main() {
+    let a: [8]i32 = [0, 1, 2, 3, 4, 5, 6, 7]
+    var k: u8 = 15
+    let b = (k & 7) + '0'
+    print(a[b - '0'])
+}
