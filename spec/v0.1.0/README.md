@@ -60,6 +60,7 @@ each must do and where they must agree.
 | [28. Lanes and masks](28-lanes.md) |
 | [29. Functions that take no memory](29-noalloc.md) |
 | [30. Checks that are proved needless](30-proved-checks.md) |
+| [31. Byte literals](31-byte-literals.md) |
 | [Appendix A. Particle sample](appendix-a-particle-sample.md) |
 | [Appendix B. Flocking sample](appendix-b-flocking-sample.md) |
 | [Appendix C. Room sample](appendix-c-room-sample.md) |

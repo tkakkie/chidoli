@@ -82,7 +82,7 @@ add_expr     = mul_expr { ( "+" | "-" ) mul_expr } ;
 mul_expr     = unary_expr { ( "*" | "/" | "%" ) unary_expr } ;
 unary_expr   = ( "-" | "~" ) unary_expr | postfix ;
 postfix      = primary { "." ident | "[" expr "]" } [ "?" ] ;
-primary      = int_lit | float_lit | string_lit | "true" | "false"
+primary      = int_lit | float_lit | string_lit | byte_lit | "true" | "false"
              | call | case_value | struct_lit | array_lit
              | [ qual ] ident
              | "(" expr ")" ;

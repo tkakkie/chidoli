@@ -159,8 +159,8 @@ section 2 produces when it goes on past lexical errors (13.3 phase 1):
   `123abc`, `1.foo`, `1.e5`, `1.`, `1.2.3`, `1.0e-2x` and `0x1G` are one
   token each, while `0..n` is `0`, `..`, `n` and `0x1e-3` is `0x1e`, `-`,
   `3`.
-- A string literal, valid or not, is one token. It runs from its opening `"`
-  to its closing one (2.14), or to the end of the line if there is none;
+- A string or byte literal, valid or not, is one token. It runs from its opening `"` or `'`
+  to its closing one (2.14, 31.1), or to the end of the line if there is none;
   nothing in it is another token, a comment or a bracket, and a byte or
   character in it that is an E1001 error does not end it.
 - A `_` where a token starts begins one token that runs over the letters,

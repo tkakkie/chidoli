@@ -122,7 +122,7 @@ The anchor is the location reported. Outside syntax errors and limits,
 the opening parentheses at the start of an expression are not part of it
 for its anchor, even around a prefix: `let b = (a)[0]` with
 `a: [1][1]i32` is E6001 at `a`, and
-`let x: i32 = (true)` is E4001 at `true`. A lexical error (E1001–E1008) is
+`let x: i32 = (true)` is E4001 at `true`. A lexical error (E1001–E1009) is
 anchored at the first byte of:
 
 - E1001: the first byte that does not begin a valid UTF-8 character
@@ -138,6 +138,7 @@ anchored at the first byte of:
 - E1005: the `;`.
 - E1006: the `/*`.
 - E1008: the opening `"` of a literal that is not closed, otherwise the `\`.
+- E1009: 31.1.
 
 Syntax: section 3. Others:
 
@@ -196,7 +197,7 @@ requires a choice this rule leaves open (15.4). Choices that this specification 
 purpose, such as the error of phase 4 or 5 above or the wording of 13.5,
 are not such cases.
 
-**13.4** Compile error codes (and at the ends of 23 to 29; not all rules are named here):
+**13.4** Compile error codes (and at the ends of 23 to 29 and 31; not all rules are named here):
 
 | Code | Rule | Meaning |
 | --- | --- | --- |
@@ -275,7 +276,7 @@ are not such cases.
 | E7003 | 6.10 | Cycle among global constants |
 | E9001 | 12.6, 16.3, 23.3, 24.6 | Implementation limit exceeded |
 
-**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29. The wording may differ; the meaning may not.
+**13.5** Required help texts, with 21.7, 22.7 and the ends of 23 to 29 and 31. The wording may differ; the meaning may not.
 Only the triggers listed need a help line. When two rows match, the more
 specific one is used (`a.len()` gets its own row, not the method-syntax
 row).
@@ -299,7 +300,6 @@ row).
 | `else` where an arm is expected | E2001 | `match` has no arm for all other cases. Write an arm for each case. |
 | `&` where an operand is expected (`f(&x)`, `f(&mut x)`) | E1003 | There is no address operator. Write `f(x)`, or `f(mut x)` if the parameter is `mut`. |
 | A `str` as the argument of `is_utf8` or the second argument of `copy_string` (`is_utf8(s)`) | E4001 | A string is always valid UTF-8. These take what fits `ref []u8`. |
-| `'` | E1003 | Write a string as `"..."`. There are no character literals. |
 | A `\` that starts no escape | E1008 | The escapes are `\n`, `\t`, `\\`, `\"` and `\u{...}`. Write `\\` for a backslash. |
 | `;` | E1005 | Remove `;`. A newline ends a statement. A counting loop is `for i in a..b {`. |
 | `/*` | E1006 | There are no block comments. Start each line with `//`. |

@@ -1,6 +1,6 @@
 # 15. Conformance tests
 
-**15.1** Location: `tests/v0.0.7/<section>/<name>.chi`, where `<section>` is
+**15.1** Location: `tests/v0.1.0/<section>/<name>.chi`, where `<section>` is
 the two-digit section number of the main rule tested (`06`, `08`, ...) and
 `<name>` is lower case words joined by `_`.
 
@@ -172,6 +172,9 @@ is accepted ("success" tests catch rules that are too strict).
 - The mark `@noalloc` (29): each of the things that take memory, directly, over one and over several calls, through other modules, generic functions, circles, `defer`, conditions, literals
   and arguments; the walk that ends at a mark; marked and unmarked external functions; several errors in one function and in several; everything that 29.2 allows; and that a program gives the same
   output, and without `--record` and `--replay` the same C, if empty lines take the place of all its marks.
+- Byte literals (31): each byte that has one, by its value; each escape; each E1009, and its place among other lexical errors; `;`, `//`, `/*`, `"`, brackets and `&` inside of one, and a `'` in
+  a string and in a comment; a line that ends with one; each context of 6.2 with one, also beside a number and where another type is expected; global constants, array lengths, generic functions,
+  distinct types, and the ranges of 30.
 - Checks that are left out (30): each row of 30.1 and each line of 30.2 at the two values next to its limit, in every integer type, with the smallest and the largest value of the type; ranges
   through names, loops, `select` and conversions; and each expression that has only the range of its type.
 - Floating point (22.1), for `f32` and for `f64`, at run time and, where 6.9 allows the operation, in constant expressions:
@@ -238,7 +241,7 @@ the same time; after a change to each thing that a result depends on, and after 
 except to measure the reuse itself. `chidoli fmt --check` gives, for every test whose expected error is of phases 1
 to 3 of 13.3, that error and exit code 1, whatever its layout, and for every
 other test written in the canonical layout (15.2) exit code 0. What `fmt` writes is tested with
-pairs of files in `tests/v0.0.7/16/`: formatting `<name>.in` gives
+pairs of files in `tests/v0.1.0/16/`: formatting `<name>.in` gives
 `<name>.out`, and formatting that changes nothing. These files are copied to a name that
 ends in `.chi` first.
 

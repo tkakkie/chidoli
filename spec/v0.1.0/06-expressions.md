@@ -187,7 +187,7 @@ that is the same everywhere: 22.1. So do vectors (22.3) and lanes (28.2).
 
 **6.9** Constant contexts are exactly: the initializer of a global constant,
 and the length `N` of an array type. In a constant context the expression must
-be a **constant expression**: built only from number literals, `true`, `false`, names
+be a **constant expression**: built only from number and byte literals, `true`, `false`, names
 of global constants, operators, conversions (6.14), struct literals, array
 literals, `zeroed()`, `filled(...)`, and `copy(g)` where `g` is the name of a
 global constant, possibly in parentheses (9.4 applies: E6002 if its type is
