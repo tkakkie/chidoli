@@ -339,6 +339,9 @@ descend:
 					_, length := place.rowsView()
 					designator.Reset()
 					designator.WriteString(length)
+				} else if base.Columns() && g.loopSlice.Line != 0 && g.isLoopSlice(n.Base) {
+					designator.Reset()
+					designator.WriteString("chd_len")
 				} else {
 					designator.WriteString(".len")
 				}
@@ -462,7 +465,10 @@ func (g *generator) indexCode(n *ast.Index, designator *strings.Builder, place c
 		g.emit(n.Open, "CHD_INDEX(%s, %s, %d, %d, %d);", i, length, sign, g.stopLine(n.Open), n.Open.Column)
 	}
 	if base.Columns() {
-		return cPlace{kind: checker.ColumnElementPlace, designator: designator.String(), sequence: base, index: i}
+		return cPlace{
+			kind: checker.ColumnElementPlace, designator: designator.String(), sequence: base, index: i,
+			loopColumn: g.loopSlice.Line != 0 && g.uncheckedIndices[n.Open],
+		}
 	}
 	designator.WriteString(elements)
 	designator.WriteString(i)

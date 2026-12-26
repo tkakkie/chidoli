@@ -62,7 +62,7 @@ Section numbers refer to the [v0.1.0 specification](../spec/v0.1.0/README.md).
 | File | Rules |
 | --- | --- |
 | `cgen/cabi.go` | C type names, declarations and signatures (§§19, 27.2, 27.5–27.6) |
-| `cgen/ccolumns.go` | Column layout, access and borrows (§21) |
+| `cgen/ccolumns.go` | Column layout, access, borrows and loop functions (§21) |
 | `cgen/cgen.go` | Translation entry point, declarations, statements, functions, and loops over columns (§§11, 14, 19, 21.9, 23–24) |
 | `cgen/clanes.go` | Lane and mask operators and memory transfers (§28.6) |
 | `cgen/cleave.go` | Scope exits, deferred calls and propagation (§§7.11–7.12, 14.15) |
