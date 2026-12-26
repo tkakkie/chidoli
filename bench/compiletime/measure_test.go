@@ -50,7 +50,7 @@ func TestTouchNextUniqueAcrossCalls(t *testing.T) {
 
 func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	ws := buildWorkloads()
-	var appA, appB, appC, appD, appE, appF, appG, mod10k, lanes1k, late *workload
+	var appA, appB, appC, appD, appE, appF, appG, appH, mod10k, lanes1k, late *workload
 	for _, w := range ws {
 		switch w.name {
 		case "Appendix A":
@@ -67,6 +67,8 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 			appF = w
 		case "Appendix G":
 			appG = w
+		case "Appendices H and I":
+			appH = w
 		case "Modules 10,000":
 			mod10k = w
 		case "Lanes 1,000":
@@ -86,6 +88,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		{"Appendix E", appE},
 		{"Appendix F", appF},
 		{"Appendix G", appG},
+		{"Appendices H and I", appH},
 		{"Modules 10,000", mod10k},
 		{"Lanes 1,000", lanes1k},
 	} {
@@ -103,13 +106,14 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 		t.Fatal("LateError workload must not be measured for item 4")
 	}
 
-	// Appendix F and Modules 10,000 sum source bytes across all module files.
+	// Appendix F, Appendices H and I, and Modules 10,000 sum source bytes across all module files.
 	for _, tc := range []struct {
 		name  string
 		w     *workload
 		files []gen.File
 	}{
 		{"Appendix F", appF, gen.AppendixF()},
+		{"Appendices H and I", appH, gen.AppendixH()},
 		{"Modules 10,000", mod10k, gen.Modules(10000)},
 	} {
 		wantBytes := 0
@@ -135,6 +139,7 @@ func TestWorkloadsMeasureSamplesWithoutLinearity(t *testing.T) {
 	appE.netC = appE.srcBytes()
 	appF.netC = appF.srcBytes()
 	appG.netC = appG.srcBytes()
+	appH.netC = appH.srcBytes()
 	mod10k.netC = mod10k.srcBytes()
 	lanes1k.netC = lanes1k.srcBytes()
 	if got, missed, undef := maxCLinearity(ws); missed || undef || got < 0.99 || got > 1.01 {
@@ -157,11 +162,11 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// smallpkg has a tiny build file and a huge _test.go file.
+	// smallpkg is imported and has a tiny built file, a huge _test.go file,
+	// and a huge file excluded by a build tag.
 	write("compiler/smallpkg/a.go", "package smallpkg\nconst X = 1\n")
 	write("compiler/smallpkg/a_test.go", "package smallpkg\n// "+strings.Repeat("x", 10000)+"\n")
-	// ignoredpkg has a huge file excluded by build tag.
-	write("compiler/ignoredpkg/c.go", "//go:build ignore\n\npackage ignoredpkg\n// "+strings.Repeat("z", 10000)+"\n")
+	write("compiler/smallpkg/ignored.go", "//go:build ignore\n\npackage smallpkg\n// "+strings.Repeat("z", 10000)+"\n")
 	// unusedpkg is larger than bigpkg, but nothing under ./compiler/cmd/chidoli imports it.
 	write("compiler/unusedpkg/u.go", "package unusedpkg\nconst U = 1\n// "+strings.Repeat("u", 5000)+"\n")
 	// bigpkg has the largest non-test, built Go file imported by ./compiler/cmd/chidoli.
@@ -175,6 +180,18 @@ func TestSetupGoBuildCopyCountsOnlyBuiltFiles(t *testing.T) {
 	wantPkg := filepath.Join("compiler", "bigpkg")
 	if got.pkgRel != wantPkg {
 		t.Fatalf("setupGoBuildCopy chose %q, want %q (must choose only among deps of ./compiler/cmd/chidoli and ignore _test.go and excluded files)", got.pkgRel, wantPkg)
+	}
+
+	// Build tags in GOFLAGS must agree with go list -deps: with -tags=notextra,
+	// smallpkg/extra.go is excluded from the build, so bigpkg remains largest.
+	write("compiler/smallpkg/extra.go", "//go:build !notextra\n\npackage smallpkg\n// "+strings.Repeat("e", 10000)+"\n")
+	t.Setenv("GOFLAGS", "-tags=notextra")
+	got, err = setupGoBuildCopy(repo, t.TempDir())
+	if err != nil {
+		t.Fatalf("setupGoBuildCopy with GOFLAGS: %v", err)
+	}
+	if got.pkgRel != wantPkg {
+		t.Fatalf("setupGoBuildCopy with GOFLAGS=-tags=notextra chose %q, want %q", got.pkgRel, wantPkg)
 	}
 }
 
@@ -472,32 +489,50 @@ done`
 }
 
 // TestWorkloadBuildTargets checks which workloads are built and timed, under
-// which item and target, and how each must exit.
+// which item and target, and how each must exit, using literal D26 figures.
 func TestWorkloadBuildTargets(t *testing.T) {
+	if target1LinesPerSec != 200000 {
+		t.Errorf("target1LinesPerSec = %d, want 200000", target1LinesPerSec)
+	}
+	if target2a != 20*time.Millisecond {
+		t.Errorf("target2a = %v, want 20ms", target2a)
+	}
+	if target4Ratio != 25.0 {
+		t.Errorf("target4Ratio = %v, want 25", target4Ratio)
+	}
+	if target4Linear != 1.2 {
+		t.Errorf("target4Linear = %v, want 1.2", target4Linear)
+	}
+	if target5Warm != time.Second {
+		t.Errorf("target5Warm = %v, want 1s", target5Warm)
+	}
+
 	type timed struct {
 		label    string
 		target   time.Duration
 		wantExit int
 		wantErr  string
 		link     bool
+		linkFile string
 		files    int
 	}
 	want := map[string]timed{
-		"LateError 10,000":   {"2b: 10,000-line late error", target2b, 1, lateErrorPrefix("late10k.chi", gen.LateError(10000)), false, 1},
-		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false, 1},
-		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false, 1},
-		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true, 1},
-		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false, 1},
-		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, 1},
-		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, 3},
-		"Appendix G":         {"3: Build Appendix G", target3Sample, 0, "", false, 1},
-		"Program 1,000":      {"3: Build 1,000 lines", target3_1k, 0, "", false, 1},
-		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, 1},
-		"Program 10,000":     {"3: Build 10,000 lines", target3_10k, 0, "", false, 1},
-		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false, 1},
-		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false, 1},
-		"Modules 10,000":     {"3: Build Modules 10,000", 0, 0, "", true, 3},
-		"Lanes 1,000":        {"3: Build Lanes 1,000", 0, 0, "", false, 1},
+		"LateError 10,000":   {"2b: 10,000-line late error", 100 * time.Millisecond, 1, lateErrorPrefix("late10k.chi", gen.LateError(10000)), false, "", 1},
+		"Appendix A":         {"3: Build Appendix A", 0, 0, "", false, "", 1},
+		"Appendix B":         {"3: Build Appendix B", 0, 0, "", false, "", 1},
+		"Appendix C":         {"3: Build Appendix C", 0, 0, "", true, "", 1},
+		"Appendix D":         {"3: Build Appendix D", 0, 0, "", false, "", 1},
+		"Appendix E":         {"3: Build Appendix E", 0, 0, "", false, "", 1},
+		"Appendix F":         {"3: Build Appendix F", 0, 0, "", true, "level.c", 3},
+		"Appendix G":         {"3: Build Appendix G", 0, 0, "", false, "", 1},
+		"Appendices H and I": {"3: Build Appendices H and I", 300 * time.Millisecond, 0, "", true, "screen.c", 4},
+		"Program 1,000":      {"3: Build 1,000 lines", 500 * time.Millisecond, 0, "", false, "", 1},
+		"Program 5,000":      {"3: Build 5,000 lines", 0, 0, "", false, "", 1},
+		"Program 10,000":     {"3: Build 10,000 lines", 5 * time.Second, 0, "", false, "", 1},
+		"LongFunction 300":   {"3: Build LongFunction 300", 0, 0, "", false, "", 1},
+		"LongFunction 3,000": {"3: Build LongFunction 3,000", 0, 0, "", false, "", 1},
+		"Modules 10,000":     {"3: Build Modules 10,000", 0, 0, "", true, "vault.c", 3},
+		"Lanes 1,000":        {"3: Build Lanes 1,000", 0, 0, "", false, "", 1},
 	}
 	got := map[string]timed{}
 	for _, w := range buildWorkloads() {
@@ -507,7 +542,7 @@ func TestWorkloadBuildTargets(t *testing.T) {
 			}
 			continue
 		}
-		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil, len(w.files)}
+		got[w.name] = timed{w.buildLabel, w.buildTarget, w.wantExit, w.wantErr, w.link != nil, w.linkFile, len(w.files)}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("timed builds:\n got %+v\nwant %+v", got, want)
@@ -523,7 +558,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want := []string{
-		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G",
+		"LateError 10,000", "Appendix A", "Appendix B", "Appendix C", "Appendix D", "Appendix E", "Appendix F", "Appendix G", "Appendices H and I",
 		"Program 1,000", "Program 5,000", "Program 10,000", "LongFunction 300", "LongFunction 3,000", "Modules 10,000", "Lanes 1,000",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -537,7 +572,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		byName[w.name] = w
 	}
 	order := []string{"Program 50,000", "Program 10,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if len(order) != len(ws) {
 		t.Fatalf("%d workloads in the reordered list, want %d", len(order), len(ws))
 	}
@@ -552,7 +587,7 @@ func TestBuiltWorkloads(t *testing.T) {
 		got = append(got, w.name)
 	}
 	want = []string{"Program 10,000", "Lanes 1,000", "Modules 10,000", "LongFunction 300", "Appendix B", "Program 5,000",
-		"LateError 10,000", "LongFunction 3,000", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
+		"LateError 10,000", "LongFunction 3,000", "Appendices H and I", "Appendix G", "Appendix F", "Appendix E", "Appendix D", "Appendix C", "Program 1,000", "Appendix A"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("built workloads of the reordered list = %q, want %q", got, want)
 	}
@@ -757,6 +792,32 @@ done`
 		cOnlyBin := writeStandIn(t, parseArgs+"\nprintf 'int main(void){return 0;}\\n' > \"$cfile\"\n")
 		if _, err := emitCSize(cOnlyBin, dir, src, nil, ""); err == nil {
 			t.Fatal("stale executable hid missing -o output in emitCSize, want error")
+		}
+	})
+
+	t.Run("build symlink executable", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "real.out")
+		if err := os.WriteFile(target, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		symBin := writeStandIn(t, parseArgs+"\nln -s "+shellQuote(target)+" \"$out\"\n")
+		fn, err := makeBuildRunner(symBin, t.TempDir(), src, nil, "", 0, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fn(0); err == nil {
+			t.Fatal("symlink executable was accepted, want error")
+		}
+	})
+
+	t.Run("emit-c symlink C file", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "real.c")
+		if err := os.WriteFile(target, []byte("int main(void){return 0;}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		symCBin := writeStandIn(t, parseArgs+"\nprintf '#!/bin/sh\\n' > \"$out\"\nchmod +x \"$out\"\nln -s "+shellQuote(target)+" \"$cfile\"\n")
+		if _, err := emitCSize(symCBin, t.TempDir(), src, nil, ""); err == nil {
+			t.Fatal("emitCSize accepted symlink C file, want error")
 		}
 	})
 

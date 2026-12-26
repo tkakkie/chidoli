@@ -131,8 +131,13 @@ func extractRatios(results []workloadResult) (runRatios, error) {
 		chiFig := r.stats[0].figure
 		chkFig := r.stats[1].figure
 		uncFig := r.stats[2].figure
-		if chkFig <= 0 || uncFig <= 0 {
-			return runRatios{}, fmt.Errorf("%s: non-positive baseline figure (checked=%v, unchecked=%v)", r.spec.name, chkFig, uncFig)
+		if !isValidRatio(chiFig) || !isValidRatio(chkFig) || !isValidRatio(uncFig) {
+			return runRatios{}, fmt.Errorf("%s: non-positive figure (chidoli=%v, checked=%v, unchecked=%v)", r.spec.name, chiFig, chkFig, uncFig)
+		}
+		for v := 0; v < 3; v++ {
+			if err := validatePlaceMedians(r.stats[v].placeMedians); err != nil {
+				return runRatios{}, fmt.Errorf("%s (%s): %w", r.spec.name, versionNames[v], err)
+			}
 		}
 		out.Workloads = append(out.Workloads, workloadRatio{
 			Name:      r.spec.name,

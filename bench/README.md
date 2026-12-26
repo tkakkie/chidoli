@@ -10,8 +10,8 @@ Chidoli v0.1.0. Targets:
 - `bench/benchutil`: Shared helpers for repo root, compiler build, and host info.
 - `bench/gen`: Deterministic generator of valid Chidoli programs in canonical
   layout (`Program`, `LongFunction`, `LateError`, `LateErrorLine`, `Modules`,
-  `ModulesLink`, `Lanes`, `AppendixA`–`AppendixG`, `AppendixCLink`,
-  `AppendixFLink`, `Measure`, `MeasureFiles`).
+  `ModulesLink`, `Lanes`, `AppendixA`–`AppendixH`, `AppendixCLink`,
+  `AppendixFLink`, `AppendixHLink`, `Measure`, `MeasureFiles`).
 - `bench/compiletime`: Builds `chidoli` into a temp dir, runs the compile-time
   suite, and prints a Markdown report (`-short` skips `smoke_test.go`).
 - `bench/runtime`: Builds `chidoli` and each workload (`.chi`, checked C,
@@ -121,7 +121,7 @@ Exit codes (the built binary; `go run` itself exits `1`):
 | 1 (linearity) | Worst-case growth of time and of allocated bytes divided by the ratio `r` of the lines (as `gen.Measure` counts them) across sub-benchmarks of one family; zero bytes in the smaller one meet it if the larger has zero too, and are a measurement failure otherwise | 1.20x |
 | 2a | Start-up: `chidoli build` on a file whose first token is a lexical error, without invoking `CC` | 20 ms |
 | 2b | Front-end to exit: `chidoli build` on the 10,000-line late-error program, with its `E4001` error at the exact line and column and without invoking `CC` | 100 ms |
-| 3 | Full `chidoli build` (including C compilation) of Appendices A to F (C and F with `--link`), G (v0.0.7), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, Modules 10,000 (three modules with `--link`), and Lanes 1,000 | G 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
+| 3 | Full `chidoli build` (including C compilation) of Appendices A to G (C and F with `--link`), Appendices H and I (v0.1.0, four modules with `--link`), 1,000, 5,000 and 10,000 lines, LongFunction 300 and 3,000, Modules 10,000 (three modules with `--link`), and Lanes 1,000 | Appendices H and I 300 ms, 1,000 lines 500 ms, 10,000 lines 5 s; the others recorded only |
 | 4 | C expansion ratio: (`--emit-c` size minus empty `fn main() {}` C size) divided by source bytes (of all modules), across the appendices, 1,000 / 5,000 / 10,000 / 50,000-line programs, 300 / 3,000-line long functions, Modules 10,000, and Lanes 1,000 | 25x |
 | 4 (linearity) | Worst-case C growth factor divided by source size ratio `r` across workloads in the same family | 1.20x |
 | 5 | Warm `go build` of `./compiler/cmd/chidoli` in a temporary copy after a one-line edit in the largest package under `compiler/` | 1 s |

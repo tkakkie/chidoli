@@ -1013,3 +1013,66 @@ func TestSpritesArenaBudget(t *testing.T) {
 		}
 	}
 }
+
+// TestParticlesLanesAllocOverflow checks that alloc_zeroed_dots refuses a
+// count whose byte size would overflow int64 (1 << 60).
+func TestParticlesLanesAllocOverflow(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	patched := readPatchedWorkloadC(t, "particles_lanes_checked.c", 16, 0, 1)
+	incPath := filepath.Join(dir, "pl_alloc_inc.c")
+	if err := os.WriteFile(incPath, patched, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	driver := fmt.Sprintf(`#define main old_main
+#include %q
+#undef main
+
+int main(void) {
+    unsigned char buf[128];
+    Arena a = {buf, (int64_t)sizeof(buf), 0};
+    (void)alloc_zeroed_dots(&a, (int64_t)1 << 60);
+    return 0;
+}
+`, incPath)
+	bin := compileC(t, dir, "lanes_alloc_overflow", []byte(driver))
+	if got := runCExitCode(t, bin); got != 101 {
+		t.Fatalf("alloc_zeroed_dots(1<<60) exited %d, want 101", got)
+	}
+}
+
+// TestZeroCountNoNullPointerArith checks that the column and lane C baselines
+// do not perform pointer arithmetic on NULL when COUNT is 0.
+func TestZeroCountNoNullPointerArith(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{
+		"particles_columns_checked.c",
+		"particles_columns_unchecked.c",
+		"particles_lanes_checked.c",
+		"particles_lanes_unchecked.c",
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := readPatchedWorkloadC(t, name, 0, 1, 2)
+			srcPath := filepath.Join(dir, name)
+			binPath := filepath.Join(dir, strings.TrimSuffix(name, ".c")+"_ubsan")
+			if err := os.WriteFile(srcPath, src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"-I", dir, "-fsanitize=undefined", "-fno-sanitize-recover=all"}, cFlags...)
+			args = append(args, "-o", binPath, srcPath)
+			if out, err := exec.Command(benchutil.CCompiler(), args...).CombinedOutput(); err != nil {
+				t.Fatalf("compile %s with UBSan: %v\n%s", name, err, out)
+			}
+			if _, sum, _, err := runBinary(binPath, 2); err != nil {
+				t.Fatalf("run %s (COUNT=0, UBSan): %v", name, err)
+			} else if sum != "0" {
+				t.Fatalf("%s (COUNT=0): checksum = %q, want 0", name, sum)
+			}
+		})
+	}
+}

@@ -2,9 +2,10 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"go/build"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -147,7 +148,7 @@ func removeOutput(path string) error {
 }
 
 func checkOutputFile(path string, needExec bool) (int64, error) {
-	info, err := os.Stat(path)
+	info, err := os.Lstat(path)
 	if err != nil {
 		return 0, fmt.Errorf("missing output %s: %w", filepath.Base(path), err)
 	}
@@ -300,8 +301,6 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 		}
 	}
 
-	pkgSize, pkgBestSize := map[string]int64{}, map[string]int64{}
-	pkgBestFile := map[string]string{}
 	err := filepath.WalkDir(filepath.Join(repoRoot, "compiler"), func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -321,92 +320,95 @@ func setupGoBuildCopy(repoRoot, tmpDir string) (*goBuildCopy, error) {
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(dst, data, 0o644); err != nil {
-			return err
-		}
-		if !strings.HasSuffix(d.Name(), ".go") || strings.HasSuffix(d.Name(), "_test.go") {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return err
-		}
-		pkg := filepath.Dir(rel)
-		match, err := build.Default.MatchFile(filepath.Dir(path), d.Name())
-		if err != nil {
-			return err
-		}
-		if match {
-			pkgSize[pkg] += info.Size()
-			if info.Size() > pkgBestSize[pkg] || pkgBestFile[pkg] == "" {
-				pkgBestSize[pkg] = info.Size()
-				pkgBestFile[pkg] = dst
-			}
-		}
-		return nil
+		return os.WriteFile(dst, data, 0o644)
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	depPkgs, err := listCompilerDepPkgs(dstRoot)
+	bestPkg, bestFile, err := largestCompilerDepPkg(dstRoot)
 	if err != nil {
 		return nil, err
 	}
-
-	var bestPkg string
-	var bestBytes int64
-	for pkg, sz := range pkgSize {
-		if !depPkgs[pkg] {
-			continue
-		}
-		if pkgBestFile[pkg] != "" && (sz > bestBytes || (sz == bestBytes && pkg < bestPkg)) {
-			bestBytes, bestPkg = sz, pkg
-		}
-	}
-	if bestPkg == "" {
-		return nil, errors.New("no Go package found among dependencies of ./compiler/cmd/chidoli under compiler/")
-	}
-	orig, err := os.ReadFile(pkgBestFile[bestPkg])
+	orig, err := os.ReadFile(bestFile)
 	if err != nil {
 		return nil, err
 	}
-	return &goBuildCopy{dir: dstRoot, touchFile: pkgBestFile[bestPkg], origBytes: orig, pkgRel: bestPkg}, nil
+	return &goBuildCopy{dir: dstRoot, touchFile: bestFile, origBytes: orig, pkgRel: bestPkg}, nil
 }
 
-// listCompilerDepPkgs runs `go list -deps ./compiler/cmd/chidoli` in repoDir
-// and returns the set of main-module package paths relative to repoDir.
-func listCompilerDepPkgs(repoDir string) (map[string]bool, error) {
-	cmd := exec.Command("go", "list", "-deps", "-f", "{{if and .Module .Module.Main}}{{.Dir}}{{end}}", "./compiler/cmd/chidoli")
+// largestCompilerDepPkg runs `go list -deps -json ./compiler/cmd/chidoli` in
+// repoDir and returns the relative path and largest built Go file of the
+// largest main-module dependency package under compiler/.
+func largestCompilerDepPkg(repoDir string) (pkgRel, touchFile string, err error) {
+	cmd := exec.Command("go", "list", "-deps", "-json", "./compiler/cmd/chidoli")
 	cmd.Dir = repoDir
 	out, err := cmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			return nil, fmt.Errorf("go list -deps ./compiler/cmd/chidoli: %w\n%s", err, exitErr.Stderr)
+			return "", "", fmt.Errorf("go list -deps ./compiler/cmd/chidoli: %w\n%s", err, exitErr.Stderr)
 		}
-		return nil, fmt.Errorf("go list -deps ./compiler/cmd/chidoli: %w", err)
+		return "", "", fmt.Errorf("go list -deps ./compiler/cmd/chidoli: %w", err)
 	}
 	base, err := filepath.EvalSymlinks(repoDir)
 	if err != nil {
 		base = repoDir
 	}
-	pkgs := map[string]bool{}
-	for _, line := range strings.Split(string(out), "\n") {
-		dir := strings.TrimSpace(line)
-		if dir == "" {
+
+	var bestPkg, bestFile string
+	var bestBytes int64
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for {
+		var p struct {
+			Dir      string
+			GoFiles  []string
+			CgoFiles []string
+			Module   *struct {
+				Main bool
+			}
+		}
+		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return "", "", fmt.Errorf("decode go list output: %w", err)
+		}
+		if p.Module == nil || !p.Module.Main || p.Dir == "" {
 			continue
 		}
+		dir := p.Dir
 		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
 			dir = resolved
 		}
 		rel, err := filepath.Rel(base, dir)
 		if err != nil {
-			return nil, err
+			return "", "", err
 		}
-		pkgs[rel] = true
+		if rel != "compiler" && !strings.HasPrefix(rel, "compiler"+string(filepath.Separator)) {
+			continue
+		}
+		var pkgBytes, fileBestBytes int64
+		var fileBest string
+		for _, name := range append(p.GoFiles, p.CgoFiles...) {
+			full := filepath.Join(p.Dir, name)
+			info, err := os.Stat(full)
+			if err != nil {
+				return "", "", err
+			}
+			pkgBytes += info.Size()
+			if fileBest == "" || info.Size() > fileBestBytes || (info.Size() == fileBestBytes && name < filepath.Base(fileBest)) {
+				fileBestBytes = info.Size()
+				fileBest = full
+			}
+		}
+		if fileBest != "" && (pkgBytes > bestBytes || (pkgBytes == bestBytes && rel < bestPkg)) {
+			bestBytes, bestPkg, bestFile = pkgBytes, rel, fileBest
+		}
 	}
-	return pkgs, nil
+	if bestPkg == "" {
+		return "", "", errors.New("no Go package found among dependencies of ./compiler/cmd/chidoli under compiler/")
+	}
+	return bestPkg, bestFile, nil
 }
 
 func (g *goBuildCopy) touchNext() error {

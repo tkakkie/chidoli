@@ -83,6 +83,29 @@ func TestRuntimeChecksumsAgree(t *testing.T) {
 				count, sizeSums["particles_columns"], sizeSums["particles_soa"])
 		}
 	}
+
+	// Length 0 for the column and lane workloads (stack-array workloads cannot
+	// have length 0 in C11).
+	zeroDir := filepath.Join(tmpDir, "n0")
+	if err := os.MkdirAll(zeroDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeCommonHeader(zeroDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range defaultWorkloads {
+		if w.name != "particles_columns" && w.name != "particles_lanes" {
+			continue
+		}
+		small := w
+		small.count = 0
+		small.warmup = 2
+		small.measured = 5
+		sum := checkWorkloadChecksumOnce(t, compilerBin, cc, zeroDir, small)
+		if sum != "0" {
+			t.Fatalf("%s (count=0): checksum = %q, want 0", w.name, sum)
+		}
+	}
 }
 
 func checkWorkloadChecksumOnce(t *testing.T, compilerBin, cc, dir string, w workloadSpec) string {
