@@ -21,7 +21,7 @@ const (
 	acceptPlaceRuns  = 3
 	acceptRuns       = 5
 	placeRatioRelTol = 1e-9
-	usageLine        = "usage: runtime [-runs N] | runtime -accept"
+	usageLine        = "usage: runtime [-runs N] [-only NAME] | runtime -accept"
 )
 
 type cliConfig struct {
@@ -29,6 +29,7 @@ type cliConfig struct {
 	accept    bool
 	ratiosOut string
 	offset    int
+	only      string
 }
 
 type runRatios struct {
@@ -91,6 +92,7 @@ func parseArgs(args []string) (cliConfig, error) {
 	fs.BoolVar(&cfg.accept, "accept", false, "run five separate benchmark processes and evaluate D19 targets")
 	fs.StringVar(&cfg.ratiosOut, "ratios-out", "", "internal: write unrounded ratios to path")
 	fs.IntVar(&cfg.offset, "offset", 0, "internal: shift which version runs first at each place")
+	fs.StringVar(&cfg.only, "only", "", "run only the named workload")
 
 	if err := fs.Parse(args); err != nil {
 		return cliConfig{}, err
@@ -113,6 +115,9 @@ func parseArgs(args []string) (cliConfig, error) {
 	}
 	if cfg.accept && cfg.offset != 0 {
 		return cliConfig{}, errors.New("-accept cannot be combined with -offset")
+	}
+	if cfg.accept && cfg.only != "" {
+		return cliConfig{}, errors.New("-accept cannot be combined with -only")
 	}
 	if cfg.runs < 1 {
 		return cliConfig{}, fmt.Errorf("-runs must be at least 1, got %d", cfg.runs)

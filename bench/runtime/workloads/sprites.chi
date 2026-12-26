@@ -1,0 +1,197 @@
+union Tile {
+    Floor
+    Wall
+    Nest
+}
+
+struct Room {
+    tiles: [room_width * room_height]Tile
+}
+
+struct Sprite {
+    x: i32
+    y: i32
+    vx: i32
+    vy: i32
+    timer: i32
+    color: u32
+}
+
+struct Rect {
+    x: i32
+    y: i32
+    width: i32
+    height: i32
+    color: u32
+}
+
+resource Screen
+
+extern "sprites_open" fn open_screen(width: i32, height: i32) -> Option[Screen]
+
+@noalloc
+extern "sprites_draw" fn draw_rects(screen: mut Screen, rects: ref []Rect)
+
+@noalloc
+extern "sprites_hash" fn hash_screen(screen: ref Screen) -> u32
+
+extern "sprites_close" fn close_screen(screen: move Screen)
+
+let count: i64 = 64000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+let room_width: i64 = 20
+let room_height: i64 = 12
+let tile_size: i32 = 8
+let screen_width: i32 = 160
+let screen_height: i32 = 96
+
+fn tile_of(b: u8) -> Tile {
+    if b == '#' {
+        return Tile.Wall
+    }
+    if b == 'N' {
+        return Tile.Nest
+    }
+    return Tile.Floor
+}
+
+fn load_room(text: ref str, room: mut Room) {
+    assert(text.len == room.tiles.len)
+    for i in 0..text.len {
+        room.tiles[i] = tile_of(text[i])
+    }
+}
+
+@noalloc
+fn is_wall(room: ref Room, x: i32, y: i32) -> bool {
+    if x < 0 or y < 0 {
+        return true
+    }
+    let col = i64(x / tile_size)
+    let row = i64(y / tile_size)
+    if col >= room_width or row >= room_height {
+        return true
+    }
+    match room.tiles[row * room_width + col] {
+        Tile.Floor {
+            return false
+        }
+        Tile.Wall {
+            return true
+        }
+        Tile.Nest {
+            return false
+        }
+    }
+}
+
+@noalloc
+fn update_sprites(sprites: mut Pool[Sprite], room: ref Room) {
+    for i in 0..sprites.rows.len {
+        let nx = sprites.rows[i].x + sprites.rows[i].vx
+        if is_wall(room, nx, sprites.rows[i].y) {
+            sprites.rows[i].vx = -sprites.rows[i].vx
+        } else {
+            sprites.rows[i].x = nx
+        }
+        let ny = sprites.rows[i].y + sprites.rows[i].vy
+        if is_wall(room, sprites.rows[i].x, ny) {
+            sprites.rows[i].vy = -sprites.rows[i].vy
+        } else {
+            sprites.rows[i].y = ny
+        }
+        if sprites.rows[i].timer > 0 {
+            sprites.rows[i].timer -= 1
+        } else {
+            sprites.rows[i].timer = 15
+            sprites.rows[i].color = sprites.rows[i].color ^ 0x00102030
+        }
+    }
+}
+
+@noalloc
+fn draw_sprites(screen: mut Screen, sprites: ref Pool[Sprite], rects: mut List[Rect]) {
+    clear(mut rects)
+    for i in 0..sprites.rows.len {
+        let s = sprites.rows[i]
+        append(mut rects, Rect{x: s.x, y: s.y, width: 1, height: 1, color: s.color})
+    }
+    draw_rects(mut screen, rects)
+}
+
+fn run(screen: mut Screen, room: ref Room) {
+    let pool_bytes = count * 40 + 1024
+    let frame_bytes = count * 24 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var checksum: i64 = 0
+    let bias: i64 = select(clock_ns() < 0, 1, 0)
+
+    arena mem(pool_bytes) {
+        var sprites: Pool[Sprite] = alloc_pool(mut mem, count)
+        var rng: u32 = u32(2463534242 + bias)
+        for i in 0..count {
+            rng = rng ^ wrapping_shl(rng, 13)
+            rng = rng ^ (rng >> 17)
+            rng = rng ^ wrapping_shl(rng, 5)
+            let x = i32(16 + i64(rng % 128))
+            rng = rng ^ wrapping_shl(rng, 13)
+            rng = rng ^ (rng >> 17)
+            rng = rng ^ wrapping_shl(rng, 5)
+            let y = i32(16 + i64(rng % 64))
+            var vx: i32 = 1
+            if (i + bias) % 2 == 0 {
+                vx = -1
+            }
+            var vy: i32 = 1
+            if (i + bias) % 3 == 0 {
+                vy = -1
+            }
+            let color = u32(0x204060 + ((i * 2654435761) & 0x00ffffff))
+            let h = insert(mut sprites, Sprite{x: x, y: y, vx: vx, vy: vy, timer: i32((i + bias) % 16), color: color})
+        }
+
+        for frame in 0..(warmup_frames + measured_frames) {
+            let t0 = clock_ns()
+            arena frame_mem(frame_bytes) {
+                var rects: List[Rect] = alloc_list(mut frame_mem, count)
+                update_sprites(mut sprites, room)
+                draw_sprites(mut screen, sprites, mut rects)
+            }
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        for i in 0..sprites.rows.len {
+            checksum = wrapping_add(checksum, i64(sprites.rows[i].x))
+            checksum = wrapping_add(checksum, i64(sprites.rows[i].y) * 2)
+            checksum = wrapping_add(checksum, i64(sprites.rows[i].vx) * 4)
+            checksum = wrapping_add(checksum, i64(sprites.rows[i].vy) * 8)
+            checksum = wrapping_add(checksum, i64(sprites.rows[i].timer) * 16)
+            checksum = wrapping_add(checksum, i64(sprites.rows[i].color) * 32)
+        }
+        checksum = wrapping_add(checksum, i64(hash_screen(screen)))
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(checksum)
+}
+
+fn main() {
+    var room: Room = zeroed()
+    load_room("#####################..................##.N..............N.##..................##....####..####....##....#........#....##....#........#....##....####..####....##..................##.N..............N.##..................#####################", mut room)
+    match open_screen(screen_width, screen_height) {
+        Some(opened) {
+            var screen = move opened
+            defer close_screen(move screen)
+            run(mut screen, room)
+        }
+        None {
+            assert(false)
+        }
+    }
+}

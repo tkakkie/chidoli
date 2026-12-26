@@ -1,0 +1,24 @@
+// rule: 25.3, 24.4, 29.2
+// expect: run
+// stdout:
+// 42
+// end
+@noalloc
+fn set_entry[V](m: mut Map[u8, V], k: u8, v: V) {
+    let old = put(mut m, k, copy(v))
+}
+
+fn main() {
+    arena ar(2048) {
+        var m: Map[u8, i64] = alloc_map(mut ar, 8)
+        set_entry(mut m, 'k', 42)
+        match get(m, 'k') {
+            Some(v) {
+                print(v)
+            }
+            None {
+                print(-1)
+            }
+        }
+    }
+}

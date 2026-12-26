@@ -16,7 +16,9 @@ The first four workloads (`particles_aos`, `particles_soa`, `integers`,
 v0.0.2 slice parameters over arena-allocated memory; `handles`, `spawn`,
 `large_structs`, and `frame_arena` measure v0.0.4 pools, handles, lists, and
 per-frame arena reuse; `particles_columns` measures v0.0.5 columns;
-`particles_lanes` measures v0.0.7 lanes, masks and columns as arguments.
+`particles_lanes` measures v0.0.7 lanes, masks and columns as arguments;
+`sprites` measures v0.1.0 drawing through a linked C file (`sprites_draw.c`)
+with a pool, a frame-arena `List[Rect]` and `@noalloc` update and draw functions.
 
 | Workload | Description | Default size | vs checked C (binding) | vs unchecked C (goal) |
 | --- | --- | ---: | ---: | ---: |
@@ -31,6 +33,7 @@ per-frame arena reuse; `particles_columns` measures v0.0.5 columns;
 | `frame_arena` | Per-frame `arena` with three slices and a `List[f32]`, filled, appended, read, and reused | 400,000 | 1.05x | 1.50x |
 | `particles_columns` | `particles_soa` on `soa []T`: by field, element, and call | 1,000,000 | 1.05x | 1.10x |
 | `particles_lanes` | Update and bounce off two posts with `f32x8`, `f32x4`, masks, and a scalar rest, in `@noalloc` functions that take whole columns | 500,003 | 1.05x | 1.10x |
+| `sprites` | Update integer sprites in a `Pool[Sprite]` (move, bounce off room walls, count down timer), build a `List[Rect]` in a frame arena, and draw via shared C `sprites_draw.c` | 64,000 | 1.05x | 1.50x |
 
 The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
@@ -84,6 +87,7 @@ compare the two again:
 | `frame_arena` | bounds of the slices, `a[k]` included; growth of the list | bounds of `out[i]` (7); `i * 3 + 1` (1); `% count` (2, 3) |
 | `particles_columns` | bounds of each column access | none |
 | `particles_lanes` | bounds of every load, store and scalar access; overflow of `i += n` | bounds of `posts[k]` (7); `pos.len - 4` (1) |
+| `sprites` | bounds of `room.tiles` and `sprites.rows`; overflow of `x + vx`, `-vx`, `y + vy`, `-vy`, `timer - 1`; growth of the list | `x / tile_size`, `y / tile_size` (2, 3); `row * room_width + col` (1) |
 
 ## Differences between Chidoli and C baselines
 
@@ -96,9 +100,13 @@ sections 14.7 and 14.9 not replicated in C:
 - Chidoli installs a 256 MiB + 8 MiB guarded stack with a `SIGSEGV`/`SIGBUS`
   alt-stack handler. Checked C has the same `chd_used` stack-budget check (11.3,
   14.7) around the timed helpers of `slices`, `handles`, `particles_columns`,
-  and `particles_lanes`; other workloads call no user function when timed, and
+  `particles_lanes` and `sprites`; other workloads call no user function when timed, and
   built-in helpers like `pool_get` check no budget. No C helper is marked
   `noinline` since v0.0.6, which lets the C compiler inline Chidoli functions
   too (14.7). Clang has a lower limit for that in Chidoli's C (14.9), so it may
   inline a helper in the baselines only; that makes the targets harder to meet.
+- The arena of each frame in `sprites` has the budget check of `arena`, but the C
+  takes its memory from one buffer: a test and an addition less in each frame.
+- `chidoli build` compiles the file that `sprites` links with the flags of 14.9;
+  the baselines link an object compiled with the flags above.
 - Outside the timed region, Chidoli writes via `write` (14.8); C uses `printf`.

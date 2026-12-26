@@ -78,10 +78,7 @@ fn main() {}
 	tree := parse(t, source)
 	var codes []string
 	c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-	c.declare(tree)
-	c.prepare(c.cycles(tree.Decls))
-	c.sizeDeclarations(tree)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	if !slices.Equal(codes, []string{"E4001"}) {
 		t.Fatalf("diagnostics = %v, want only the failed overlay", codes)
 	}
@@ -492,6 +489,7 @@ func TestGenericLimitedLayoutChecksOnlyAccessedMember(t *testing.T) {
 	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
+	// The phases of checkTypes that this test needs, by hand: the budget is set between two of them.
 	c.programLayoutBudget = maxUseTokens
 	c.sizeDeclarations(tree)
 	c.checkBodies(tree)

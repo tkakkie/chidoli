@@ -1,0 +1,18 @@
+// rule: 30.1, 30.2, 31.3
+// expect: run
+// stdout:
+// 30
+// end
+fn main() {
+    var a: [10]i32 = zeroed()
+    for b in '0'..('9' + 1) {
+        for k in 0..3 {
+            a[b - '0'] += 1
+        }
+    }
+    var sum: i32 = 0
+    for b in '0'..('9' + 1) {
+        sum += a[b - '0']
+    }
+    print(sum)
+}

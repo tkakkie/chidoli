@@ -1,0 +1,52 @@
+// rule: 8.8, 10.10
+// expect: run
+// stdout:
+// 1
+// 10
+// 1
+// end
+struct Enemy {
+    hp: i64
+}
+
+union Cmd {
+    Remove(Handle[Enemy])
+    Hit(Handle[Enemy])
+}
+
+fn main() {
+    arena a(4096) {
+        var enemies: Pool[Enemy] = alloc_pool(mut a, 8)
+        var cmds: List[Cmd] = alloc_list(mut a, 16)
+        let h1 = insert(mut enemies, Enemy{hp: 2})
+        let h2 = insert(mut enemies, Enemy{hp: 1})
+        for i in 0..enemies.rows.len {
+            let h = handle_at(enemies, i)
+            if enemies.rows[i].hp <= 1 {
+                append(mut cmds, Cmd.Remove(h))
+            } else {
+                append(mut cmds, Cmd.Hit(h))
+            }
+        }
+        var score: i64 = 0
+        for i in 0..cmds.len {
+            match cmds[i] {
+                Cmd.Remove(h) {
+                    let gone = remove(mut enemies, h)
+                    score += 10
+                }
+                Cmd.Hit(h) {
+                    match get(enemies, h) {
+                        Some(e) {
+                            let old = set(mut enemies, h, Enemy{hp: e.hp - 1})
+                        }
+                        None {}
+                    }
+                }
+            }
+        }
+        print(enemies.rows.len)
+        print(score)
+        print(enemies.rows[0].hp)
+    }
+}

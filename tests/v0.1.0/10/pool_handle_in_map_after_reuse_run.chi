@@ -1,0 +1,40 @@
+// rule: 10.10, 5.17, 25.3
+// expect: run
+// stdout:
+// false
+// true
+// end
+struct Item {
+    v: i64
+}
+
+fn is_alive(p: ref Pool[Item], h: Handle[Item]) -> bool {
+    match get(p, h) {
+        Some(v) {
+            return true
+        }
+        None {
+            return false
+        }
+    }
+}
+
+fn main() {
+    arena a(4096) {
+        var p: Pool[Item] = alloc_pool(mut a, 1)
+        var m: Map[i64, Handle[Item]] = alloc_map(mut a, 8)
+        let h1 = insert(mut p, Item{v: 7})
+        let p1 = put(mut m, 1, h1)
+        let gone = remove(mut p, h1)
+        let h2 = insert(mut p, Item{v: 8})
+        match get(m, 1) {
+            Some(h) {
+                print(is_alive(p, h))
+            }
+            None {
+                print("missing")
+            }
+        }
+        print(is_alive(p, h2))
+    }
+}

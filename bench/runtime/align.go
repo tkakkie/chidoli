@@ -26,14 +26,14 @@ type alignFiles struct {
 	ccWrappers [numPlaces]string
 }
 
-func prepareAlignFiles(tmpDir, cc string) (alignFiles, error) {
+func prepareAlignFiles(tmpDir, cc string, skipFiles ...string) (alignFiles, error) {
 	var af alignFiles
 	for p, shift := range placeShifts {
 		hdr, err := writePadHeader(tmpDir, shift)
 		if err != nil {
 			return af, err
 		}
-		wrapper, err := writeCCWrapper(tmpDir, cc, hdr, shift)
+		wrapper, err := writeCCWrapper(tmpDir, cc, hdr, shift, skipFiles...)
 		if err != nil {
 			return af, err
 		}
@@ -127,24 +127,22 @@ func shQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func writeCCWrapper(dir, cc, padHeader string, shift int) (string, error) {
-	script := fmt.Sprintf(`#!/bin/sh
-has_c=0
-for arg in "$@"; do
-    case "$arg" in
-        *.c|-)
-            has_c=1
-            break
-            ;;
-    esac
-done
-if [ "$has_c" -eq 1 ]; then
-    exec %s -include %s "$@"
-fi
-exec %s "$@"
-`, shQuote(cc), shQuote(padHeader), shQuote(cc))
+func writeCCWrapper(dir, cc, padHeader string, shift int, skipFiles ...string) (string, error) {
+	var body strings.Builder
+	body.WriteString("#!/bin/sh\nhas_c=0\nfor arg in \"$@\"; do\n    case \"$arg\" in\n        *.c|-)\n")
+	if len(skipFiles) > 0 {
+		quoted := make([]string, len(skipFiles))
+		for i, f := range skipFiles {
+			quoted[i] = shQuote(f)
+		}
+		fmt.Fprintf(&body, "            case \"$arg\" in\n                %s) continue ;;\n            esac\n",
+			strings.Join(quoted, "|"))
+	}
+	body.WriteString("            has_c=1\n            break\n            ;;\n    esac\ndone\nif [ \"$has_c\" -eq 1 ]; then\n")
+	fmt.Fprintf(&body, "    exec %s -include %s \"$@\"\nfi\nexec %s \"$@\"\n",
+		shQuote(cc), shQuote(padHeader), shQuote(cc))
 	path := filepath.Join(dir, fmt.Sprintf("cc_pad_%d.sh", shift))
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := os.WriteFile(path, []byte(body.String()), 0o755); err != nil {
 		return "", err
 	}
 	return path, nil

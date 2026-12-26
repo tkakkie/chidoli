@@ -2130,6 +2130,7 @@ v0.1.0/08/pool_loop_example_valid.chi
 v0.1.0/08/pool_loop_len_read_body_run.chi
 v0.1.0/08/pool_loop_other_field_and_nested_valid.chi
 v0.1.0/08/pool_loop_uncovered_var_bound_r0201.chi
+v0.1.0/08/pool_rows_commands_apply_run.chi
 v0.1.0/08/pool_rows_elem_disjoint_fields_valid.chi
 v0.1.0/08/pool_struct_shared_arena_lit_valid.chi
 v0.1.0/08/pool_struct_two_shared_arenas_lit_valid.chi
@@ -2277,6 +2278,8 @@ v0.1.0/10/pool_handle_at_negative_r0201.chi
 v0.1.0/10/pool_handle_at_oob_r0201.chi
 v0.1.0/10/pool_handle_at_u64_max_r0201.chi
 v0.1.0/10/pool_handle_at_u64_over_32_bits_r0201.chi
+v0.1.0/10/pool_handle_in_map_after_reuse_run.chi
+v0.1.0/10/pool_handle_in_union_after_reuse_run.chi
 v0.1.0/10/pool_insert_full_eval_order_r0506.chi
 v0.1.0/10/pool_insert_full_r0506.chi
 v0.1.0/10/pool_insert_reuse_lifo_valid.chi
@@ -2478,6 +2481,7 @@ v0.1.0/18/record_nothing_from_outside_valid.chi
 v0.1.0/18/record_soa_clock_valid.chi
 v0.1.0/18/record_soa_stop_oob_after_clock.chi
 v0.1.0/18/stop_record_after_calls.chi
+v0.1.0/20/pool_row_and_other_field_mut_run.chi
 v0.1.0/20/pool_rows_oob_r0201.chi
 v0.1.0/20/pool_struct_lit_example_valid.chi
 v0.1.0/20/pool_struct_lit_parens_valid.chi
@@ -2569,6 +2573,7 @@ v0.1.0/21/soa_loop_two_slices_second_shorter_r0201.chi
 v0.1.0/21/soa_making_passing_example_valid.chi
 v0.1.0/21/soa_max_size_type_valid.chi
 v0.1.0/21/soa_more_places_valid.chi
+v0.1.0/21/soa_noalloc_byte_loop_run.chi
 v0.1.0/21/soa_offset_slice_arg_valid.chi
 v0.1.0/21/soa_oob_assign_before_rhs_r0201.chi
 v0.1.0/21/soa_oob_compound_field_r0201.chi
@@ -2579,6 +2584,7 @@ v0.1.0/21/soa_oob_u64_max_r0201.chi
 v0.1.0/21/soa_oob_write_elem_r0201.chi
 v0.1.0/21/soa_oob_write_field_r0201.chi
 v0.1.0/21/soa_oob_zero_len_r0201.chi
+v0.1.0/21/soa_pool_handles_run.chi
 v0.1.0/21/soa_slice_forwarding_valid.chi
 v0.1.0/21/soa_types_and_contexts_valid.chi
 v0.1.0/21/soa_zero_len_valid.chi
@@ -2688,6 +2694,7 @@ v0.1.0/25/alloc_map_zero_cap_oom_r0503.chi
 v0.1.0/25/map_cached_len_remove_r0201.chi
 v0.1.0/25/map_full_and_empty_run.chi
 v0.1.0/25/map_generic_handle_key_run.chi
+v0.1.0/25/map_generic_noalloc_byte_run.chi
 v0.1.0/25/map_handle_clear_remove_run.chi
 v0.1.0/25/map_handle_keys_two_pools_run.chi
 v0.1.0/25/map_key_limits_run.chi
@@ -2796,6 +2803,7 @@ v0.1.0/28/lane_index_f32x8_i8_neg_r0201.chi
 v0.1.0/28/lane_index_f32x8_neg_r0201.chi
 v0.1.0/28/lane_index_f32x8_run.chi
 v0.1.0/28/lane_index_f32x8_u64_r0201.chi
+v0.1.0/28/lanes_noalloc_byte_index_run.chi
 v0.1.0/28/layout_arena_fit_f32x4_run.chi
 v0.1.0/28/layout_arena_fit_f32x8_run.chi
 v0.1.0/28/layout_arena_over_boolx4_r0503.chi
@@ -2940,6 +2948,16 @@ v0.1.0/30/bitand_left_may_be_neg_r0201.chi
 v0.1.0/30/bitand_mask_one_over_r0201.chi
 v0.1.0/30/bitand_range_run.chi
 v0.1.0/30/bitand_right_may_be_neg_r0201.chi
+v0.1.0/30/byte_assign_after_if_r0101_stop.chi
+v0.1.0/30/byte_distinct_u8_proved_run.chi
+v0.1.0/30/byte_for_break_continue_proved_run.chi
+v0.1.0/30/byte_for_oob_stop.chi
+v0.1.0/30/byte_mask_plus_proved_run.chi
+v0.1.0/30/byte_or_right_side_r0101_stop.chi
+v0.1.0/30/byte_outer_inner_loop_proved_run.chi
+v0.1.0/30/byte_select_range_proved_run.chi
+v0.1.0/30/byte_shl_diff_proved_run.chi
+v0.1.0/30/byte_shl_u8_stop.chi
 v0.1.0/30/chain_five_lets_over_r0201.chi
 v0.1.0/30/chain_five_lets_run.chi
 v0.1.0/30/conv_distinct_narrow_r0104.chi
@@ -3120,6 +3138,10 @@ v0.1.0/30/wrapping_shl_u32_width_r0103.chi
 v0.1.0/30/wrapping_shl_u64_width_r0103.chi
 v0.1.0/30/wrapping_shl_u8_width_r0103.chi
 v0.1.0/31/all_bytes_run.chi
+v0.1.0/31/byte_distinct_map_value_run.chi
+v0.1.0/31/byte_generic_none_run.chi
+v0.1.0/31/byte_map_key_and_remove_run.chi
+v0.1.0/31/byte_select_with_number_run.chi
 v0.1.0/31/constants_generics_and_ranges_run.chi
 v0.1.0/31/contexts_and_numbers_run.chi
 v0.1.0/31/delimiters_and_comments_run.chi

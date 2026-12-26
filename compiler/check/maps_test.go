@@ -48,10 +48,7 @@ fn probe(m: mut Map[u8, [1]u8], a: mut Arena, input: ref [1]u8) {
 			tree := parse(t, source)
 			var diagnostics []lexer.Diagnostic
 			c := newChecker(tree, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
-			c.declare(tree)
-			c.prepare(c.cycles(tree.Decls))
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if len(diagnostics) != 1 || diagnostics[0].Code != tc.code || diagnostics[0].Position != at ||
 				tc.help != "" && diagnostics[0].Help != tc.help {
 				t.Fatalf("got %+v, want only %s at %v, help %q", diagnostics, tc.code, at, tc.help)
