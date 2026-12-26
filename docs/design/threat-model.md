@@ -2,10 +2,9 @@
 
 What Chidoli claims, what those claims rest on, and what they do not cover.
 It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.0.3 as of 2026-12-19, and was written for the
-security audit of #397.
+to them. It describes v0.1.0 as of 2026-12-26; the security audit is #397.
 
-Two subjects are kept apart, because their attackers and their harms differ:
+Two subjects are apart, because their attackers and their harms differ:
 
 - **The programs that Chidoli builds.** Can an accepted program do anything
   its source does not allow, such as undefined behavior, whatever input it
@@ -32,19 +31,25 @@ assuming that everything in 1.2 is correct:
   code 101); the C relies only on what 14.1 allows. This is the meaning of
   "memory safe" in [safety.md](safety.md).
 - **Views cannot escape** their arena or outlive what they view, and a place
-  passed as `mut` is used nowhere else in the same statement, nor any place
-  that overlaps it, its own indices included (8.7; [safety.md](safety.md)).
+  passed as `mut` or given away with `move` is used nowhere else in the same
+  statement, nor any place that overlaps it, its own indices included (8.7,
+  26.4; [safety.md](safety.md)). The one exception: the `alloc_pool` calls of a
+  declaration that makes a struct of pools may name the same arena.
 - **No value is read before it has one** (section 8).
+- **A handle finds its own element or none.** `get`, `set` and `remove` check its
+  pool and slot, that the slot holds an element, and its generation, and give
+  `None` for a stale one; within a run, pool ids are never used again, nor is a
+  slot whose generations have run out (5.17, 10.10).
 - **The run-time checks of 11.2** stop the program where an integer
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
   a float that is NaN, infinite or out of range after truncation), or an index
   is out of bounds. Some of these checks do not exist because of the types
-  alone, and the compiler leaves out others only where 12.10 proves they can
+  alone, and the compiler leaves out others only where 30.2 proves they can
   never fail. The results of wrapping, checked and saturating built-ins
   (section 10) and of floating-point division (14.1) are defined; of these
-  arithmetic built-ins, only `wrapping_shl` still stops, with R0103, when the shift is
-  not less than the bit width.
+  built-ins only `wrapping_shl` stops, for a shift not less than the bit width
+  (R0103).
 - **Stack and arenas are bounded.** A call that would exceed the stack budget
   of 64 MiB stops with R0401, at the same call in the compiler's program and
   in the interpreter (11.3, 11.4), and a function whose own frame exceeds the
@@ -60,12 +65,22 @@ assuming that everything in 1.2 is correct:
 
 With external functions, whether from the C library or from files of `--link`,
 and with any C of `--link` at all (which can run before `main`, on other
-threads or at exit), every guarantee above holds only if that C keeps to
-10.9. It is outside every rule of Chidoli; a build only checks that each
-declared external function exists (19.3). A replay compiles and links no file
-of `--link` and calls no external function (18.1): it gives the recorded
-results, and reproduces the output of `print`, the exit code and the stop of
-the recorded run under the conditions of 18.5.
+threads or at exit), every guarantee above holds only if that C keeps to 10.9
+and 27.3. Of the program's memory, it reads only what this call gave it pointers
+to, writes only what `mut` arguments point to, and does not use these pointers
+after the call. Resources are C's own memory, whose pointers it may keep: each
+one it returns is new and stays valid until it is given back with `move`. No
+rule of Chidoli covers C: a build only checks that each declared external
+function exists (19.3), not its types, which `check --c-header` writes out for C
+to compare (27.6). A replay links no file of `--link` and calls no external
+function (18.1): it gives the recorded results, and reproduces the output of
+`print`, the exit code and the stop under the conditions of 18.5.
+
+While a function marked `@noalloc` runs, neither it nor what runs through its
+calls takes memory from the system or an arena (29.5). For a C function the mark
+is a promise that nothing checks (29.4), and its callers have the guarantee only
+if it is kept. Not counted are the stack, what `print`, `clock_ns`, a stop,
+`--record` and `--replay` need, and what C does on its own on another thread.
 
 Not claimed: anything about time, memory use beyond the budgets of section
 11, side channels, or what external functions write or do themselves.
@@ -73,12 +88,12 @@ Not claimed: anything about time, memory use beyond the budgets of section
 ### 1.2 What these guarantees rest on
 
 - **The checker,** which applies the rules of the specification, the proofs
-  of 12.10 included. A fault in it accepts a program that breaks a rule.
+  of section 30 included. A fault in it accepts a program that breaks a rule.
 - **C generation,** which writes C as section 14 says, and **the runtime C**
   that every program contains (14.8, 14.13). A fault in them can turn a
   correct program into undefined behavior.
 - **The C compiler, the linker, the C library and the operating system,**
-  used with the flags of 14.9 and behaving as 14.1 assumes.
+  with the flags of 14.9 and behaving as 14.1 assumes.
 - **The Go toolchain** that builds the compiler, and the Go standard library,
   the only library it uses.
 - **The stored results** (12.9): apart from the time it takes, a build that
@@ -89,8 +104,15 @@ second implementation that the tests compare the compiler with.
 
 ### 1.3 Outside these guarantees
 
-- **External functions and files of `--link`** (above).
-- **A record given to `--replay`** decides what the program sees. Before the
+- **External functions and files of `--link`** (above). The compiler follows
+  each resource, so that it is ended exactly once on each path that leaves the
+  block of its owner, and not used afterwards (26.5). A stop ends none, nor does
+  a path that never leaves the block; what ending one does is up to the C.
+- **A record given to `--replay`** decides what the program sees,
+  also what C wrote through `mut T` and `mut []T` arguments (27.4). It holds the
+  data passed to and from C, so it can be private, but only a number for a
+  resource, not its contents. A changed program may replay it (18.4), so a
+  replay does not show where it comes from. Before the
   build, 18.4 refuses a record whose two first lines are not complete and of
   their form, or with a later complete line not of its form. At a call, a line
   that is missing, incomplete or does not fit stops the program with R0601;
@@ -110,27 +132,27 @@ second implementation that the tests compare the compiler with.
   forever, or with code 2 if the file of `--record` cannot be created or
   emptied after the build (18.1) or the program cannot be started.
 - **Files are written only where the user said:** the executable (`-o`, or
-  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`;
-  a record of `--record` (18.1); a temporary directory of `run`, and the copy
-  of a record that a replay reads (18.1); and the results directory of 12.9.
-  12.2 refuses a build in which any two of the source, the executable and the
-  C file are the same file, or an output is a file of `--link`, and says what
-  overlapping builds may share; 18.1 refuses a record that is the source, a
-  file of `--link`, or where standard output or standard error goes; naming one build's output as an input of an
+  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`,
+  never the modules it imports; the file of `--record`; a temporary directory of
+  `run`, and the copy of a record that a replay reads (18.1); and the results
+  directory of 12.9. Imported modules are read through symbolic links (23.2).
+  None of the executable, the C file and the file of `--record` may be the source, an
+  imported module or a file of `--link`; the first two may not be one file, and
+  the record not where standard output or standard error goes (12.2, 18.1,
+  23.14). 12.2 says what overlapping builds may share; naming one build's output as an input of an
   overlapping build is the caller's fault, and no build detects it. An output
   is always a file of its own, never a link to a stored result, and a path of
   `--link` is never taken as an option of the C compiler (12.8, 19.4).
 - **The results directory** (12.9) is used only if it passes its checks: the
   compiler uses neither the directory nor a file in it that belongs to another
-  user, that others can write or that is a symbolic link, a result that is not
-  exactly what was stored is not used, and an output or a record that would
+  user, that others can write or that is a symbolic link, nor a result that is not
+  exactly what was stored, and an output or a record that would
   lie in the directory is a usage error.
 - **The App's token** of the orchestration (`docs/workflow.md`, "GitHub
   identity") is minted for one command at a time by `scripts/as-app.sh`
   (`scripts/wait-merge.sh` checks its own), and `scripts/run-agent.sh`
-  removes GitHub tokens from the agents' environment. Board commands, Copilot
-  requests and approved workflow pushes use the maintainer's login instead,
-  as that section lists.
+  removes GitHub tokens from the agents' environment. That section lists
+  what uses the maintainer's login instead.
 
 ### 2.2 What is not defended against
 
@@ -150,7 +172,7 @@ second implementation that the tests compare the compiler with.
 
 ## Known holes and bugs
 
-On 2026-12-19 no issue labeled `safety-hole` is open. How the findings of
+On 2026-12-26 no issue labeled `safety-hole` is open. How the findings of
 the audit are handled is decided in #397.
 
 ## How it has been tested
@@ -162,12 +184,11 @@ For the programs that Chidoli builds:
   in CI also under the address sanitizer, which skips the cases of 14.7 and
   10.9 that it cannot run.
 - **Random programs** run by both the compiler and the interpreter, which
-  must agree (12.5), and run with the checks of 12.10 left out and with all
-  of them, and each check that 12.10 leaves out is tested next to one that
-  it keeps (15.7). The generators do not yet make unions, `Option`, `Result`,
-  `match`, `?`, `defer`, failing assertions or deep recursion (#355).
+  agree (12.5), with the checks of 30.2 left out and with all of them; each
+  check left out is tested next to one that is kept (15.7). `tests/README.md`
+  lists the generators.
 - **Searches for holes** in the safety rules, by agents reading only the
-  specification, for v0.0.2 (#192) and v0.0.3 (#385).
+  specification, for every version from v0.0.2 on (the last: #947).
 
 For the compiler and its tools:
 
@@ -180,8 +201,8 @@ For the compiler and its tools:
   and after damage, external functions at the limits of each type, and
   records that do not fit.
 - **A codebase review** of each version (`docs/codebase-review.md`; for
-  v0.0.3, #342).
+  v0.1.0, the deep one of #961).
 
-These test the cases that the specification names. No one has yet attacked
-the compiler and its tools looking for a way around them, which is what #397
-is for. Every search so far has found something to fix, so expect more.
+These test the cases that the specification names. No one has yet attacked the
+compiler and its tools, which is what #397 is for. Every search so far has found
+something to fix, so expect more.

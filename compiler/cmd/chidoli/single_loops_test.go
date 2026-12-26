@@ -134,6 +134,7 @@ fn main() {
 }
 `
 	const want = "6\n4\ntrue\n4\n3\n9\nstop[R0201] p.chi:9:11: index out of bounds\n"
+	loopFunction := regexp.MustCompile(`(?m)^static inline __attribute__\(\(always_inline\)\) void (chdg_[0-9]+_chdu_slow)\(`)
 	for _, flags := range [][]string{nil, {"--sanitize"}, {"--virtual-clock"}} {
 		t.Run(strings.Join(append([]string{"build"}, flags...), " "), func(t *testing.T) {
 			attempts, code, output := buildThirdTime(t, source, []string{"chdu_slow", "chdg_1_chdu_some"}, flags...)
@@ -141,7 +142,17 @@ fn main() {
 				t.Errorf("exit %d, output %q, want 101 and %q", code, output, want)
 			}
 			for i, failing := range []int{2, 2, 1} {
-				for name, want := range map[string]int{"chdu_slow": 2 * failing, "chdg_1_chdu_some": failing, "chdg_2_chdu_some": 2, "chdu_fast": 2} {
+				helpers := loopFunction.FindAllStringSubmatch(attempts[i], -1)
+				wantHelpers := failing - 1
+				if len(helpers) != wantHelpers {
+					t.Errorf("attempt %d has %d loop functions, want %d", i+1, len(helpers), wantHelpers)
+				}
+				for _, helper := range helpers {
+					if strings.Count(attempts[i], helper[1]+"(") != 2 {
+						t.Errorf("attempt %d should define and call %s once", i+1, helper[1])
+					}
+				}
+				for name, want := range map[string]int{"chdu_slow": 2*failing - wantHelpers, "chdg_1_chdu_some": failing, "chdg_2_chdu_some": 2, "chdu_fast": 2} {
 					if got := loopCopies(t, attempts[i], name); got != want {
 						t.Errorf("attempt %d has the loop of %s %d times, want %d", i+1, name, got, want)
 					}

@@ -49,19 +49,26 @@ A resource is ended exactly once on every path that goes on; the compiler
 follows each one through the function (`syntax-v0.0.6-rules.md`). A `move`
 counts as a `mut` in the exclusivity rules.
 
-Function pointer types include the argument modes. There is no implicit
-conversion between `fn(ref Player)` and `fn(mut Player)`.
+There are no function values and no function pointer types. If they come, their
+types include the argument modes, with no conversion between `fn(ref Player)`
+and `fn(mut Player)`.
 
 ## Exclusivity rules
 
 Because a borrow lives only for the duration of a call, checking is
-completed within a single statement (8.7 of v0.0.3). One exception from v0.0.4: a range
+completed within a single statement (8.7). One exception from v0.0.4: a range
 `for` whose end reads `p.rows.len` holds the rows of pool `p` for its whole
-body, where `insert` and `remove` on `p`, and passing `p` or a place that
-contains it as `mut`, are errors; reading and writing `p.rows[i]` and passing
-`mut p.rows` are not (`syntax-v0.0.4-rules.md`). Views are created only by
-allocation and can be neither copied nor sub-sliced, so different variables
-always refer to different memory. String literals are the exception: they may
+body. There, `insert` and `remove` on `p` are errors, and so is passing `p` or a
+place that contains it as `mut` to a function declared in the program; `set` on
+`p`, reading and writing `p.rows[i]` and passing `mut p.rows` are not (8.8). A
+range `for` whose end reads `m.keys.len` or `m.values.len` holds the rows of map
+`m`: there, `put`, `remove` and `clear` on `m`, and passing `mut m` to a function
+declared in the program, are errors; passing `mut m.values` is not (25.5).
+
+Views come only from allocation, or, for the length of a call, from an argument such as an array, the
+rows of a pool or a column (21.10). They can be neither copied nor sub-sliced,
+so different local variables refer to different memory; two `ref` parameters
+may share it. String literals are the exception: they may
 share memory, which is safe because they are read-only. Only variable and field paths need to be
 compared.
 
@@ -156,10 +163,8 @@ to `set` on a pool.
    come only from `alloc_zeroed` and `alloc_filled` (with an initial value);
    `alloc_list` makes an empty list, whose unused capacity cannot be read, and
    `copy_string` makes a complete string.
-8. `alloc_zeroed` is limited to types for which all-zero bits are a valid
-   value. It cannot be used for function pointers or types containing a tag
-   for which zero is invalid. A function pointer wrapped in `Option` can be
-   zero-initialized.
+8. `alloc_zeroed` gives each element the value `zeroed()`. A union is then its
+   first case (5.16), whose tag is 0 (5.5), with a zeroed payload if it has one.
 
 Implementation: record the scope depth of each view, and after type checking
 look for three things: views in structs, overlapping argument paths, and

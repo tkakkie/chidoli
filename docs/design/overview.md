@@ -5,9 +5,9 @@ rationale behind the rules. Implementers do not work from these documents:
 they work from the per-version specifications in [`spec/`](../../spec/), which
 state rules only.
 
-All code here is pseudocode, and keywords are provisional until the v0.0.1
-specification fixes the grammar. Performance and frame-time stability are
-goals that will be verified by measurement, not claims.
+Code here shows an idea and may be older than the syntax: where the two
+differ, the specification is right. Performance and frame-time stability are
+goals verified by measurement ([`bench/`](../../bench/)), not claims.
 
 ## Concept
 
@@ -61,7 +61,7 @@ A target system matches all four of these:
 | --- | --- | --- |
 | Games, especially netcode and game servers | Reproducibility, state snapshots, frame time | Parallelism, hot code reload |
 | Core of trading systems (order matching, backtesting) | Reproducibility, no GC, recovery by replay | Recovery from a stop |
-| Real-time audio | No allocation while processing, stable timing | Checked no-allocation, SIMD |
+| Real-time audio | No allocation while processing, stable timing | Integer and `f64` lanes (`@noalloc` and lanes of `f32` came in v0.0.7) |
 | Machine control loops | Fixed capacity, C output, periodic processing | Recovery from a stop, small runtime |
 | Simulation (logistics, traffic, factories, particles, flocks) | Reproducibility, save states, data layout | Parallelism |
 | Replicated state machines (e.g. distributed database cores) | Reproducibility, no undefined behavior | Conversion to bytes |

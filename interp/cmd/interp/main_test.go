@@ -367,3 +367,53 @@ func TestCLIUnexpectedPanicExits3(t *testing.T) {
 		t.Fatalf("stderr missing panic stack trace: %q", gotErr)
 	}
 }
+
+func TestCLINonRegularModuleExits2(t *testing.T) {
+	dir := t.TempDir()
+	devMain := filepath.Join(dir, "dev.chi")
+	if err := os.Symlink("/dev/null", devMain); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if code := runCLIWithOpts([]string{devMain}, interp.RunOptions{}, &stderr); code != 2 {
+		t.Fatalf("main device link: exit code = %d, want 2 (stderr=%q)", code, stderr.String())
+	}
+
+	impDir := t.TempDir()
+	impMain := filepath.Join(impDir, "main.chi")
+	if err := os.WriteFile(impMain, []byte("import helper\n\nfn main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(filepath.Join(impDir, "helper.chi"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	if code := runCLIWithOpts([]string{impMain}, interp.RunOptions{}, &stderr); code != 2 {
+		t.Fatalf("imported fifo: exit code = %d, want 2 (stderr=%q)", code, stderr.String())
+	}
+}
+
+func TestCLIPrintStringWriteErrorExits103(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "s.chi")
+	src := "fn main() {\n    print(\"first\")\n    print(\"second\")\n}\n"
+	if err := os.WriteFile(file, []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	var stderr bytes.Buffer
+	code := runCLIWithOpts([]string{file}, interp.RunOptions{
+		WriteLine: func(b []byte) error {
+			got = append(got, string(b))
+			return errors.New("write failed")
+		},
+	}, &stderr)
+	if code != 103 {
+		t.Fatalf("exit code = %d, want 103 (stderr=%q)", code, stderr.String())
+	}
+	if len(got) != 1 || got[0] != "first\n" {
+		t.Fatalf("writes = %q, want [\"first\\n\"]", got)
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("stderr = %q, want empty", stderr.String())
+	}
+}
