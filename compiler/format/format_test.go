@@ -46,6 +46,8 @@ func TestFormat(t *testing.T) {
 			"//\n//  two\n// \tx\t\nfn main() {  // abc\n    // last\n}\n// 尾\n"},
 		{"literal spelling", "let AbC_0=0xA_B+0b01\nlet y=1.0E+02\nlet s=\"//\\u{E9}\"\n",
 			"let AbC_0 = 0xA_B + 0b01\nlet y = 1.0E+02\nlet s = \"//\\u{E9}\"\n"},
+		{"31.3 byte literal spelling", "let a=' '&'\\n'\r\nlet b='\\t'\nlet c='\\\\'//c\nlet d='\\''\nlet e='\"'",
+			"let a = ' ' & '\\n'\nlet b = '\\t'\nlet c = '\\\\'  // c\nlet d = '\\''\nlet e = '\"'\n"},
 		{"16.3 accepted", "//x\nfn main() {}\n", "// x\nfn main() {}\n"},
 		{"16.2 column types", "fn f(p:mut soa[]Tile)->[2] soa[3]Tile{}\n",
 			"fn f(p: mut soa []Tile) -> [2]soa [3]Tile {}\n"},

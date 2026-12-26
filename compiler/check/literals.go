@@ -36,7 +36,7 @@ func (c *checker) literalKind(e ast.Expr) literalClass {
 			return floatLiteral
 		case lexer.Integer:
 			return integerLiteral
-		case "true", "false", lexer.String:
+		case "true", "false", lexer.String, lexer.Byte:
 		default:
 			panic("unexpected literal token")
 		}
@@ -223,10 +223,16 @@ func (c *checker) number(node ast.Expr, token lexer.Token, t *checkedType, negat
 		c.error(at, "E4004", "literal out of range", "")
 		return invalid()
 	}
+	return c.scalarLiteral(node, t, bits)
+}
+
+// Retain scalar bits for lowering and the range pass in a function body.
+func (c *checker) scalarLiteral(node ast.Expr, t *checkedType, bits uint64) expression {
 	if !c.constantContext() {
 		c.body.expression(node).number = bits
 		return expression{typ: t}
 	}
+	base := t.underlying()
 	if base.kind == floatKind {
 		return immediate(t, &value{float: math.Float64frombits(bits)})
 	}
