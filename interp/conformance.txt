@@ -3119,3 +3119,8 @@ v0.1.0/30/wrapping_shl_i8_width_r0103.chi
 v0.1.0/30/wrapping_shl_u32_width_r0103.chi
 v0.1.0/30/wrapping_shl_u64_width_r0103.chi
 v0.1.0/30/wrapping_shl_u8_width_r0103.chi
+v0.1.0/31/all_bytes_run.chi
+v0.1.0/31/constants_generics_and_ranges_run.chi
+v0.1.0/31/contexts_and_numbers_run.chi
+v0.1.0/31/delimiters_and_comments_run.chi
+v0.1.0/31/overflow_r0101.chi

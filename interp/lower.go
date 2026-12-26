@@ -437,6 +437,8 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opPushConst, val: boolVal(x.Val)})
 	case *StringLitExpr:
 		l.emit(instr{op: opPushString, bytes: x.Val})
+	case *ByteLitExpr:
+		l.emit(instr{op: opPushConst, val: Value{u: uint64(x.Val)}})
 	case *IdentExpr:
 		l.emit(instr{op: opLoadIdent, arg: x.Slot, flag: x.IsGlobal, isScalar: x.IsScalar, isBytes: x.IsBytes, typ: x.Typ})
 	case *MoveExpr:

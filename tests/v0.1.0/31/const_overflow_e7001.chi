@@ -1,0 +1,5 @@
+// rule: 31.3, 6.9
+// expect: compile-error E7001 line 3 column 15
+let sum = 'z' + 134
+
+fn main() {}

@@ -1,0 +1,9 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 8 column 14
+fn take_i64(n: i64) {
+    print(n)
+}
+
+fn main() {
+    take_i64('0')
+}

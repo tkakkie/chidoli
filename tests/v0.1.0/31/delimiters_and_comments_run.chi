@@ -1,0 +1,48 @@
+// rule: 31.1, 2.2, 2.10, 2.11, 2.12, 2.14, 29.1
+// expect: run
+// stdout:
+// 59
+// 47
+// 42
+// 34
+// 40
+// 41
+// 91
+// 93
+// 123
+// 125
+// 38
+// 64
+// '
+// 65
+// end
+fn main() {
+    let semi = ';'  // no E1005
+    let slash = '/'
+    let star = '*'
+    let quote = '"'
+    let lp = '('
+    let rp = ')'
+    let lb = '['
+    let rb = ']'
+    let lc = '{'
+    let rc = '}'
+    let amp = '&'
+    let at = '@'
+    let s = "'"  // ' in a string and ' in a comment
+    let last = 'A'
+    print(semi)
+    print(slash)
+    print(star)
+    print(quote)
+    print(lp)
+    print(rp)
+    print(lb)
+    print(rb)
+    print(lc)
+    print(rc)
+    print(amp)
+    print(at)
+    print(s)
+    print(last)
+}
