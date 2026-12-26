@@ -596,6 +596,8 @@ type structGen struct {
 	recFinWant             int64
 	wantStopLine           int
 	wantStopCol            int
+	printHelpers           strings.Builder
+	printHelperSeen        map[string][]string
 }
 
 func generateStructuredProgram(r *splitMix64) string {
@@ -1037,6 +1039,7 @@ func (g *structGen) emitTopLevel() {
 	if g.hazard == 7 {
 		g.emitRecOvfFns()
 	}
+	helpersStart := g.buf.Len()
 	if g.hasPools {
 		g.emitPoolHelpers()
 	}
@@ -1105,6 +1108,17 @@ func (g *structGen) emitTopLevel() {
 		}
 	}
 	g.wf("    print(clock_ns())\n}\n")
+	if g.printHelpers.Len() > 0 {
+		h := g.printHelpers.String()
+		all := g.buf.String()
+		if g.wantStopLine > strings.Count(all[:helpersStart], "\n") {
+			g.wantStopLine += strings.Count(h, "\n")
+		}
+		g.buf.Reset()
+		g.buf.WriteString(all[:helpersStart])
+		g.buf.WriteString(h)
+		g.buf.WriteString(all[helpersStart:])
+	}
 }
 
 func wrapPrec(e rExpr, minPrec int) string {
@@ -2223,7 +2237,7 @@ fn pool_touch_st(rows: mut []%s, v: %s) {
 
 fn pool_read_st(rows: ref []%s) -> i64 {
 `, sT, stT, stT, valExpr, stT)
-	g.emitPrintAll("rows", g.poolStructElemType, "    ")
+	g.emitPrintAll("rows", g.poolStructElemType, false, "    ")
 	g.wf(`    return rows.len
 }
 
@@ -2460,7 +2474,7 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.emitPoolMatchOpt(fmt.Sprintf("set(mut %s, %s[1], %s)", pst, hst, stv0), stT, ind)
 
 	g.cov[covPoolRowsIter]++
-	g.emitPrintAll(pst+".rows", stT, ind)
+	g.emitPrintAll(pst+".rows", stT, false, ind)
 	g.cov[covPoolRowsSlice] += 2
 	g.wf("%spool_touch_st(mut %s.rows, %s)\n", ind, pst, stv1)
 	g.wf("%sprint(pool_read_st(%s.rows))\n", ind, pst)
@@ -2471,7 +2485,7 @@ func (g *structGen) emitPoolMain(scope []rVar) {
 	g.emitPoolMatchOpt(fmt.Sprintf("remove(mut %s, %s[0])", pst, hst), stT, ind)
 	g.cov[covPoolHandleAt]++
 	g.wf("%sprint(handle_at(%s, 0) == %s[1])\n", ind, pst, hst)
-	g.emitPrintAll(pst+".rows", stT, ind)
+	g.emitPrintAll(pst+".rows", stT, false, ind)
 	g.cov[covPoolGet]++
 	g.wf("%s%s.rows[0] = %s\n", ind, pst, stv0)
 	g.emitPoolMatchOpt(fmt.Sprintf("get(%s, %s[1])", pst, hst), stT, ind)
@@ -2647,32 +2661,92 @@ func (g *structGen) emitPoolHazardMain(scope []rVar) {
 	}
 }
 
-func (g *structGen) emitPrintFields(expr string, t genType, ind string) {
+func (g *structGen) collectPrintItems(expr string, t genType, ind string, out *[]string) {
+	saved := g.buf
+	g.buf = strings.Builder{}
+	g.emitPrintFieldsRaw(expr, t, ind, out)
+	g.buf = saved
+}
+
+func (g *structGen) emitPrintFieldsRaw(expr string, t genType, ind string, out *[]string) {
 	switch t.kind {
 	case gkPrim:
-		g.wf("%sprint(%s)\n", ind, expr)
+		*out = append(*out, fmt.Sprintf("%sprint(%s)\n", ind, expr))
 	case gkVec:
 		for i := 0; i < t.vecLen; i++ {
-			g.wf("%sprint(%s.%s)\n", ind, expr, vecFieldNames[i])
+			*out = append(*out, fmt.Sprintf("%sprint(%s.%s)\n", ind, expr, vecFieldNames[i]))
 		}
 	case gkStruct:
 		for _, f := range g.structs[t.structIdx].fields {
-			g.emitPrintFields(expr+"."+f.name, f.typ, ind)
+			g.emitPrintFieldsRaw(expr+"."+f.name, f.typ, ind, out)
 		}
 	case gkArray, gkSoaArray:
 		if t.arrLen == 0 {
-			g.wf("%sprint(%s.len)\n", ind, expr)
-		} else {
-			g.emitPrintFields(expr+"[0]", *t.elem, ind)
-			if t.arrLen > 1 {
-				g.emitPrintFields(fmt.Sprintf("%s[%d]", expr, t.arrLen-1), *t.elem, ind)
-			}
+			*out = append(*out, fmt.Sprintf("%sprint(%s.len)\n", ind, expr))
+			return
+		}
+		g.emitPrintFieldsRaw(expr+"[0]", *t.elem, ind, out)
+		if t.arrLen > 1 {
+			g.emitPrintFieldsRaw(fmt.Sprintf("%s[%d]", expr, t.arrLen-1), *t.elem, ind, out)
 		}
 	case gkUnion, gkOption, gkResult:
+		g.buf.Reset()
 		g.emitUseValue(expr, t, ind)
+		*out = append(*out, g.buf.String())
 	default:
 		unhandledKind("emitPrintFields", t.kind)
 	}
+}
+
+// emitPrintVia prints the leaves of a value of type t: in place if there are at
+// most minLeaves, else through helper functions of maxPrintBlockSize leaves each,
+// one set for each key. With minLeaves 0 it always uses helpers. Long bodies take
+// Clang with a sanitizer minutes (#957).
+func (g *structGen) emitPrintVia(key, paramDecl, helperExpr, callArgs, inlineExpr string, t genType, ind string, minLeaves int, wrapLoop bool) {
+	if minLeaves > 0 {
+		var items []string
+		savedSeq := g.varSeq
+		g.collectPrintItems(inlineExpr, t, ind, &items)
+		if len(items) <= minLeaves {
+			for _, s := range items {
+				g.buf.WriteString(s)
+			}
+			return
+		}
+		g.varSeq = savedSeq
+	}
+	if g.printHelperSeen == nil {
+		g.printHelperSeen = make(map[string][]string)
+	}
+	fns, ok := g.printHelperSeen[key]
+	if !ok {
+		var items []string
+		bodyInd, hdr, ftr := "    ", "", ""
+		if wrapLoop {
+			bodyInd, hdr, ftr = "        ", "    for i in 0..xs.len {\n", "    }\n"
+		}
+		g.collectPrintItems(helperExpr, t, bodyInd, &items)
+		prefix := fmt.Sprintf("pr_%d", len(g.printHelperSeen))
+		for start, chunk := 0, 0; start < len(items); start, chunk = start+maxPrintBlockSize, chunk+1 {
+			name := fmt.Sprintf("%s_%d", prefix, chunk)
+			fns = append(fns, name)
+			fmt.Fprintf(&g.printHelpers, "fn %s(%s) {\n%s%s%s}\n\n", name, paramDecl, hdr, strings.Join(items[start:min(start+maxPrintBlockSize, len(items))], ""), ftr)
+		}
+		g.printHelperSeen[key] = fns
+	}
+	for _, fn := range fns {
+		g.wf("%s%s(%s)\n", ind, fn, callArgs)
+	}
+}
+
+func (g *structGen) emitPrintFields(expr string, t genType, ind string) {
+	tName := g.typeName(t)
+	g.emitPrintVia("val_"+tName, "x: ref "+tName, "x", expr, expr, t, ind, maxPrintBlockSize/4, false)
+}
+
+func (g *structGen) emitPrintSoaElem(seq, idxExpr string, elemT genType, ind string) {
+	tName := g.typeName(elemT)
+	g.emitPrintVia("soaat_"+tName, "xs: ref soa []"+tName+", i: i64", "xs[i]", seq+", "+idxExpr, fmt.Sprintf("%s[%s]", seq, idxExpr), elemT, ind, maxPrintBlockSize/4, false)
 }
 
 func (g *structGen) emitMutFieldBody(name string, t genType, ind string) {
@@ -2758,11 +2832,29 @@ func (g *structGen) emitIndexMutField(name string, t genType, idxVar, baseVar, i
 
 // emitPrintAll prints every element of seq as emitPrintFields does, which shows
 // the first and the last element of an array inside it.
-func (g *structGen) emitPrintAll(seq string, elemT genType, ind string) {
-	li := g.freshVar()
-	g.wf("%sfor %s in 0..%s.len {\n", ind, li, seq)
-	g.emitPrintFields(fmt.Sprintf("%s[%s]", seq, li), elemT, ind+"    ")
-	g.wf("%s}\n", ind)
+func (g *structGen) emitPrintAll(seq string, elemT genType, isSoa bool, ind string) {
+	var items []string
+	savedSeq := g.varSeq
+	g.collectPrintItems("__seq[__i]", elemT, ind+"    ", &items)
+	g.varSeq = savedSeq
+	if len(items) <= maxPrintBlockSize {
+		li := g.freshVar()
+		g.wf("%sfor %s in 0..%s.len {\n", ind, li, seq)
+		if isSoa {
+			// An element of columns cannot be lent as a whole.
+			g.emitPrintSoaElem(seq, li, elemT, ind+"    ")
+		} else {
+			g.emitPrintFields(fmt.Sprintf("%s[%s]", seq, li), elemT, ind+"    ")
+		}
+		g.wf("%s}\n", ind)
+		return
+	}
+	tName := g.typeName(elemT)
+	prefix, param := "slall_", "xs: ref []"+tName
+	if isSoa {
+		prefix, param = "soaall_", "xs: ref soa []"+tName
+	}
+	g.emitPrintVia(prefix+tName, param, "xs[i]", seq, "", elemT, ind, 0, true)
 }
 
 // distinctExpr returns a random value for place. If t is primitive, it differs
@@ -3050,7 +3142,7 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 		g.wf("    for i in 0..%s.len {\n", cv)
 		g.wf("        %s[i].y += f32(i) + 0.5\n", cv)
 		g.wf("    }\n")
-		g.emitPrintAll(cv, genType{kind: gkVec, vecLen: 3}, "    ")
+		g.emitPrintAll(cv, genType{kind: gkVec, vecLen: 3}, true, "    ")
 	}
 
 	// Field reads, writes, compound assignments and borrows on column array (21.3, 21.4).
@@ -3067,7 +3159,7 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	}
 	g.wf("    soa_col_touch(mut %s.%s)\n", ca, f0.name)
 	g.wf("    print(soa_col_read(%s.%s))\n", ca, f0.name)
-	g.emitPrintAll(ca, elemT, "    ")
+	g.emitPrintAll(ca, elemT, true, "    ")
 
 	// Whole element read, write, and self-copy (21.3, 9.3).
 	w0 := g.freshVar()
@@ -3077,7 +3169,7 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	g.emitPrintFields(w0, elemT, "    ")
 	g.wf("    %s[%d] = %s\n", ca, caLast, elemT.placeAsValue(w0, g.structs, g.unions...))
 	g.wf("    %s[0] = %s\n", ca, elemT.placeAsValue(ca+"[0]", g.structs, g.unions...))
-	g.emitPrintAll(ca, elemT, "    ")
+	g.emitPrintAll(ca, elemT, true, "    ")
 
 	// Column slices in an arena: alloc_zeroed, alloc_filled, length 0, and copies between two columns (21.5, 21.6).
 	nSl0 := 1 + g.rng.intn(17)
@@ -3117,9 +3209,9 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	}
 	g.wf("        print(%s.len)\n", csz)
 	// Observe filled cs1 before mutating it, then seed distinct values per index.
-	g.emitPrintFields(fmt.Sprintf("%s[0]", cs1), elemT, "        ")
+	g.emitPrintSoaElem(cs1, "0", elemT, "        ")
 	if cs1Last != 0 {
-		g.emitPrintFields(fmt.Sprintf("%s[%d]", cs1, cs1Last), elemT, "        ")
+		g.emitPrintSoaElem(cs1, fmt.Sprintf("%d", cs1Last), elemT, "        ")
 	}
 	g.wf("        soa_seed(mut %s, 10)\n", cs0)
 	g.wf("        soa_seed(mut %s, 20)\n", cs1)
@@ -3134,9 +3226,9 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	g.wf("        %s[%d] = %s\n", cs0, cs0Mid, elemT.placeAsValue(fmt.Sprintf("%s[%d]", ca, caLast), g.structs, g.unions...))
 	g.wf("        %s[0] = %s\n", ca, elemT.placeAsValue(fmt.Sprintf("%s[%d]", cs1, cs1Mid), g.structs, g.unions...))
 	g.wf("        %s[%d] = %s\n", cs1, cs1Last, elemT.placeAsValue(cs0+"[0]", g.structs, g.unions...))
-	g.emitPrintAll(cs0, elemT, "        ")
-	g.emitPrintAll(ca, elemT, "        ")
-	g.emitPrintAll(cs1, elemT, "        ")
+	g.emitPrintAll(cs0, elemT, true, "        ")
+	g.emitPrintAll(ca, elemT, true, "        ")
+	g.emitPrintAll(cs1, elemT, true, "        ")
 
 	g.wf("        soa_step(mut %s, %s)\n", ca, g.genExpr(scope, elemT, 1, true).code)
 	g.wf("        soa_copy_between(mut %s, %s)\n", cs0, ca)
@@ -3145,9 +3237,9 @@ func (g *structGen) emitSoaMain(scope []rVar) {
 	g.wf("        print(soa_col_read(%s.%s))\n", cs0, f0.name)
 	g.wf("        print(soa_sum_len(%s))\n", cs0)
 	g.wf("        print(soa_sum_len(%s))\n", cs1)
-	g.emitPrintAll(ca, elemT, "        ")
-	g.emitPrintAll(cs0, elemT, "        ")
-	g.emitPrintAll(cs1, elemT, "        ")
+	g.emitPrintAll(ca, elemT, true, "        ")
+	g.emitPrintAll(cs0, elemT, true, "        ")
+	g.emitPrintAll(cs1, elemT, true, "        ")
 	g.wf("    }\n")
 }
 
