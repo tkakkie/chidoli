@@ -194,6 +194,26 @@ fn main() {
 	}
 }
 
+// Rule 21.9. Each generic use needs its own loop function, with the range
+// start, both captures, and all columns of the swizzle passed to it.
+func TestColumnLoopGenericUpdates(t *testing.T) {
+	runProgram(t, `fn step[T](ps: mut soa []Vec4, v: ref T, n: i64, by: f32, up: f32) {
+    for i in 1..n {
+        ps[i].x = ps[i].wz.x * by - up
+    }
+}
+
+fn main() {
+    var ds: soa [21]Vec4 = filled(Vec4{x: 1.0, y: 2.0, z: 3.0, w: 7.0})
+    step(mut ds, 1, 21, 2.0, 0.5)
+    step(mut ds, true, 20, 3.0, 0.5)
+    for i in 0..21 {
+        print(ds[i].x)
+    }
+}
+`, "1\n"+strings.Repeat("20.5\n", 19)+"13.5\n", "", "--no-cache")
+}
+
 func TestColumnLoopOptimizedUpdates(t *testing.T) {
 	for _, tc := range []struct {
 		name, fields, initial, body, want string

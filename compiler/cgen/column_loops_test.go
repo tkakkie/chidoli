@@ -261,6 +261,52 @@ fn main() {}
 	}
 }
 
+// Rule 21.9. A match exit makes the body stream on a second pass, which
+// must keep using the helpers emitted during buffering.
+func TestColumnLoopFunctionsWithMatchExit(t *testing.T) {
+	const source = `fn main() {}
+
+fn step(ps: mut soa []Vec2, n: i64) {
+    for i in 0..n {
+        ps[i].x = 1.0
+    }
+    for j in 0..n {
+        defer print(55)
+        match Some(ps[j].x) {
+            Some(value) {
+                if value > 0.0 {
+                    return
+                }
+            }
+            None {}
+        }
+    }
+    for k in 0..n {
+        ps[k].y = 2.0
+    }
+}
+`
+	code := translateConstantData(t, source)
+	names := loopFunctionNames(code, "step")
+	if len(names) != 2 {
+		t.Fatalf("expected two loop function definitions, got %v", names)
+	}
+	body := generatedFunction(t, code, "step")
+	for _, name := range names {
+		if got := strings.Count(body, name+"("); got != 1 {
+			t.Errorf("step calls %s %d times, want 1", name, got)
+		}
+	}
+	if got := strings.Count(body, "for (int64_t chdu_j = "); got != 2 {
+		t.Errorf("got %d copies of the loop with a match exit, want 2", got)
+	}
+	// The helpers change the source position in the output stream.
+	signature := regexp.MustCompile(`(?m)^#line 3 "constants\.chi"\nstatic [^\n]*\bchdu_step\([^\n]*\) \{$`)
+	if !signature.MatchString(code) {
+		t.Error("missing #line 3 with the source path immediately before the step definition")
+	}
+}
+
 func TestColumnLoopPropagationRefusesLoopFunction(t *testing.T) {
 	const source = `fn step(ps: mut soa []Vec2, n: i64, value: Option[f32]) -> Option[f32] {
     for i in 0..n {
