@@ -489,7 +489,7 @@ func TestGenericLimitedLayoutChecksOnlyAccessedMember(t *testing.T) {
 	c := newChecker(tree, func(d lexer.Diagnostic) { t.Fatal(d) })
 	c.declare(tree)
 	c.prepare(c.cycles(tree.Decls))
-	// The phases of checkTypes by hand: the budget is set between two of them.
+	// The phases of checkTypes that this test needs, by hand: the budget is set between two of them.
 	c.programLayoutBudget = maxUseTokens
 	c.sizeDeclarations(tree)
 	c.checkBodies(tree)
