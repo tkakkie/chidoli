@@ -1353,7 +1353,7 @@ func TestInstrSize(t *testing.T) {
 // TestZeroLenFilledZeroedNoAlloc checks that an array of length 0 filled with
 // filled(zeroed()) in a constant does not build its element.
 func TestZeroLenFilledZeroedNoAlloc(t *testing.T) {
-	const src = `let empty: [0][400][400]i64 = filled(filled(zeroed()))
+	const src = `let empty: [0][1400][1400]i64 = filled(filled(zeroed()))
 
 fn main() {
     print(empty.len)
@@ -1376,7 +1376,7 @@ fn main() {
 	}
 	runtime.ReadMemStats(&m2)
 	gotBytes := m2.TotalAlloc - m1.TotalAlloc
-	const maxBytes = 5 << 20 // building the [400][400]i64 element alone is ~92 MiB with copies
+	const maxBytes = 5 << 20 // the element alone takes 15 MiB
 	if gotBytes > maxBytes {
 		t.Fatalf("Check allocated %d bytes, want <= %d", gotBytes, maxBytes)
 	}
