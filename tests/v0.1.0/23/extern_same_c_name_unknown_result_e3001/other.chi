@@ -1,0 +1,1 @@
+extern "same" fn g(x: ref i64) -> i64

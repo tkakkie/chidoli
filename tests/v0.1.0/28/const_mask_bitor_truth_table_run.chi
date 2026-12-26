@@ -1,0 +1,51 @@
+// rule: 28.2, 6.9
+// expect: run
+// stdout:
+// true
+// true
+// true
+// true
+// true
+// true
+// false
+// false
+// true
+// true
+// true
+// true
+// true
+// true
+// false
+// false
+// end
+let t4: boolx4 = filled(true)
+let f4: boolx4 = filled(false)
+let tt4: boolx4 = t4 | t4
+let tf4: boolx4 = t4 | f4
+let ft4: boolx4 = f4 | t4
+let ff4: boolx4 = f4 | f4
+let t8: boolx8 = filled(true)
+let f8: boolx8 = filled(false)
+let tt8: boolx8 = t8 | t8
+let tf8: boolx8 = t8 | f8
+let ft8: boolx8 = f8 | t8
+let ff8: boolx8 = f8 | f8
+
+fn main() {
+    print(tt4[0])
+    print(tt4[3])
+    print(tf4[0])
+    print(tf4[3])
+    print(ft4[0])
+    print(ft4[3])
+    print(ff4[0])
+    print(ff4[3])
+    print(tt8[0])
+    print(tt8[7])
+    print(tf8[0])
+    print(tf8[7])
+    print(ft8[0])
+    print(ft8[7])
+    print(ff8[0])
+    print(ff8[7])
+}

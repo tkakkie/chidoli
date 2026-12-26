@@ -1,0 +1,10 @@
+// rule: 24.4
+// expect: compile-error E4001 line 8 column 18
+fn take[T](xs: mut List[T]) {}
+
+fn main() {
+    arena mem(256) {
+        var p: Pool[i64] = alloc_pool(mut mem, 4)
+        take(mut p)
+    }
+}

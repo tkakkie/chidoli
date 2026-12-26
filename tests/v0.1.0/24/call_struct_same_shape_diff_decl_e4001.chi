@@ -1,0 +1,16 @@
+// rule: 24.4
+// expect: compile-error E4001 line 15 column 10
+struct P1[T] {
+    v: T
+}
+
+struct P2[T] {
+    v: T
+}
+
+fn take[T](p: ref P1[T]) {}
+
+fn main() {
+    let x: P2[i64] = P2{v: 1}
+    take(x)
+}

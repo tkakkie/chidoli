@@ -364,6 +364,61 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:5:11: conversion check\n",
 		},
 		{
+			// Rule 30.2 item 5: R0104 proved away for four select conversions
+			// whose ranges fit in the target integer types.
+			name: "rule_30_2/item5_conv_narrow_select",
+			src: "fn main() {\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: i64 = select(low, -128, 127)\n" +
+				"        print(i8(x))\n" +
+				"    }\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: i64 = select(low, 0, 255)\n" +
+				"        print(u8(x))\n" +
+				"    }\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: u64 = select(low, 1, 32767)\n" +
+				"        print(i16(x))\n" +
+				"    }\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: i32 = select(low, 2, 65535)\n" +
+				"        print(u16(x))\n" +
+				"    }\n" +
+				"}\n",
+			want: "",
+		},
+		{
+			// Rule 30.1, 30.2 item 5: array elements have the range of their type,
+			// so the same four narrowing conversions keep their R0104 checks.
+			name: "rule_30_2/item5_conv_narrow_array_elem",
+			src: "fn main() {\n" +
+				"    var a1: [2]i64 = [-128, 127]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(i8(a1[t]))\n" +
+				"    }\n" +
+				"    var a2: [2]i64 = [0, 255]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(u8(a2[t]))\n" +
+				"    }\n" +
+				"    var a3: [2]u64 = [1, 32767]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(i16(a3[t]))\n" +
+				"    }\n" +
+				"    var a4: [2]i32 = [2, 65535]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(u16(a4[t]))\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:4:15: conversion check\n" +
+				"a.chi:8:15: conversion check\n" +
+				"a.chi:12:15: conversion check\n" +
+				"a.chi:16:15: conversion check\n",
+		},
+		{
 			// Rule 30.2 item 6: R0201 proved through '%'.
 			// ok in [0, 3] (proved); bad in [0, 4] (kept).
 			name: "rule_30_2/item6_rem",
@@ -487,6 +542,65 @@ func TestCompilerChecksList(t *testing.T) {
 				"    print(x)\n" +
 				"}\n",
 			want: "a.chi:6:7: shift check\n",
+		},
+		{
+			// Rule 30.2 item 7: covers only an x that is the name of a slice,
+			// column slice, list or string, so w.cells.rows[i] keeps its check.
+			name: "rule_30_2/pool_struct_field_len",
+			src: "struct World {\n" +
+				"    cells: Pool[i64]\n" +
+				"    len: i64\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    arena mem(256) {\n" +
+				"        var w = World{cells: alloc_pool(mut mem, 4), len: 2}\n" +
+				"        let h = insert(mut w.cells, 7)\n" +
+				"        for i in 0..w.len {\n" +
+				"            print(w.cells.rows[i])\n" +
+				"        }\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:11:31: bounds check\n",
+		},
+		{
+			// Rule 30.2 item 6: for i in 0..-5 over a fixed array has al >= 0 and bh <= N,
+			// so the bounds check is omitted even though the loop never runs.
+			name: "rule_30_2/array_loop_neg_end",
+			src: "fn main() {\n" +
+				"    let a: [4]i32 = [1, 2, 3, 4]\n" +
+				"    for i in 0..-5 {\n" +
+				"        print(a[i])\n" +
+				"    }\n" +
+				"}\n",
+			want: "",
+		},
+		{
+			// Rule 30.1, 30.2 item 2: low + low has [-200, -200], which cuts to empty in i8,
+			// so sum falls back to [-128, 127] and 10 / sum keeps its zero check.
+			name: "rule_30_1/cut_empty_range_keeps_zero_check",
+			src: "fn main() {\n" +
+				"    let low: i8 = -100\n" +
+				"    let sum = low + low\n" +
+				"    print(10 / sum)\n" +
+				"}\n",
+			want: "a.chi:3:19: overflow check\n" +
+				"a.chi:4:14: zero check\n",
+		},
+		{
+			// Rule 30.1, 30.2 item 2: u64 >= 2^63 shifted right by n in [0, 64] has low bound 0
+			// (since n can equal the bit width 64), so division by it keeps its zero check.
+			name: "rule_30_1/u64_shr_width_keeps_zero_check",
+			src: "fn f(c: bool) {\n" +
+				"    let a: u64 = 9223372036854775808\n" +
+				"    let n: u64 = select(c, 0, 64)\n" +
+				"    let d: u64 = a >> n\n" +
+				"    print(1 / d)\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {}\n",
+			want: "a.chi:4:20: shift check\n" +
+				"a.chi:5:13: zero check\n",
 		},
 	}
 

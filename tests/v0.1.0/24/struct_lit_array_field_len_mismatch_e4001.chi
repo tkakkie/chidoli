@@ -1,0 +1,10 @@
+// rule: 24.4, 24.5
+// expect: compile-error E4001 line 9 column 20
+struct Box[T] {
+    a: [4]T
+}
+
+fn main() {
+    let xs: [5]i64 = zeroed()
+    let b = Box{a: copy(xs)}
+}
