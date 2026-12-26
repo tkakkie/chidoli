@@ -976,8 +976,8 @@ func TestSpecificationCFiles(t *testing.T) {
 			want    testHeader
 		}{
 			{"with_42", true, "42", testHeader{kind: expectRun, stdout: "2\n"}},
-			{"no_file", false, "", testHeader{kind: expectRun, stdout: "no level\n"}},
-			{"too_long_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "no level\n"}},
+			{"no_file", false, "", testHeader{kind: expectRun, stdout: "none\n"}},
+			{"too_long_64_bytes", true, strings.Repeat("a", 64), testHeader{kind: expectRun, stdout: "none\n"}},
 		} {
 			tc := tc
 			t.Run(tc.name, func(t *testing.T) {
