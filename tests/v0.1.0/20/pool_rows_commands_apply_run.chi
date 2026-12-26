@@ -1,8 +1,9 @@
-// rule: 20.1, 20.2, 8.7
+// rule: 8.8, 10.10
 // expect: run
 // stdout:
 // 1
 // 10
+// 1
 // end
 struct Enemy {
     hp: i64
@@ -46,5 +47,6 @@ fn main() {
         }
         print(enemies.rows.len)
         print(score)
+        print(enemies.rows[0].hp)
     }
 }

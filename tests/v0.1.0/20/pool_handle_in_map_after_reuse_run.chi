@@ -1,4 +1,4 @@
-// rule: 20.2, 25.1
+// rule: 5.17, 10.10, 25.3
 // expect: run
 // stdout:
 // false
@@ -21,7 +21,7 @@ fn is_alive(p: ref Pool[Item], h: Handle[Item]) -> bool {
 
 fn main() {
     arena a(4096) {
-        var p: Pool[Item] = alloc_pool(mut a, 2)
+        var p: Pool[Item] = alloc_pool(mut a, 1)
         var m: Map[i64, Handle[Item]] = alloc_map(mut a, 8)
         let h1 = insert(mut p, Item{v: 7})
         let p1 = put(mut m, 1, h1)

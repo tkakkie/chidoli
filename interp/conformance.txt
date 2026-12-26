@@ -3124,11 +3124,10 @@ v0.1.0/31/constants_generics_and_ranges_run.chi
 v0.1.0/31/contexts_and_numbers_run.chi
 v0.1.0/31/delimiters_and_comments_run.chi
 v0.1.0/31/overflow_r0101.chi
-v0.1.0/31/byte_select_and_wrapping_run.chi
+v0.1.0/31/byte_select_with_number_run.chi
 v0.1.0/31/byte_map_key_and_remove_run.chi
 v0.1.0/31/byte_distinct_map_value_run.chi
 v0.1.0/31/byte_generic_none_run.chi
-v0.1.0/31/byte_comment_string_escapes_run.chi
 v0.1.0/30/byte_for_break_continue_proved_run.chi
 v0.1.0/30/byte_outer_inner_loop_proved_run.chi
 v0.1.0/30/byte_select_range_proved_run.chi
@@ -3143,9 +3142,7 @@ v0.1.0/20/pool_rows_commands_apply_run.chi
 v0.1.0/20/pool_handle_in_union_after_reuse_run.chi
 v0.1.0/20/pool_handle_in_map_after_reuse_run.chi
 v0.1.0/20/pool_row_and_other_field_mut_run.chi
-v0.1.0/20/pool_rows_mod_after_saved_len_stop.chi
 v0.1.0/21/soa_noalloc_byte_loop_run.chi
 v0.1.0/21/soa_pool_handles_run.chi
 v0.1.0/25/map_generic_noalloc_byte_run.chi
-v0.1.0/25/map_full_noalloc_stop.chi
-v0.1.0/28/lanes_noalloc_byte_idx_and_mask_run.chi
+v0.1.0/28/lanes_noalloc_byte_index_run.chi

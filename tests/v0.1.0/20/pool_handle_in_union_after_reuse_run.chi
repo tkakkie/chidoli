@@ -1,4 +1,4 @@
-// rule: 20.2, 20.3
+// rule: 5.17, 10.10, 5.13
 // expect: run
 // stdout:
 // true
@@ -15,7 +15,7 @@ union Cmd {
 
 fn main() {
     arena a(2048) {
-        var p: Pool[Item] = alloc_pool(mut a, 2)
+        var p: Pool[Item] = alloc_pool(mut a, 1)
         let h1 = insert(mut p, Item{v: 10})
         let c = Cmd.Use(h1)
         let gone = remove(mut p, h1)

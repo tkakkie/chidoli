@@ -632,14 +632,15 @@ func TestCompilerChecksListOfBytePrograms(t *testing.T) {
 		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
 	})
 	for name, want := range map[string]string{
-		"byte_distinct_u8_proved_run":        "",
-		"byte_for_break_continue_proved_run": "a.chi:17:11: overflow check\n",
-		"byte_mask_plus_proved_run":          "",
-		"byte_outer_inner_loop_proved_run":   "a.chi:10:24: overflow check\na.chi:15:13: overflow check\n",
-		"byte_select_range_proved_run":       "",
-		"byte_shl_diff_proved_run":           "",
+		"21/soa_noalloc_byte_loop_run":          "a.chi:24:27: overflow check\n",
+		"30/byte_distinct_u8_proved_run":        "",
+		"30/byte_for_break_continue_proved_run": "a.chi:17:11: overflow check\n",
+		"30/byte_mask_plus_proved_run":          "",
+		"30/byte_outer_inner_loop_proved_run":   "a.chi:10:24: overflow check\na.chi:15:13: overflow check\n",
+		"30/byte_select_range_proved_run":       "",
+		"30/byte_shl_diff_proved_run":           "",
 	} {
-		src, err := os.ReadFile(filepath.Join("v0.1.0", "30", name+".chi"))
+		src, err := os.ReadFile(filepath.Join("v0.1.0", filepath.FromSlash(name)+".chi"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -652,6 +653,9 @@ func TestCompilerChecksListOfBytePrograms(t *testing.T) {
 			}
 			if res.stdout != want {
 				t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, want)
+			}
+			if res.stderr != "" {
+				t.Fatalf("stderr = %q, want none", res.stderr)
 			}
 		})
 	}

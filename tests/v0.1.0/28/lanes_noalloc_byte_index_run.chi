@@ -1,19 +1,21 @@
-// rule: 28.5, 29.2
+// rule: 28.3, 28.4, 28.5, 29.2, 31.3
 // expect: run
 // stdout:
 // false
 // true
+// true
 // end
 @noalloc
-fn check_v(v: f32x4) {
+fn check_first(xs: ref [4]f32) {
+    let v = load4(xs, i64('0' - '0'))
     let one: f32x4 = filled(1.0)
     let m = v == one
     print(all_of(m))
     print(any_of(m))
+    print(v['3' - '0'] == 2.0)
 }
 
 fn main() {
     let xs: [4]f32 = [1.0, 1.0, 1.0, 2.0]
-    let v = load4(xs, 0)
-    check_v(v)
+    check_first(xs)
 }
