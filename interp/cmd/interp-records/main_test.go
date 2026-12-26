@@ -54,6 +54,7 @@ func TestInterpRecordsVersion(t *testing.T) {
 		{[]string{"v0.1.1", "a.chi", "--replay", "next.rec"}, 2, "", usage},
 		{nil, 2, "", usage},
 		{[]string{""}, 2, "", usage},
+		{[]string{"", "a.chi"}, 2, "", usage},
 		{[]string{"", "a.chi", "--replay", "a.rec"}, 2, "", usage},
 		{[]string{"v0.0.7"}, 2, "", usage},
 		{[]string{"v0.0.7", "a.chi", "--replay", "old.rec", "--record-version", "v0.0.7"}, 2, "", usage},

@@ -35,8 +35,8 @@ type StopError struct {
 
 type RunOptions struct {
 	VirtualClock bool
-	Replay       *Record // nil for a run without --replay (18)
-	WriteLine    func([]byte) error
+	Replay       *Record            // nil for a run without --replay (18)
+	WriteLine    func([]byte) error // the bytes are valid only during the call
 	AllocArena   func(size int64) ([]byte, error)
 	FreeArena    func([]byte)
 }

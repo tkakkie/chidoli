@@ -830,14 +830,14 @@ func buildInterp(t *testing.T) string {
 }
 
 // buildInterpRecords builds interp-records for replaying records of another
-// version. Without it, it gives an empty path.
+// version. Without the interpreter it gives an empty path; with it, a missing
+// interp-records fails the test instead of leaving out those replays.
 func buildInterpRecords(t *testing.T) string {
 	t.Helper()
-	const cmdDir = "../interp/cmd/interp-records"
-	if !hasImplDir(t, "interpreter", cmdDir) {
+	if !hasImplDir(t, "interpreter", "../interp/cmd/interp") {
 		return ""
 	}
-	return buildImpl(t, cmdDir, "interp-records")
+	return buildImpl(t, "../interp/cmd/interp-records", "interp-records")
 }
 
 func discoverTests(roots ...string) ([]string, error) {

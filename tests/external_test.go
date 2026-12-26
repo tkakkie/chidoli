@@ -601,7 +601,7 @@ func TestExternHelperProcess(t *testing.T) {
 	// argument, and only for the interpreter.
 	head := recordHead(source)
 	before := ""
-	if is("record_version_before") {
+	if strings.HasPrefix(fault, "record_version_before") {
 		before = versionBefore(currentVersion())
 		head = strings.Replace(head, currentVersion(), before, 1)
 	}
@@ -652,7 +652,7 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(0, fullOut, "")
 	case "sample.chi --replay run.rec":
-		if is(impl + "_replay_stdout") {
+		if is(impl+"_replay_stdout") || is("record_version_before_replay_stdout") && impl == "interpreter" {
 			end(0, "0\n", "")
 		}
 		if is(impl + "_replay_stops") {
@@ -937,14 +937,17 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
 	}
 	// It takes one of its own version, which the runner replays with interp-records, not the compiler.
-	{
+	for _, tc := range []struct{ fault, wantErr string }{
+		{"record_version_before", ""},
+		{"record_version_before_replay_stdout", "interpreter with --replay"},
+	} {
 		env := []string{
 			"CHIDOLI_FAKE_HELPER=extern",
-			"CHIDOLI_FAKE_FAULT=record_version_before",
+			"CHIDOLI_FAKE_FAULT=" + tc.fault,
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
 		}
 		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpRecords: makeExternFake(t, "interp-records"), env: env, firstCalls: fakeFirstCalls}
-		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), tc.wantErr)
 	}
 	// The interpreter alone accepts the end at the first external call only there,
 	// and only with the output before it.
