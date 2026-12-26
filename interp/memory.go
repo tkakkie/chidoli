@@ -167,7 +167,7 @@ type strView struct {
 type localSlot struct {
 	mem      *memObj
 	off      int64
-	ref      any // *sliceView, *listHeader, *strView, or *arenaObj
+	ref      any // what checkRefType accepts
 	readOnly bool
 }
 

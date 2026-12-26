@@ -7,7 +7,7 @@ import (
 
 type Value struct {
 	u   uint64
-	ref any // []byte, *sliceView, *listHeader, *strView, or *arenaObj
+	ref any // []byte, or what checkRefType accepts
 }
 
 func (v Value) bytes() []byte {
