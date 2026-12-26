@@ -3,6 +3,10 @@
 // stdout:
 // true
 // true
+// true
+// true
+// 16777216
+// 16777216
 // 16777216
 // 16777216
 // end
@@ -15,7 +19,11 @@ let eq2: boolx4 = step2 == big
 
 fn main() {
     print(eq1[0])
+    print(eq1[3])
     print(eq2[0])
+    print(eq2[3])
     print(step1[0])
+    print(step1[3])
     print(step2[0])
+    print(step2[3])
 }

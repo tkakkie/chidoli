@@ -3,6 +3,8 @@
 // stdout:
 // -0
 // -0
+// -0
+// -0
 // end
 let z4: f32x4 = zeroed()
 let nz4: f32x4 = -z4
@@ -11,5 +13,7 @@ let nz8: f32x8 = -z8
 
 fn main() {
     print(nz4[0])
+    print(nz4[3])
     print(nz8[0])
+    print(nz8[7])
 }

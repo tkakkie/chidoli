@@ -364,6 +364,61 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:5:11: conversion check\n",
 		},
 		{
+			// Rule 30.2 item 5: R0104 proved away for four select conversions
+			// whose ranges fit in the target integer types.
+			name: "rule_30_2/item5_conv_narrow_select",
+			src: "fn main() {\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: i64 = select(low, -128, 127)\n" +
+				"        print(i8(x))\n" +
+				"    }\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: i64 = select(low, 0, 255)\n" +
+				"        print(u8(x))\n" +
+				"    }\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: u64 = select(low, 1, 32767)\n" +
+				"        print(i16(x))\n" +
+				"    }\n" +
+				"    for t in 0..2 {\n" +
+				"        let low = t == 0\n" +
+				"        let x: i32 = select(low, 2, 65535)\n" +
+				"        print(u16(x))\n" +
+				"    }\n" +
+				"}\n",
+			want: "",
+		},
+		{
+			// Rule 30.1, 30.2 item 5: array elements have the range of their type,
+			// so the same four narrowing conversions keep their R0104 checks.
+			name: "rule_30_2/item5_conv_narrow_array_elem",
+			src: "fn main() {\n" +
+				"    var a1: [2]i64 = [-128, 127]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(i8(a1[t]))\n" +
+				"    }\n" +
+				"    var a2: [2]i64 = [0, 255]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(u8(a2[t]))\n" +
+				"    }\n" +
+				"    var a3: [2]u64 = [1, 32767]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(i16(a3[t]))\n" +
+				"    }\n" +
+				"    var a4: [2]i32 = [2, 65535]\n" +
+				"    for t in 0..2 {\n" +
+				"        print(u16(a4[t]))\n" +
+				"    }\n" +
+				"}\n",
+			want: "a.chi:4:15: conversion check\n" +
+				"a.chi:8:15: conversion check\n" +
+				"a.chi:12:15: conversion check\n" +
+				"a.chi:16:15: conversion check\n",
+		},
+		{
 			// Rule 30.2 item 6: R0201 proved through '%'.
 			// ok in [0, 3] (proved); bad in [0, 4] (kept).
 			name: "rule_30_2/item6_rem",
@@ -489,8 +544,8 @@ func TestCompilerChecksList(t *testing.T) {
 			want: "a.chi:6:7: shift check\n",
 		},
 		{
-			// Rule 30.2 item 7: a struct field named len is not w.cells.rows.len,
-			// so the bounds check on w.cells.rows[i] stays.
+			// Rule 30.2 item 7: covers only an x that is the name of a slice,
+			// column slice, list or string, so w.cells.rows[i] keeps its check.
 			name: "rule_30_2/pool_struct_field_len",
 			src: "struct World {\n" +
 				"    cells: Pool[i64]\n" +

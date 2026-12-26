@@ -11,20 +11,24 @@
 // 65535
 // end
 fn main() {
-    var a1: [2]i64 = [-128, 127]
     for t in 0..2 {
-        print(i8(a1[t]))
+        let low = t == 0
+        let x: i64 = select(low, -128, 127)
+        print(i8(x))
     }
-    var a2: [2]i64 = [0, 255]
     for t in 0..2 {
-        print(u8(a2[t]))
+        let low = t == 0
+        let x: i64 = select(low, 0, 255)
+        print(u8(x))
     }
-    var a3: [2]u64 = [1, 32767]
     for t in 0..2 {
-        print(i16(a3[t]))
+        let low = t == 0
+        let x: u64 = select(low, 1, 32767)
+        print(i16(x))
     }
-    var a4: [2]i32 = [2, 65535]
     for t in 0..2 {
-        print(u16(a4[t]))
+        let low = t == 0
+        let x: i32 = select(low, 2, 65535)
+        print(u16(x))
     }
 }

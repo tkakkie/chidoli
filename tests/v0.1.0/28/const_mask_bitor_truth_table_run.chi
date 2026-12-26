@@ -4,10 +4,18 @@
 // true
 // true
 // true
+// true
+// true
+// true
+// false
 // false
 // true
 // true
 // true
+// true
+// true
+// true
+// false
 // false
 // end
 let t4: boolx4 = filled(true)
@@ -25,11 +33,19 @@ let ff8: boolx8 = f8 | f8
 
 fn main() {
     print(tt4[0])
+    print(tt4[3])
     print(tf4[0])
+    print(tf4[3])
     print(ft4[0])
+    print(ft4[3])
     print(ff4[0])
+    print(ff4[3])
     print(tt8[0])
+    print(tt8[7])
     print(tf8[0])
+    print(tf8[7])
     print(ft8[0])
+    print(ft8[7])
     print(ff8[0])
+    print(ff8[7])
 }

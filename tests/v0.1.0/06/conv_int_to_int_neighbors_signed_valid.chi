@@ -59,75 +59,100 @@
 // 9223372036854775806
 // end
 fn from_i8() {
-    var a: [3]i8 = [-127, 126, 1]
-    print(i16(a[0]))
-    print(i16(a[1]))
-    print(i32(a[0]))
-    print(i32(a[1]))
-    print(i64(a[0]))
-    print(i64(a[1]))
-    print(u8(a[2]))
-    print(u8(a[1]))
-    print(u16(a[2]))
-    print(u16(a[1]))
-    print(u32(a[2]))
-    print(u32(a[1]))
-    print(u64(a[2]))
-    print(u64(a[1]))
+    let lo_s: i8 = -127
+    let hi_s: i8 = 126
+    let lo_u: i8 = 1
+    print(i16(lo_s))
+    print(i16(hi_s))
+    print(i32(lo_s))
+    print(i32(hi_s))
+    print(i64(lo_s))
+    print(i64(hi_s))
+    print(u8(lo_u))
+    print(u8(hi_s))
+    print(u16(lo_u))
+    print(u16(hi_s))
+    print(u32(lo_u))
+    print(u32(hi_s))
+    print(u64(lo_u))
+    print(u64(hi_s))
 }
 
 fn from_i16() {
-    var a: [6]i16 = [-127, 126, -32767, 32766, 1, 254]
-    print(i8(a[0]))
-    print(i8(a[1]))
-    print(i32(a[2]))
-    print(i32(a[3]))
-    print(i64(a[2]))
-    print(i64(a[3]))
-    print(u8(a[4]))
-    print(u8(a[5]))
-    print(u16(a[4]))
-    print(u16(a[3]))
-    print(u32(a[4]))
-    print(u32(a[3]))
-    print(u64(a[4]))
-    print(u64(a[3]))
+    let lo_i8: i16 = -127
+    let hi_i8: i16 = 126
+    let lo_s: i16 = -32767
+    let hi_s: i16 = 32766
+    let lo_u: i16 = 1
+    let hi_u8: i16 = 254
+    print(i8(lo_i8))
+    print(i8(hi_i8))
+    print(i32(lo_s))
+    print(i32(hi_s))
+    print(i64(lo_s))
+    print(i64(hi_s))
+    print(u8(lo_u))
+    print(u8(hi_u8))
+    print(u16(lo_u))
+    print(u16(hi_s))
+    print(u32(lo_u))
+    print(u32(hi_s))
+    print(u64(lo_u))
+    print(u64(hi_s))
 }
 
 fn from_i32() {
-    var a: [9]i32 = [-127, 126, -32767, 32766, -2147483647, 2147483646, 1, 254, 65534]
-    print(i8(a[0]))
-    print(i8(a[1]))
-    print(i16(a[2]))
-    print(i16(a[3]))
-    print(i64(a[4]))
-    print(i64(a[5]))
-    print(u8(a[6]))
-    print(u8(a[7]))
-    print(u16(a[6]))
-    print(u16(a[8]))
-    print(u32(a[6]))
-    print(u32(a[5]))
-    print(u64(a[6]))
-    print(u64(a[5]))
+    let lo_i8: i32 = -127
+    let hi_i8: i32 = 126
+    let lo_i16: i32 = -32767
+    let hi_i16: i32 = 32766
+    let lo_s: i32 = -2147483647
+    let hi_s: i32 = 2147483646
+    let lo_u: i32 = 1
+    let hi_u8: i32 = 254
+    let hi_u16: i32 = 65534
+    print(i8(lo_i8))
+    print(i8(hi_i8))
+    print(i16(lo_i16))
+    print(i16(hi_i16))
+    print(i64(lo_s))
+    print(i64(hi_s))
+    print(u8(lo_u))
+    print(u8(hi_u8))
+    print(u16(lo_u))
+    print(u16(hi_u16))
+    print(u32(lo_u))
+    print(u32(hi_s))
+    print(u64(lo_u))
+    print(u64(hi_s))
 }
 
 fn from_i64() {
-    var a: [11]i64 = [-127, 126, -32767, 32766, -2147483647, 2147483646, 1, 254, 65534, 4294967294, 9223372036854775806]
-    print(i8(a[0]))
-    print(i8(a[1]))
-    print(i16(a[2]))
-    print(i16(a[3]))
-    print(i32(a[4]))
-    print(i32(a[5]))
-    print(u8(a[6]))
-    print(u8(a[7]))
-    print(u16(a[6]))
-    print(u16(a[8]))
-    print(u32(a[6]))
-    print(u32(a[9]))
-    print(u64(a[6]))
-    print(u64(a[10]))
+    let lo_i8: i64 = -127
+    let hi_i8: i64 = 126
+    let lo_i16: i64 = -32767
+    let hi_i16: i64 = 32766
+    let lo_i32: i64 = -2147483647
+    let hi_i32: i64 = 2147483646
+    let lo_u: i64 = 1
+    let hi_u8: i64 = 254
+    let hi_u16: i64 = 65534
+    let hi_u32: i64 = 4294967294
+    let hi_s: i64 = 9223372036854775806
+    print(i8(lo_i8))
+    print(i8(hi_i8))
+    print(i16(lo_i16))
+    print(i16(hi_i16))
+    print(i32(lo_i32))
+    print(i32(hi_i32))
+    print(u8(lo_u))
+    print(u8(hi_u8))
+    print(u16(lo_u))
+    print(u16(hi_u16))
+    print(u32(lo_u))
+    print(u32(hi_u32))
+    print(u64(lo_u))
+    print(u64(hi_s))
 }
 
 fn main() {

@@ -17,20 +17,32 @@
 // 127
 // end
 fn main() {
-    var s: [2]i8 = [-128, 127]
-    var u: [2]i8 = [0, 127]
-    print(i16(s[0]))
-    print(i16(s[1]))
-    print(i32(s[0]))
-    print(i32(s[1]))
-    print(i64(s[0]))
-    print(i64(s[1]))
-    print(u8(u[0]))
-    print(u8(u[1]))
-    print(u16(u[0]))
-    print(u16(u[1]))
-    print(u32(u[0]))
-    print(u32(u[1]))
-    print(u64(u[0]))
-    print(u64(u[1]))
+    let lo_i16: i8 = -128
+    let hi_i16: i8 = 127
+    print(i16(lo_i16))
+    print(i16(hi_i16))
+    let lo_i32: i8 = -128
+    let hi_i32: i8 = 127
+    print(i32(lo_i32))
+    print(i32(hi_i32))
+    let lo_i64: i8 = -128
+    let hi_i64: i8 = 127
+    print(i64(lo_i64))
+    print(i64(hi_i64))
+    let lo_u8: i8 = 0
+    let hi_u8: i8 = 127
+    print(u8(lo_u8))
+    print(u8(hi_u8))
+    let lo_u16: i8 = 0
+    let hi_u16: i8 = 127
+    print(u16(lo_u16))
+    print(u16(hi_u16))
+    let lo_u32: i8 = 0
+    let hi_u32: i8 = 127
+    print(u32(lo_u32))
+    print(u32(hi_u32))
+    let lo_u64: i8 = 0
+    let hi_u64: i8 = 127
+    print(u64(lo_u64))
+    print(u64(hi_u64))
 }
