@@ -145,12 +145,12 @@ func TestByteLitNoUnaryMinusFold(t *testing.T) {
 
 func TestByteLitTypingPairAndGeneric(t *testing.T) {
 	src := `fn value_or[T](option: Option[T], other: T) -> T {
-    match option {
+    match copy(option) {
         Some(v) {
-            return v
+            return copy(v)
         }
         None {
-            return other
+            return copy(other)
         }
     }
 }

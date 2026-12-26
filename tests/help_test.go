@@ -535,15 +535,7 @@ var helpNotDueEntries = map[string]bool{
 	"03/union_text_after_close_brace.chi":          true,
 	"03/union_two_cases_one_line.chi":              true,
 
-	// E1001: outside a closed byte literal, or BOM / ASCII / invalid UTF-8 (no row in 31.4)
-	"02/bom_in_line.chi":               true,
-	"02/control_char.chi":              true,
-	"02/ident_leading_underscore.chi":  true,
-	"02/invalid_utf8.chi":              true,
-	"02/lone_cr.chi":                   true,
-	"02/non_ascii_code.chi":            true,
-	"02/string_literal_bom.chi":        true,
-	"02/string_literal_tab.chi":        true,
+	// E1001: byte order mark, ASCII or invalid UTF-8 in a byte literal (no row in 31.4)
 	"31/closed_bom_e1001.chi":          true,
 	"31/closed_control_e1001.chi":      true,
 	"31/closed_invalid_utf8_e1001.chi": true,

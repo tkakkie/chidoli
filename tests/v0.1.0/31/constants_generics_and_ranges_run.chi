@@ -42,7 +42,7 @@ fn main() {
     let x = value_or(Some(1), 'A')
     print(x)
     let k = Key('w')
-    print(k)
+    print(u8(k))
     var n: i64 = 0
     for c in 'a'..'z' {
         n += 1
