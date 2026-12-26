@@ -1757,3 +1757,34 @@ fn main() {
 		t.Fatalf("predictChecks =\n%v\nwant:\n%v", got, want)
 	}
 }
+
+func TestCompareChecksOutput(t *testing.T) {
+	t.Parallel()
+	want := []string{
+		"a.chi:3:11: bounds check",
+		"a.chi:4:15: overflow check",
+	}
+	if err := compareChecksOutput("", nil); err != nil {
+		t.Fatalf("empty match failed: %v", err)
+	}
+	if err := compareChecksOutput("a.chi:3:11: bounds check\na.chi:4:15: overflow check\n", want); err != nil {
+		t.Fatalf("exact match failed: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		gotOut  string
+		wantSub string
+	}{
+		{"missing_newline", "a.chi:3:11: bounds check\na.chi:4:15: overflow check", "missing trailing newline"},
+		{"missing_line", "a.chi:3:11: bounds check\n", "got 1 lines, want 2 lines"},
+		{"extra_line", "a.chi:3:11: bounds check\na.chi:4:15: overflow check\na.chi:5:11: zero check\n", "got 3 lines, want 2 lines"},
+		{"wrong_position", "a.chi:3:12: bounds check\na.chi:4:15: overflow check\n", "check --checks mismatch"},
+		{"wrong_operation", "a.chi:3:11: overflow check\na.chi:4:15: overflow check\n", "check --checks mismatch"},
+		{"wrong_order", "a.chi:4:15: overflow check\na.chi:3:11: bounds check\n", "check --checks mismatch"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			checkErrSubstr(t, compareChecksOutput(tc.gotOut, want), tc.wantSub)
+		})
+	}
+}

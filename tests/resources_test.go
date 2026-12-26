@@ -1566,10 +1566,20 @@ func TestResources(t *testing.T) {
 				}
 			}
 
-			// 2. chidoli check accepts it.
+			// 2. chidoli check accepts it and lists expected copies (12.7, 15.7).
 			checkRes := r.execCmd(dir, r.bin, "check", "main.chi")
 			if err := r.checkExecOK(checkRes, 0, "check", nil); err != nil {
 				t.Fatalf("check (%s): %v", tc.rule, err)
+			}
+			var wantCopies []copyCallPos
+			for _, name := range names {
+				for _, c := range findCopyCalls([]byte(tc.files[name])) {
+					c.file = name
+					wantCopies = append(wantCopies, c)
+				}
+			}
+			if err := checkCopyOutput(checkRes, "main.chi", wantCopies, nil); err != nil {
+				t.Fatalf("check copy list (%s): %v", tc.rule, err)
 			}
 
 			// 3. chidoli run --link without --sanitize.

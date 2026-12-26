@@ -1552,23 +1552,18 @@ func TestChecksGeneratorModel(t *testing.T) {
 				t.Fatalf("index %d: stop %q, model %q, err %v\nprogram:\n%s",
 					i, code, lasts[i].stop, err, srcs[i])
 			}
-			// Check every quiet probe's predicted output between its markers,
-			// and verify a stopping store probe stops before evaluating its RHS.
-			lines := strings.Split(strings.TrimSuffix(res.stdout, "\n"), "\n")
-			if len(lines) == 0 || lines[0] != "begin" {
-				t.Fatalf("index %d: stdout does not start with begin: %q\nprogram:\n%s", i, res.stdout, srcs[i])
-			}
-			pos := 1
+			// Build the exact expected stdout (all bytes, including the final LF)
+			// and check the stop code and position of any stopping probe.
+			var wantOut strings.Builder
+			wantOut.WriteString("begin\n")
 			for _, p := range allProbes[i] {
-				wantMarker := fmt.Sprintf("p%d", p.seq)
-				if pos >= len(lines) || lines[pos] != wantMarker {
-					t.Fatalf("index %d: probe %s: expected marker %q at line %d, got lines %q\nprogram:\n%s",
-						i, p.key, wantMarker, pos, lines, srcs[i])
+				fmt.Fprintf(&wantOut, "p%d\n", p.seq)
+				for _, line := range p.out {
+					wantOut.WriteString(line)
+					wantOut.WriteByte('\n')
 				}
-				pos++
 				if p.stop != "" {
-					// Rules 11.1, 11.2, 13.2: check exact stop code and position,
-					// exact output before the stop, and that no output comes after it.
+					// Rules 11.1, 11.2, 13.2: check exact stop code and position.
 					if p.stopLine == 0 || p.stopCol == 0 {
 						t.Fatalf("index %d: stopping probe %s has no located stop position (expr=%q tok=%q)\nprogram:\n%s",
 							i, p.key, p.stopExpr, p.stopTok, srcs[i])
@@ -1578,24 +1573,15 @@ func TestChecksGeneratorModel(t *testing.T) {
 						t.Fatalf("index %d: stopping probe %s (%s): stderr = %q, want prefix %q\nprogram:\n%s",
 							i, p.key, p.ctx, gotLine, wantPrefix, srcs[i])
 					}
-					if !slices.Equal(lines[pos:], p.out) {
-						t.Fatalf("index %d: stopping probe %s (%s): stdout after marker = %q, want %q (no output after stop)\nfull stdout:\n%s\nprogram:\n%s",
-							i, p.key, p.ctx, lines[pos:], p.out, res.stdout, srcs[i])
-					}
 					break
 				}
-				if pos+len(p.out) > len(lines) || !slices.Equal(lines[pos:pos+len(p.out)], p.out) {
-					end := min(len(lines), pos+len(p.out)+2)
-					t.Fatalf("index %d: quiet probe %s (%s): got output %q, want %q\nfull stdout:\n%s\nprogram:\n%s",
-						i, p.key, p.ctx, lines[pos:end], p.out, res.stdout, srcs[i])
-				}
-				pos += len(p.out)
 			}
 			if lasts[i].stop == "" {
-				if pos != len(lines)-1 || lines[pos] != "end" {
-					t.Fatalf("index %d: expected trailing \"end\" at line %d, got %q\nprogram:\n%s",
-						i, pos, lines[pos:], srcs[i])
-				}
+				wantOut.WriteString("end\n")
+			}
+			if res.stdout != wantOut.String() {
+				t.Fatalf("index %d: stdout mismatch:\n%s\nprogram:\n%s",
+					i, diffOutput(wantOut.String(), res.stdout), srcs[i])
 			}
 		})
 	}

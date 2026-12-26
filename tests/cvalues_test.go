@@ -30,12 +30,13 @@ type cvalueMisfit struct {
 }
 
 type cvalueProgram struct {
-	name    string
-	rule    string
-	modules []programModule // modules[0] is main (name "")
-	calls   []cvalueCall
-	stdout  string
-	misfits []cvalueMisfit
+	name      string
+	rule      string
+	modules   []programModule // modules[0] is main (name "")
+	calls     []cvalueCall
+	stdout    string
+	copySizes []int
+	misfits   []cvalueMisfit
 }
 
 func (p *cvalueProgram) whole() string {
@@ -940,8 +941,10 @@ fn main() {
 			{"call cv_ref_arr2 " + in2 + " = 3", "74:19", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n"},
 			{"call cv_ref_slice_i32 " + in2 + " = 3", "75:19", "3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n3\n"},
 		}
-		progs = append(progs, singleCValue("arrays_from_places", "14.16, 27.1, 27.2, 6.19-6.21", src,
-			"3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n3\n3\n2\n", calls))
+		p := singleCValue("arrays_from_places", "14.16, 27.1, 27.2, 6.19-6.21", src,
+			"3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n3\n3\n40\n40\n3\n3\n40\n3\n3\n2\n", calls)
+		p.copySizes = []int{8, 8, 8, 8, 8, 8, 12, 8}
+		progs = append(progs, p)
 	}
 
 	// 15b. Arrays (14.16) copied onto themselves, copied between places, zero-length arrays in structs, and passed from columns.
@@ -1045,8 +1048,10 @@ fn main() {
 			{"call cv_ref_arr2 " + in2 + " = 3", "80:15", before + "3\n20\n3\n20\n3\n20\n"},
 			{"call cv_mut_arr2 " + in2 + " = " + out2, "81:9", before + "3\n20\n3\n20\n3\n20\n3\n"},
 		}
-		progs = append(progs, singleCValue("arrays_copy_and_columns", "14.16, 15.5, 21.4, 21.5, 27.1, 27.2", src,
-			before+"3\n20\n3\n20\n3\n20\n3\n20\n", calls))
+		p := singleCValue("arrays_copy_and_columns", "14.16, 15.5, 21.4, 21.5, 27.1, 27.2", src,
+			before+"3\n20\n3\n20\n3\n20\n3\n20\n", calls)
+		p.copySizes = []int{8, 8, 8, 1, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8}
+		progs = append(progs, p)
 	}
 
 	// 15c. Zero-length arrays (14.16, 15.5) copied in an array, slice, list, pool row, map value, column, and payload, and passed as ref []i32.
@@ -1104,8 +1109,10 @@ fn main() {
 			{"call cv_ref_empty_i32 x = 7", "36:11", "7\n7\n7\n7\n7\n"},
 			{"call cv_ref_empty_i32 x = 7", "40:19", "7\n7\n7\n7\n7\n7\n"},
 		}
-		progs = append(progs, singleCValue("zero_length_arrays", "14.16, 15.5, 27.2, 27.4", src,
-			"7\n7\n7\n7\n7\n7\n7\n", calls))
+		p := singleCValue("zero_length_arrays", "14.16, 15.5, 27.2, 27.4", src,
+			"7\n7\n7\n7\n7\n7\n7\n", calls)
+		p.copySizes = []int{1, 1, 1, 1, 1, 1, 1, 8}
+		progs = append(progs, p)
 	}
 
 	// 16. Fields, structs and a resource named like words of C/headers/system; atomic and atomic_len together.
@@ -1801,10 +1808,25 @@ func TestCValues(t *testing.T) {
 				}
 			}
 
-			// 2. check accepts it (15.7).
+			// 2. check accepts it and lists expected copies (12.7, 15.7).
 			resCheck := rPlain.execCmd(dir, compBin, "check", "main.chi")
-			if resCheck.exitCode != 0 || resCheck.stderr != "" {
-				t.Errorf("rule %s: check failed (exit %d):\n%s", p.rule, resCheck.exitCode, resCheck.stderr)
+			if err := rPlain.checkExecOK(resCheck, 0, "check", nil); err != nil {
+				t.Errorf("rule %s: check: %v", p.rule, err)
+			} else {
+				var mods []programModule
+				for _, m := range p.modules {
+					if m.file == "" {
+						if m.name == "" {
+							m.file = "main.chi"
+						} else {
+							m.file = m.name + ".chi"
+						}
+					}
+					mods = append(mods, m)
+				}
+				if err := checkCopyOutput(resCheck, "main.chi", findProgramCopyCalls(mods), p.copySizes); err != nil {
+					t.Errorf("rule %s: check copy list: %v", p.rule, err)
+				}
 			}
 
 			// 3. run --link without --sanitize.
