@@ -2589,7 +2589,7 @@ func TestRandomByteLiteralsVersion(t *testing.T) {
 			case *interp.CallExpr:
 				for _, a := range x.Args {
 					if _, ok := a.(*interp.ByteLitExpr); ok && x.Name == "filled" {
-						continue // Every program with a byte index has this one.
+						continue // A structured program with a byte index has this one.
 					}
 					walkE(a)
 				}
