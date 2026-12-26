@@ -1066,7 +1066,7 @@ func Program(lines int) []byte {
 				name := fmt.Sprintf("combine_%d", fnIdx)
 				fnIdx++
 				b.WriteByte('\n')
-				emitCombiner(&b, name, roots[:take], cLines, r)
+				emitCombiner(&b, "", name, roots[:take], cLines, r)
 				roots = append(roots[take:], name)
 				rem -= cLines
 				continue
@@ -1156,8 +1156,8 @@ func emitMain(b *bytes.Buffer, roots []string, target int) {
 	b.WriteString("    print(total)\n}\n")
 }
 
-func emitCombiner(b *bytes.Buffer, name string, callees []string, target int, r *rng) {
-	fmt.Fprintf(b, "fn %s(seed: i64) -> i64 {\n    var acc: i64 = seed & 1023\n", name)
+func emitCombiner(b *bytes.Buffer, vis, name string, callees []string, target int, r *rng) {
+	fmt.Fprintf(b, "%sfn %s(seed: i64) -> i64 {\n    var acc: i64 = seed & 1023\n", vis, name)
 	rem := target - 4
 	for i, fn := range callees {
 		if rem <= 0 {

@@ -161,7 +161,7 @@ func buildStoreModule(target int, r *rng) ([]byte, []string) {
 				name := fmt.Sprintf("store_combine_%d", fnIdx)
 				fnIdx++
 				b.WriteByte('\n')
-				emitModCombiner(&b, "pub ", name, roots[:take], cLines, r)
+				emitCombiner(&b, "pub ", name, roots[:take], cLines, r)
 				roots = append(roots[take:], name)
 				rem -= cLines
 				continue
@@ -196,7 +196,7 @@ func buildMainModule(target int, storeRoots []string, r *rng) []byte {
 				name := fmt.Sprintf("main_combine_%d", fnIdx)
 				fnIdx++
 				b.WriteByte('\n')
-				emitModCombiner(&b, "", name, roots[:take], cLines, r)
+				emitCombiner(&b, "", name, roots[:take], cLines, r)
 				roots = append(roots[take:], name)
 				rem -= cLines
 				continue
@@ -240,22 +240,6 @@ func pickFuncLines(avail int, r *rng) int {
 		return avail - 20
 	}
 	return t
-}
-
-func emitModCombiner(b *bytes.Buffer, vis, name string, callees []string, target int, r *rng) {
-	fmt.Fprintf(b, "%sfn %s(seed: i64) -> i64 {\n    var acc: i64 = seed & 1023\n", vis, name)
-	rem := target - 4
-	for i, fn := range callees {
-		if rem <= 0 {
-			break
-		}
-		fmt.Fprintf(b, "    acc = wrapping_add(acc, %s(((seed & 511) + %d) & 255))\n", fn, 1+r.intn(31)+i)
-		rem--
-	}
-	for i := 0; i < rem; i++ {
-		fmt.Fprintf(b, "    acc = wrapping_add(acc, %d)\n", 1+r.intn(19))
-	}
-	b.WriteString("    return acc\n}\n")
 }
 
 func emitStoreWorker(b *bytes.Buffer, name string, target int, leafPool []string, r *rng) {
