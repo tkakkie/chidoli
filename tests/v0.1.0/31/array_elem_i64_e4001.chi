@@ -1,0 +1,6 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 4 column 22
+fn main() {
+    let a: [2]i64 = ['a', 1]
+    print(a[0])
+}

@@ -1,0 +1,8 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 5 column 45
+fn main() {
+    arena buf(16) {
+        let s: []u8 = alloc_zeroed(mut buf, 'a')
+        print(s.len)
+    }
+}
