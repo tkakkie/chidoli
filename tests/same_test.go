@@ -36,7 +36,7 @@ var knownSameProgramPairs = []knownSameProgramPair{
 	{version: "v0.1.0", a: "02/disallowed_single_quote.chi", b: "31/not_closed_e1009.chi", reason: "same unclosed byte literal test kept under both rules 2.10 and 31.1"},
 }
 
-// stripCommentsAndBlankLines removes comments (2.3), but not in a string or
+// stripCommentsAndBlankLines removes comments (2.2), but not in a string or
 // byte literal, which ends with its line at the latest. It trims trailing
 // spaces on each line and drops blank lines.
 func stripCommentsAndBlankLines(src []byte) string {

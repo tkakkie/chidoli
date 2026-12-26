@@ -1934,7 +1934,7 @@ var helpContentCases = []helpContentCase{
 	// Rule 29.6
 	{"29.6", "source_arena_e5018", "E5018", "29/source_arena_e5018.chi", "", []string{"@noalloc", "List", "[]"}, nil, nil, nil},
 	{"29.6", "source_unmarked_extern_e5018", "E5018", "29/source_unmarked_extern_e5018.chi", "", []string{"@noalloc"}, nil, nil, nil},
-	{"29.6", "transitive_one_call_e5018", "E5018", "29/transitive_one_call_e5018.chi", "", nil, nil, []string{"g", "arena"}, nil},
+	{"29.6", "transitive_one_call_e5018", "E5018", "29/transitive_one_call_e5018.chi", "", nil, nil, []string{"fill_row", "arena"}, nil},
 	{"29.6", "token_at_alone_e1003", "E1003", "29/token_at_alone_e1003.chi", "", []string{"@", "noalloc"}, nil, nil, nil},
 	{"29.6", "place_same_line_fn_e2001", "E2001", "29/place_same_line_fn_e2001.chi", "", []string{"@noalloc"}, nil, nil, nil},
 
