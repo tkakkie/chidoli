@@ -279,3 +279,78 @@ func TestEmptySoaSliceBorrowIsConstant(t *testing.T) {
 			ev.refBorrows.count, len(ev.refBorrows.objs), len(ev.refBorrows.spans))
 	}
 }
+
+// TestEmptySoaColumnBorrowsShareKey checks that columns of one empty column
+// slice count the key they share: when one of them ends, the whole slice still
+// conflicts with the others. The slice has no element type, so a lookup that
+// walked its fields would panic.
+func TestEmptySoaColumnBorrowsShareKey(t *testing.T) {
+	t.Parallel()
+	for _, isMut := range []bool{false, true} {
+		sv := &soaSliceView{}
+		someColumn := soaColKey{sv: sv, field: -1}
+		column := func(field int) borrowRec {
+			return borrowRec{isMut: isMut, obj: soaColKey{sv: sv, field: field}, soaEmptyCol: sv}
+		}
+		ev := &evaluator{}
+		idx := &ev.refBorrows
+		if isMut {
+			idx = &ev.mutBorrows
+		}
+		whole := soaSliceBorrowRec(sv, !isMut)
+
+		ev.pushPendingBorrow(column(0), "take")
+		ev.pushPendingBorrow(column(3), "take")
+		if idx.objs[someColumn] != 2 {
+			t.Fatalf("mut %v: shared key counts %d columns, want 2", isMut, idx.objs[someColumn])
+		}
+		if idx.conflicts(column(1), &ev.borrowChecks) {
+			t.Fatalf("mut %v: a third column conflicts", isMut)
+		}
+		ev.popBorrows(1)
+		if idx.objs[someColumn] != 1 || !idx.conflicts(whole, &ev.borrowChecks) {
+			t.Fatalf("mut %v: the whole slice is free while a column is borrowed (shared key counts %d)",
+				isMut, idx.objs[someColumn])
+		}
+		if idx.conflicts(column(3), &ev.borrowChecks) {
+			t.Fatalf("mut %v: the column whose borrow ended still conflicts", isMut)
+		}
+		ev.popBorrows(1)
+		if idx.count != 0 || len(idx.objs) != 0 || idx.conflicts(whole, &ev.borrowChecks) {
+			t.Fatalf("mut %v: records left behind: count %d, %d keys", isMut, idx.count, len(idx.objs))
+		}
+	}
+}
+
+// TestPoolStructRefusedBorrowLeavesNothing checks that a refused borrow of a
+// whole pool struct takes back what it recorded for the pools before the
+// conflict, in the table it wrote to, and keeps the borrow that was pending.
+func TestPoolStructRefusedBorrowLeavesNothing(t *testing.T) {
+	t.Parallel()
+	for _, isMut := range []bool{false, true} {
+		ps, pools := makeTestPoolStruct(3)
+		ev := &evaluator{}
+		ev.pushPendingBorrow(poolBorrowRec(pools[1], true), "take")
+		func() {
+			defer func() {
+				se, ok := recover().(*StopError)
+				if !ok || !strings.Contains(se.Msg, "conflicting borrows") {
+					t.Fatalf("mut %v: no conflict: %v", isMut, se)
+				}
+			}()
+			ev.pushPendingBorrow(poolStructBorrowRec(ps, isMut), "take")
+		}()
+		if r := &ev.refBorrows; r.count != 0 || len(r.poolStructs) != 0 || len(r.objs) != 0 || len(r.spans) != 0 {
+			t.Fatalf("mut %v: refBorrows keeps count %d, %d structs, %d objects, %d spans",
+				isMut, r.count, len(r.poolStructs), len(r.objs), len(r.spans))
+		}
+		if m := &ev.mutBorrows; m.count != 1 || len(m.poolStructs) != 0 || len(m.objs) != 1 || m.objs[pools[1]] != 1 {
+			t.Fatalf("mut %v: mutBorrows is not the pending borrow alone: count %d, %d structs, objects %v",
+				isMut, m.count, len(m.poolStructs), m.objs)
+		}
+		ev.popBorrows(1)
+		if m := &ev.mutBorrows; m.count != 0 || len(m.objs) != 0 || len(m.spans) != 0 {
+			t.Fatalf("mut %v: mutBorrows not empty at the end", isMut)
+		}
+	}
+}

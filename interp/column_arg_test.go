@@ -205,6 +205,28 @@ fn main() {
     }
 }`,
 		},
+		{
+			// The borrow of qs.x is pending while that of ps.x ends, so what
+			// the inner call leaves behind is looked at.
+			name: "empty_soa_slice_inner_borrow_release",
+			src: `struct Dot {
+    x: f32
+    v: f32
+}
+fn count(a: mut []f32) -> i64 {
+    return a.len
+}
+fn outer(a: mut []f32, n: i64, ps: ref soa []Dot) {
+    assert(a.len == 0 and n == 0 and ps.len == 0)
+}
+fn main() {
+    arena a(0) {
+        var ps: soa []Dot = alloc_zeroed(mut a, 0)
+        var qs: soa []Dot = alloc_zeroed(mut a, 0)
+        outer(mut qs.x, count(mut ps.x), ps)
+    }
+}`,
+		},
 	}
 	for _, tc := range okCases {
 		t.Run(tc.name, func(t *testing.T) {
