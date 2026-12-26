@@ -281,7 +281,10 @@ func (c *checker) layoutRecord(t *checkedType) int64 {
 		}
 		restore := c.current
 		c.current = owner
-		defer func() { c.current = restore }()
+		defer func() {
+			c.current = restore
+			c.unsizedDeclaration = c.unsizedDeclaration || t.size == 0
+		}()
 	}
 	if t.union != nil {
 		if len(t.cases) == 0 {

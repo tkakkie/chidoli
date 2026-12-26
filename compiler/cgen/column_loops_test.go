@@ -381,6 +381,41 @@ fn main() {}
 	}
 }
 
+// The C of a program must not change from one build to the next.
+func TestColumnLoopFunctionColumnOrder(t *testing.T) {
+	const source = `struct Row {
+    a: f32
+    b: f32
+    c: f32
+    d: f32
+    e: f32
+    f: f32
+}
+
+fn step(ps: mut soa []Row, n: i64) {
+    for i in 0..n {
+        ps[i].f = ps[i].d + ps[i].e
+        ps[i].b = ps[i].c + ps[i].a
+    }
+}
+
+fn main() {}
+`
+	code := translateConstantData(t, source)
+	names := loopFunctionNames(code, "step")
+	if len(names) != 1 {
+		t.Fatalf("expected one loop function, got %v", names)
+	}
+	last := -1
+	for i := range 6 {
+		at := strings.Index(code, fmt.Sprintf("*restrict chd_col%d", i))
+		if at <= last {
+			t.Fatalf("column %d is not in the order of the fields:\n%s", i, generatedSymbol(t, code, names[0]))
+		}
+		last = at
+	}
+}
+
 func TestColumnLoopFunctionCapturesAndRetry(t *testing.T) {
 	const source = `let scale: f32 = 2.0
 

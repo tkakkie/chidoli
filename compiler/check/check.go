@@ -266,6 +266,7 @@ type checker struct {
 	bodyHasTypes        bool // Keep the original diagnostic for call heads alone.
 	programLayoutBudget useBudget
 	genericLayoutBudget useBudget
+	unsizedDeclaration  bool // A struct or union without type parameters has no size.
 	givenLayoutErrors   map[*checkedType]string
 	symbolicCopies      map[*checkedType]symbolicCopyResult
 	externalShapes      map[*checkedType]cValueShape

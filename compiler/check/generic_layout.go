@@ -53,10 +53,11 @@ walk:
 		if t.generic != nil {
 			count = len(f.args)
 		}
-		// With earlier diagnostics, another member can have an unknown
+		// With earlier diagnostics, or a declaration without a size whose
+		// diagnostic comes only later, another member can have an unknown
 		// size independently of this storage error. Use the same walk
 		// budget to look for it. Otherwise keep the early exit.
-		if !f.incomplete && (f.storageErr == "" || c.errorCount != 0) && f.next < count {
+		if !f.incomplete && (f.storageErr == "" || c.errorCount != 0 || c.unsizedDeclaration) && f.next < count {
 			var child *checkedType
 			if t.generic != nil {
 				child = f.args[f.next]
