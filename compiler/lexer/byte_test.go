@@ -46,7 +46,7 @@ func TestByteLiteralDiagnostics(t *testing.T) {
 		empty    = "A byte literal holds one byte. The empty string is `\"\"`."
 		unclosed = "Close it with `'` on the same line. A `'` itself is `'\\''`."
 		escape   = "The escapes are `\\n`, `\\t`, `\\\\` and `\\'`. Write `'\"'` for `\"`, and a number for any other byte."
-		nonASCII = "It has more than one byte in UTF-8. Write a string, `\"é\"`."
+		nonASCII = "It has more than one byte in UTF-8. Write a string, such as `\"é\"`."
 	)
 	for _, tc := range []struct {
 		source, code, help string

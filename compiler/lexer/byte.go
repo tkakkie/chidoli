@@ -28,7 +28,7 @@ func (s *scanner) decodeByte(text string) []byte {
 			case r == '\ufeff':
 				s.failAt(i, "E1001", "byte order mark in byte literal", "")
 			default:
-				s.failAt(i, "E1001", "non-ASCII character in byte literal", "It has more than one byte in UTF-8. Write a string, `\"é\"`.")
+				s.failAt(i, "E1001", "non-ASCII character in byte literal", "It has more than one byte in UTF-8. Write a string, such as `\"é\"`.")
 			}
 			return nil
 		case c == '\t':
