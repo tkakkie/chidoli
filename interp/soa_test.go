@@ -1318,8 +1318,8 @@ fn main() {
 }
 `
 		_, stop, _ := runCollect(t, src)
-		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
-			t.Fatalf("got stop=%+v, want R0503", stop)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" || stop.Pos != (Pos{Line: 7, Col: 28}) {
+			t.Fatalf("got stop=%+v, want R0503 at 7:28", stop)
 		}
 	})
 
@@ -1340,8 +1340,8 @@ fn main() {
 }
 `
 		_, stop, _ := runCollect(t, shortSrc)
-		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
-			t.Fatalf("arena(15): got stop=%+v, want R0503", stop)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" || stop.Pos != (Pos{Line: 8, Col: 29}) {
+			t.Fatalf("arena(15): got stop=%+v, want R0503 at 8:29", stop)
 		}
 
 		exactSrc := `struct Tail {
@@ -1505,8 +1505,8 @@ fn main() {
 }
 `
 		_, stop, _ := runCollect(t, src)
-		if stop == nil || stop.IsInternal || stop.Code != "R0503" {
-			t.Fatalf("got stop=%+v, want R0503", stop)
+		if stop == nil || stop.IsInternal || stop.Code != "R0503" || stop.Pos != (Pos{Line: 8, Col: 29}) {
+			t.Fatalf("got stop=%+v, want R0503 at 8:29", stop)
 		}
 	})
 

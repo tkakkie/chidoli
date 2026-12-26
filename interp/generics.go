@@ -310,31 +310,38 @@ func (c *checker) drainPendingTypes() {
 	}
 }
 
-func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
-	key := instKeyBindings(qualModName(sd.Mod.Name, sd.Name), args)
-	if t, ok := c.structInsts[key]; ok {
+func (c *checker) instantiateNamedType(
+	cache map[string]*Type,
+	mod *Module,
+	name string,
+	pos Pos,
+	tokenCount int,
+	typeParams []string,
+	genDecl any,
+	args []*typeBinding,
+	build func() *Type,
+) *Type {
+	key := instKeyBindings(qualModName(mod.Name, name), args)
+	if t, ok := cache[key]; ok {
 		return t
 	}
 	if c.resolvingInsts[key] {
-		failf("E4011: recursive type %q at %d:%d", key, sd.Pos.Line, sd.Pos.Col)
+		failf("E4011: recursive type %q at %d:%d", key, pos.Line, pos.Col)
 	}
-	c.checkUseLimit(key, sd.TokenCount, sd.Pos)
+	c.checkUseLimit(key, tokenCount, pos)
 	c.resolvingInsts[key] = true
 	c.deferHandleDepth++
-	env := make(map[string]*typeBinding, len(sd.TypeParams))
-	for i, tp := range sd.TypeParams {
+	env := make(map[string]*typeBinding, len(typeParams))
+	for i, tp := range typeParams {
 		env[tp] = args[i]
 	}
 	savedEnv, savedMod := c.typeEnv, c.curMod
-	c.typeEnv, c.curMod = env, sd.Mod
-	fields := make([]StructField, len(sd.Fields))
-	for i, fd := range sd.Fields {
-		fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
-	}
+	c.typeEnv, c.curMod = env, mod
+	built := build()
 	c.typeEnv, c.curMod = savedEnv, savedMod
-	t := c.recordType(ComputeStructLayout(sd.Name, fields))
-	t.ModName = sd.Mod.Name
-	t.GenDecl = sd
+	t := c.recordType(built)
+	t.ModName = mod.Name
+	t.GenDecl = genDecl
 	t.instKey = key
 	t.TypeArgs = make([]*Type, len(args))
 	for i, a := range args {
@@ -344,7 +351,7 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
 			c.pendingTypeArgs = append(c.pendingTypeArgs, typeArgFixup{dst: &t.TypeArgs[i], binding: a})
 		}
 	}
-	c.structInsts[key] = t
+	cache[key] = t
 	delete(c.resolvingInsts, key)
 	c.deferHandleDepth--
 	if c.deferHandleDepth == 0 {
@@ -353,50 +360,27 @@ func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
 	return t
 }
 
+func (c *checker) instantiateStruct(sd *StructDecl, args []*typeBinding) *Type {
+	return c.instantiateNamedType(c.structInsts, sd.Mod, sd.Name, sd.Pos, sd.TokenCount, sd.TypeParams, sd, args, func() *Type {
+		fields := make([]StructField, len(sd.Fields))
+		for i, fd := range sd.Fields {
+			fields[i] = StructField{Name: fd.Name, Type: c.resolveType(fd.Type)}
+		}
+		return ComputeStructLayout(sd.Name, fields)
+	})
+}
+
 func (c *checker) instantiateUnion(ud *UnionDecl, args []*typeBinding) *Type {
-	key := instKeyBindings(qualModName(ud.Mod.Name, ud.Name), args)
-	if t, ok := c.unionInsts[key]; ok {
-		return t
-	}
-	if c.resolvingInsts[key] {
-		failf("E4011: recursive type %q at %d:%d", key, ud.Pos.Line, ud.Pos.Col)
-	}
-	c.checkUseLimit(key, ud.TokenCount, ud.Pos)
-	c.resolvingInsts[key] = true
-	c.deferHandleDepth++
-	env := make(map[string]*typeBinding, len(ud.TypeParams))
-	for i, tp := range ud.TypeParams {
-		env[tp] = args[i]
-	}
-	savedEnv, savedMod := c.typeEnv, c.curMod
-	c.typeEnv, c.curMod = env, ud.Mod
-	cases := make([]UnionCase, len(ud.Cases))
-	for i, cd := range ud.Cases {
-		cases[i].Name = cd.Name
-		if cd.Payload != nil {
-			cases[i].Payload = c.resolveType(cd.Payload)
+	return c.instantiateNamedType(c.unionInsts, ud.Mod, ud.Name, ud.Pos, ud.TokenCount, ud.TypeParams, ud, args, func() *Type {
+		cases := make([]UnionCase, len(ud.Cases))
+		for i, cd := range ud.Cases {
+			cases[i].Name = cd.Name
+			if cd.Payload != nil {
+				cases[i].Payload = c.resolveType(cd.Payload)
+			}
 		}
-	}
-	c.typeEnv, c.curMod = savedEnv, savedMod
-	t := c.recordType(NewUnionType(ud.Name, cases))
-	t.ModName = ud.Mod.Name
-	t.GenDecl = ud
-	t.instKey = key
-	t.TypeArgs = make([]*Type, len(args))
-	for i, a := range args {
-		if a.typ != nil {
-			t.TypeArgs[i] = a.typ
-		} else {
-			c.pendingTypeArgs = append(c.pendingTypeArgs, typeArgFixup{dst: &t.TypeArgs[i], binding: a})
-		}
-	}
-	c.unionInsts[key] = t
-	delete(c.resolvingInsts, key)
-	c.deferHandleDepth--
-	if c.deferHandleDepth == 0 {
-		c.drainPendingTypes()
-	}
-	return t
+		return NewUnionType(ud.Name, cases)
+	})
 }
 
 func (c *checker) resolveGenericSignature(fn *FnDecl, settled map[string]*Type) ([]*Type, *Type) {
@@ -1170,7 +1154,7 @@ func cloneExpr(e Expr) Expr {
 	case *BoolLitExpr:
 		return &BoolLitExpr{Val: x.Val, Pos: x.Pos}
 	case *StringLitExpr:
-		return &StringLitExpr{Val: x.Val, Pos: x.Pos}
+		return &StringLitExpr{Val: append([]byte(nil), x.Val...), Pos: x.Pos}
 	case *ByteLitExpr:
 		return &ByteLitExpr{Val: x.Val, Pos: x.Pos}
 	case *IdentExpr:

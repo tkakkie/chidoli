@@ -760,22 +760,12 @@ func (p *parser) parsePrimary() Expr {
 	case TokIdent:
 		p.next()
 		if tok.Text == "move" {
+			if p.peek().Kind == TokNL && p.peekAt(1).Kind == TokIdent {
+				p.next()
+			}
 			if p.peek().Kind == TokIdent {
 				nameTok := p.next()
 				return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
-			}
-			// 2.4, 2.12: `move` is a keyword in v0.0.6, so no NL stands after
-			// it, whereas in v0.0.5 it is an identifier. A `move`, NL, name is
-			// a move expression when followed by `,` (in a multi-line list,
-			// 3.11), `{` (`match`), or NL (a statement is never a name alone);
-			// no v0.0.5 statement starts with a name followed by `,` or `{`.
-			if p.peek().Kind == TokNL && p.peekAt(1).Kind == TokIdent {
-				switch p.peekAt(2).Kind {
-				case TokNL, TokComma, TokLBrace:
-					p.next()
-					nameTok := p.next()
-					return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
-				}
 			}
 		}
 		if p.imports[tok.Text] && p.peek().Kind == TokDot {

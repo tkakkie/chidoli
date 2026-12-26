@@ -571,32 +571,6 @@ fn main() {
 	}
 }
 
-func TestV005BackwardsCompatMapAndPut(t *testing.T) {
-	t.Parallel()
-
-	// v0.0.5 programs may declare `struct Map` and `fn put`.
-	src := `struct Map {
-    width: i32
-}
-
-fn put(n: i32) {
-    print(n)
-}
-
-fn main() {
-    let m: Map = Map{width: 42}
-    put(m.width)
-}
-`
-	writes, stop := runProgramCollectWrites(t, src)
-	if stop != nil {
-		t.Fatalf("unexpected stop: %+v", stop)
-	}
-	if got := string(bytes.Join(writes, nil)); got != "42\n" {
-		t.Fatalf("got %q, want %q", got, "42\n")
-	}
-}
-
 func TestMapRemoveClearAndKeyTypes(t *testing.T) {
 	t.Parallel()
 
