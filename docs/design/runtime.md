@@ -53,7 +53,7 @@ design.
 
 `return`, `break`, `continue` and `?` cannot appear inside `defer`, because
 they would override an early return or error propagation already in
-progress. When moves are introduced in v0.0.6, a variable used by a `defer`
+progress. Since v0.0.6, a resource used by a `defer`
 cannot be moved from the point of registration to the end of the block.
 
 A variable read by `defer` must be initialized at the point of registration.
@@ -61,9 +61,9 @@ A variable read by `defer` must be initialized at the point of registration.
 ### Frame-time jitter
 
 Even without a GC, reallocation, page faults and lock contention cause
-variation. Frame memory is allocated up front and reused. An `@noalloc`
-attribute that forbids allocation, checked through indirect calls too, comes
-in a later version.
+variation. Frame memory is allocated up front and reused. Since v0.0.7 the
+mark `@noalloc` before a function forbids allocation in it and in everything
+it calls (section 29 of the specification).
 
 ## Handles and pools
 

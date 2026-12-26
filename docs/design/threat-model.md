@@ -2,8 +2,8 @@
 
 What Chidoli claims, what those claims rest on, and what they do not cover.
 It states no rule: the rules are in the specification, and this page points
-to them. It describes v0.0.3 as of 2026-12-19, and was written for the
-security audit of #397.
+to them. It describes v0.1.0 as of 2026-12-26, and was first written for
+the security audit of #397.
 
 Two subjects are kept apart, because their attackers and their harms differ:
 
@@ -35,12 +35,14 @@ assuming that everything in 1.2 is correct:
   passed as `mut` is used nowhere else in the same statement, nor any place
   that overlaps it, its own indices included (8.7; [safety.md](safety.md)).
 - **No value is read before it has one** (section 8).
+- **A handle finds its own element or none.** Its pool, slot and generation are
+  checked at each use, and a stale one gives `None` (5.17, 10.10).
 - **The run-time checks of 11.2** stop the program where an integer
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
   a float that is NaN, infinite or out of range after truncation), or an index
   is out of bounds. Some of these checks do not exist because of the types
-  alone, and the compiler leaves out others only where 12.10 proves they can
+  alone, and the compiler leaves out others only where 30.2 proves they can
   never fail. The results of wrapping, checked and saturating built-ins
   (section 10) and of floating-point division (14.1) are defined; of these
   arithmetic built-ins, only `wrapping_shl` still stops, with R0103, when the shift is
@@ -61,7 +63,8 @@ assuming that everything in 1.2 is correct:
 With external functions, whether from the C library or from files of `--link`,
 and with any C of `--link` at all (which can run before `main`, on other
 threads or at exit), every guarantee above holds only if that C keeps to
-10.9. It is outside every rule of Chidoli; a build only checks that each
+10.9 and, for the pointers it gets and the resources it gives, to 27.3. It is
+outside every rule of Chidoli; a build only checks that each
 declared external function exists (19.3). A replay compiles and links no file
 of `--link` and calls no external function (18.1): it gives the recorded
 results, and reproduces the output of `print`, the exit code and the stop of
@@ -73,7 +76,7 @@ Not claimed: anything about time, memory use beyond the budgets of section
 ### 1.2 What these guarantees rest on
 
 - **The checker,** which applies the rules of the specification, the proofs
-  of 12.10 included. A fault in it accepts a program that breaks a rule.
+  of section 30 included. A fault in it accepts a program that breaks a rule.
 - **C generation,** which writes C as section 14 says, and **the runtime C**
   that every program contains (14.8, 14.13). A fault in them can turn a
   correct program into undefined behavior.
@@ -89,7 +92,9 @@ second implementation that the tests compare the compiler with.
 
 ### 1.3 Outside these guarantees
 
-- **External functions and files of `--link`** (above).
+- **External functions and files of `--link`** (above). The compiler follows
+  each resource, so that it is ended once and not used afterwards (section 26);
+  what its address means is up to the C.
 - **A record given to `--replay`** decides what the program sees. Before the
   build, 18.4 refuses a record whose two first lines are not complete and of
   their form, or with a later complete line not of its form. At a call, a line
@@ -110,7 +115,8 @@ second implementation that the tests compare the compiler with.
   forever, or with code 2 if the file of `--record` cannot be created or
   emptied after the build (18.1) or the program cannot be started.
 - **Files are written only where the user said:** the executable (`-o`, or
-  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`;
+  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt` (one file, never
+  the modules it imports);
   a record of `--record` (18.1); a temporary directory of `run`, and the copy
   of a record that a replay reads (18.1); and the results directory of 12.9.
   12.2 refuses a build in which any two of the source, the executable and the
@@ -150,7 +156,7 @@ second implementation that the tests compare the compiler with.
 
 ## Known holes and bugs
 
-On 2026-12-19 no issue labeled `safety-hole` is open. How the findings of
+On 2026-12-26 no issue labeled `safety-hole` is open. How the findings of
 the audit are handled is decided in #397.
 
 ## How it has been tested
@@ -162,12 +168,12 @@ For the programs that Chidoli builds:
   in CI also under the address sanitizer, which skips the cases of 14.7 and
   10.9 that it cannot run.
 - **Random programs** run by both the compiler and the interpreter, which
-  must agree (12.5), and run with the checks of 12.10 left out and with all
-  of them, and each check that 12.10 leaves out is tested next to one that
-  it keeps (15.7). The generators do not yet make unions, `Option`, `Result`,
-  `match`, `?`, `defer`, failing assertions or deep recursion (#355).
+  must agree (12.5), and run with the checks of 30.2 left out and with all
+  of them, and each check that 30.2 leaves out is tested next to one that
+  it keeps (15.7). There are generators for programs of two modules, generics, views,
+  pools, columns, lanes, and resources with C functions (`tests/README.md`).
 - **Searches for holes** in the safety rules, by agents reading only the
-  specification, for v0.0.2 (#192) and v0.0.3 (#385).
+  specification, for every version from v0.0.2 on (the last: #947).
 
 For the compiler and its tools:
 
@@ -180,7 +186,7 @@ For the compiler and its tools:
   and after damage, external functions at the limits of each type, and
   records that do not fit.
 - **A codebase review** of each version (`docs/codebase-review.md`; for
-  v0.0.3, #342).
+  v0.1.0, the deep one of #961).
 
 These test the cases that the specification names. No one has yet attacked
 the compiler and its tools looking for a way around them, which is what #397
