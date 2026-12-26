@@ -2,6 +2,7 @@ package interp
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1343,4 +1344,25 @@ fn main() {}
 			t.Fatalf("got err %v, want E4020", err)
 		}
 	})
+}
+
+// 2.4, 26.1: resource and move are keywords, so nothing can have their name.
+func TestResourceAndMoveAreNoNames(t *testing.T) {
+	for _, word := range []string{"resource", "move"} {
+		for _, format := range []string{
+			"fn main() {\n    let %s = 1\n}\n",
+			"struct S {\n    %s: i64\n}\n\nfn main() {}\n",
+			"fn f(%s: i64) {}\n\nfn main() {}\n",
+			"fn %s() {}\n\nfn main() {}\n",
+		} {
+			src := fmt.Sprintf(format, word)
+			toks, err := Lex([]byte(src))
+			if err != nil {
+				t.Fatalf("lex: %v\n%s", err, src)
+			}
+			if _, err := Parse(toks); err == nil {
+				t.Errorf("accepted %s as a name:\n%s", word, src)
+			}
+		}
+	}
 }

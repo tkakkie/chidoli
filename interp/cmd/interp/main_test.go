@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/tkakkie/chidoli/interp"
+	"github.com/tkakkie/chidoli/interp/internal/cli"
 )
 
 func TestCLIExits104OnArenaRefusal(t *testing.T) {
@@ -29,7 +30,7 @@ func TestCLIExits104OnArenaRefusal(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := runCLIWithOpts([]string{file}, interp.RunOptions{
+	code := run([]string{file}, interp.RunOptions{
 		WriteLine: func(b []byte) error {
 			_, err := stdout.Write(b)
 			return err
@@ -84,7 +85,7 @@ fn show(n: i32) -> i32 {
 			t.Fatal(err)
 		}
 		var stdout, stderr bytes.Buffer
-		code := runCLIWithOpts([]string{"--virtual-clock", file}, interp.RunOptions{
+		code := run([]string{"--virtual-clock", file}, interp.RunOptions{
 			WriteLine: func(b []byte) error {
 				_, err := stdout.Write(b)
 				return err
@@ -216,16 +217,8 @@ fn main() {
 		{"a.chi --replay next.rec", 2, "", usage},
 		{"a.chi --replay empty.rec", 2, "", usage},
 
-		{"a.chi --replay old.rec --record-version v0.0.7", 0, "1\n3\n", ""},
-		{"--record-version v0.0.7 a.chi --replay old.rec", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.1.0", 0, "1\n3\n", ""},
-		{"a.chi --replay a.rec --record-version v0.0.7", 2, "", usage},
-		{"a.chi --replay old.rec --record-version v0.1.0", 2, "", usage},
-		{"a.chi --replay v6.rec --record-version v0.0.6", 2, "", usage},
-		{"a.chi --replay next.rec --record-version v0.1.1", 2, "", usage},
-		{"a.chi --replay a.rec --record-version", 2, "", usage},
-		{"a.chi --replay a.rec --record-version ", 2, "", usage},
-		{"a.chi --replay a.rec --record-version v0.1.0 --record-version v0.1.0", 2, "", usage},
+		{"a.chi --replay old.rec --record-version v0.0.7", 2, "", usage},
+		{"--record-version v0.0.7 a.chi --replay old.rec", 2, "", usage},
 		{"a.chi --record-version v0.0.7", 2, "", usage},
 	}
 	if os.Getuid() != 0 {
@@ -237,7 +230,7 @@ fn main() {
 	}
 	run := func(args string) (int, string, string) {
 		var stdout, stderr bytes.Buffer
-		code := runCLIWithOpts(strings.Split(args, " "), interp.RunOptions{
+		code := run(strings.Split(args, " "), interp.RunOptions{
 			WriteLine: func(b []byte) error {
 				_, err := stdout.Write(b)
 				return err
@@ -262,7 +255,7 @@ fn main() {
 // could not be written (12.4), with no message.
 func TestCLIExits103OnUnreadableCopy(t *testing.T) {
 	var stderr bytes.Buffer
-	if code := exitCode(&interp.StopError{IsReadErr: true}, "a.chi", &stderr); code != 103 || stderr.Len() != 0 {
+	if code := cli.ExitCode(&interp.StopError{IsReadErr: true}, "a.chi", &stderr); code != 103 || stderr.Len() != 0 {
 		t.Errorf("exit code %d, stderr %q, want 103 and none", code, stderr.String())
 	}
 }
@@ -289,7 +282,7 @@ fn main() {
 
 	run := func(args ...string) (int, string, string) {
 		var stdout, stderr bytes.Buffer
-		code := runCLIWithOpts(args, interp.RunOptions{
+		code := run(args, interp.RunOptions{
 			WriteLine: func(b []byte) error {
 				_, err := stdout.Write(b)
 				return err
@@ -342,7 +335,7 @@ func TestCLIUnexpectedPanicExits3(t *testing.T) {
 	}
 	var stdout, stderr bytes.Buffer
 	writes := 0
-	code := runCLIWithOpts([]string{file}, interp.RunOptions{
+	code := run([]string{file}, interp.RunOptions{
 		WriteLine: func(b []byte) error {
 			writes++
 			if writes == 2 {
@@ -375,7 +368,7 @@ func TestCLINonRegularModuleExits2(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	if code := runCLIWithOpts([]string{devMain}, interp.RunOptions{}, &stderr); code != 2 {
+	if code := run([]string{devMain}, interp.RunOptions{}, &stderr); code != 2 {
 		t.Fatalf("main device link: exit code = %d, want 2 (stderr=%q)", code, stderr.String())
 	}
 
@@ -388,7 +381,7 @@ func TestCLINonRegularModuleExits2(t *testing.T) {
 		t.Fatal(err)
 	}
 	stderr.Reset()
-	if code := runCLIWithOpts([]string{impMain}, interp.RunOptions{}, &stderr); code != 2 {
+	if code := run([]string{impMain}, interp.RunOptions{}, &stderr); code != 2 {
 		t.Fatalf("imported fifo: exit code = %d, want 2 (stderr=%q)", code, stderr.String())
 	}
 }
@@ -401,7 +394,7 @@ func TestCLIPrintStringWriteErrorExits103(t *testing.T) {
 	}
 	var got []string
 	var stderr bytes.Buffer
-	code := runCLIWithOpts([]string{file}, interp.RunOptions{
+	code := run([]string{file}, interp.RunOptions{
 		WriteLine: func(b []byte) error {
 			got = append(got, string(b))
 			return errors.New("write failed")

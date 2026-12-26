@@ -20,7 +20,7 @@ func runCLIWithBuffers(args []string) (code int, stdout, stderr string) {
 			return nil
 		},
 	}
-	code = runCLIWithOpts(args, opts, &errBuf)
+	code = run(args, opts, &errBuf)
 	return code, out.String(), errBuf.String()
 }
 

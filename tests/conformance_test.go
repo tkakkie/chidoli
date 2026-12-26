@@ -645,6 +645,7 @@ func runImplementationSuite(t *testing.T, cfg implConfig) {
 	runner := testRunner{kind: cfg.kind, bin: bin, timeout: processTimeout, sanitize: sanitize}
 	if cfg.kind == implCompiler {
 		runner.interp = buildInterp(t)
+		runner.interpRecords = buildInterpRecords(t)
 	}
 
 	skipped := 0
@@ -826,6 +827,17 @@ func buildInterp(t *testing.T) string {
 		return ""
 	}
 	return buildImpl(t, cmdDir, "interp")
+}
+
+// buildInterpRecords builds interp-records for replaying records of another
+// version. Without the interpreter it gives an empty path; with it, a missing
+// interp-records fails the test instead of leaving out those replays.
+func buildInterpRecords(t *testing.T) string {
+	t.Helper()
+	if !hasImplDir(t, "interpreter", "../interp/cmd/interp") {
+		return ""
+	}
+	return buildImpl(t, "../interp/cmd/interp-records", "interp-records")
 }
 
 func discoverTests(roots ...string) ([]string, error) {
@@ -1022,15 +1034,16 @@ const maxOutputBytes int64 = 64 << 20 // 64 MiB per stream
 var errOutputLimit = errors.New("output limit exceeded")
 
 type testRunner struct {
-	kind      implKind
-	bin       string
-	interp    string // the interpreter that replays the records of the compiler; may be empty
-	cc        string
-	timeout   time.Duration
-	waitDelay time.Duration // 0 means processWaitDelay
-	maxOutput int64         // 0 means maxOutputBytes per stream
-	sanitize  sanitizeMode
-	env       []string
+	kind          implKind
+	bin           string
+	interp        string // the interpreter that replays the records of the compiler; may be empty
+	interpRecords string // interp-records, for replaying records of another version; may be empty
+	cc            string
+	timeout       time.Duration
+	waitDelay     time.Duration // 0 means processWaitDelay
+	maxOutput     int64         // 0 means maxOutputBytes per stream
+	sanitize      sanitizeMode
+	env           []string
 	// firstCalls stands for firstExternCalls in the tests of the runner, if not nil.
 	firstCalls map[string]firstExternCall
 }

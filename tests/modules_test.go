@@ -959,10 +959,10 @@ func TestMultiModuleHelperProcess(t *testing.T) {
 		}
 		end(code, os.Getenv("CHIDOLI_FAKE_RUN_STDOUT"), os.Getenv("CHIDOLI_FAKE_RUN_STDERR"))
 	default:
-		// Interpreter invocation: [--record-version <version>] main.chi [--virtual-clock | --replay <file>]
+		// Interpreter invocation: [<version>] main.chi [--virtual-clock | --replay <file>]
 		recVer := currentVersion()
-		if len(args) > 2 && args[0] == "--record-version" {
-			recVer, args = args[1], args[2:]
+		if len(args) > 1 && strings.HasPrefix(args[0], "v") && !strings.HasSuffix(args[0], ".chi") {
+			recVer, args = args[0], args[1:]
 		}
 		if _, err := os.Stat(args[0]); err != nil {
 			end(2, "", fmt.Sprintf("missing source %s\n", args[0]))
@@ -1567,13 +1567,13 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 		"CHIDOLI_FAKE_INTERP_STDOUT=",
 		"CHIDOLI_FAKE_INTERP_STDERR=call of the external function absolute (abs)\n",
 	}
-	rOK := testRunner{kind: implCompiler, bin: bin, interp: bin, env: envOK, firstCalls: firstCalls}
+	rOK := testRunner{kind: implCompiler, bin: bin, interp: bin, interpRecords: bin, env: envOK, firstCalls: firstCalls}
 	checkErrSubstr(t, rOK.runTest(t.TempDir(), mainPath, []byte(mainSrc), hdr), "")
 
 	// Stale single-file hash in record must fail!
 	envBadHash := append([]string{}, envOK...)
 	envBadHash[3] = "CHIDOLI_FAKE_RECORD_CONTENT=" + singleHead + "call abs -3 = 3\n"
-	rBadHash := testRunner{kind: implCompiler, bin: bin, interp: bin, env: envBadHash, firstCalls: firstCalls}
+	rBadHash := testRunner{kind: implCompiler, bin: bin, interp: bin, interpRecords: bin, env: envBadHash, firstCalls: firstCalls}
 	checkErrSubstr(t, rBadHash.runTest(t.TempDir(), mainPath, []byte(mainSrc), hdr), "does not begin with")
 
 	// Also check an external call made inside another module (ext.chi).
@@ -1605,7 +1605,7 @@ func TestRunnerMultiModuleRecordReplay(t *testing.T) {
 		"CHIDOLI_FAKE_INTERP_STDOUT=",
 		"CHIDOLI_FAKE_INTERP_STDERR=call of the external function absolute (abs)\n",
 	}
-	rOK2 := testRunner{kind: implCompiler, bin: bin, interp: bin, env: env2, firstCalls: firstCalls2}
+	rOK2 := testRunner{kind: implCompiler, bin: bin, interp: bin, interpRecords: bin, env: env2, firstCalls: firstCalls2}
 	checkErrSubstr(t, rOK2.runTest(t.TempDir(), mainPath2, []byte(mainCallInMod), hdr2), "")
 }
 
