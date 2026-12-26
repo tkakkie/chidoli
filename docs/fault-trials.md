@@ -9,8 +9,8 @@ none of them. The faults that reviewers put in by hand
 When a review finds the same kind of fault again, fixing the single case is
 not enough. Where possible, one systematic automatic test covers the whole
 kind: for example every sort of statement against the limit of its frame, not
-one more program. The issue of the second finding names the kind and this
-test, or says why none is possible.
+one more program. The answer to the second finding, or its issue if it gets
+one, names the kind and this test, or says why none is possible.
 
 ## Trials of faults
 
@@ -20,7 +20,8 @@ it. [`scripts/trials`](../scripts/trials/main.go) puts one small fault at a
 time into the compiler or the interpreter, such as `<` for `<=`, a condition
 that never holds or a statement left out, and runs the tests until one fails.
 
-- **The same faults again.** The number of the run is the seed; the same seed
+- **The same faults again.** The seed is the number of the run, or the one given
+  when it is started by hand; its report has it. The same seed
   on the same commit and system gives the same order of faults.
 - **Time.** A run ends after 40 minutes, the job after 60: the limit of ten
   minutes for one job does not hold here. A fault that was not tried to the

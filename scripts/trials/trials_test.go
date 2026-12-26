@@ -140,6 +140,9 @@ func TestShuffle(t *testing.T) {
 	}
 }
 
+// passing is a test of ./tests that notices nothing.
+const passing = "package tests\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n"
+
 // module writes a small module with the layout that the stages expect.
 func module(t *testing.T, change map[string]string) string {
 	t.Helper()
@@ -150,7 +153,7 @@ func module(t *testing.T, change map[string]string) string {
 		// statement has an unused import: neither compiles.
 		"compiler/c.go": "package compiler\n\nfunc Seen() int { return 1 }\n\nfunc Unseen() int { return 1 }\n\n" +
 			"func Built() int { return 1 }\n\nfunc Known() int { return 1 }\n\nfunc Sibling() int { return 1 }\n\n" +
-			"func Plus(a string) string { return a + a }\n",
+			"func Plus() string { return \"too many open files\" + \"a\" }\n",
 		"compiler/c_test.go":       "package compiler\n\nimport \"testing\"\n\nfunc TestSeen(t *testing.T) {\n\tif Seen() != 1 {\n\t\tt.Fatal()\n\t}\n}\n",
 		"compiler/c_other.go":      "//go:build never\n\npackage compiler\n\nfunc Never() int { return 1 }\n",
 		"compiler/cmd/main.go":     "package main\n\nimport \"example/compiler\"\n\nfunc main() { print(compiler.Built()) }\n",
@@ -200,7 +203,18 @@ func trial(root string, o options) (r *report, saved int) {
 func TestRun(t *testing.T) {
 	// Inherited flags must not hide a failure.
 	t.Setenv("GOFLAGS", "-run=TestOther")
-	r, saved := trial(module(t, nil), options{seed: 1})
+	root := module(t, nil)
+	// Neither must a workspace around the checkout change what is tried.
+	for name, text := range map[string]string{"../go.work": "go 1.27\n\nuse (\n\t\"./a checkout\"\n\t./other\n)\n", "../other/go.mod": "module other\n\ngo 1.27\n"} {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, saved := trial(root, options{seed: 1})
 	if r.Error != "" {
 		t.Fatal(r.Error)
 	}
@@ -237,7 +251,7 @@ func TestRun(t *testing.T) {
 }
 
 func TestRunCountAndSeed(t *testing.T) {
-	quiet := map[string]string{"tests/t_test.go": "package tests\n", "compiler/sib/s_test.go": "package sib\n"}
+	quiet := map[string]string{"tests/t_test.go": passing, "compiler/sib/s_test.go": "package sib\n"}
 	root := module(t, quiet)
 	first := make(map[string]bool)
 	for seed := range uint64(6) {
@@ -257,10 +271,14 @@ func TestRunErrors(t *testing.T) {
 		change map[string]string
 		want   string
 	}{
-		"a failing test": {map[string]string{"interp/i_test.go": "package interp\n\nimport \"testing\"\n\nfunc TestNo(t *testing.T) { t.Fatal(\"why\") }\n"}, "why"},
-		"a broken test":  {map[string]string{"interp/i_test.go": "package interp\n\nvar x int = nil\n"}, "tests without a fault"},
-		"a broken build": {map[string]string{"tests/t.go": "package tests\n\nvar x int = nil\n"}, "build without a fault"},
-		"no module":      {map[string]string{"go.mod": "what\n"}, "go list"},
+		"a failing test":          {map[string]string{"interp/i_test.go": "package interp\n\nimport \"testing\"\n\nfunc TestNo(t *testing.T) { t.Fatal(\"why\") }\n"}, "why"},
+		"a broken test":           {map[string]string{"interp/i_test.go": "package interp\n\nvar x int = nil\n"}, "tests without a fault"},
+		"a broken build":          {map[string]string{"tests/t.go": "package tests\n\nvar x int = nil\n"}, "build without a fault"},
+		"no module":               {map[string]string{"go.mod": "what\n"}, "go list"},
+		"no test":                 {map[string]string{"interp/i_test.go": "//go:build never\n\npackage interp\n"}, "no test of interp"},
+		"no test of the compiler": {map[string]string{"compiler/c_test.go": "package compiler\n", "compiler/sib/s_test.go": "package sib\n"}, "no test of compiler"},
+		"only a test of another directory with the name": {map[string]string{"interp/i_test.go": "package interp\n", "compiler/interp/i_test.go": strings.Replace(passing, "tests", "interp", 1)}, "no test of interp"},
+		"only a skipped test":                            {map[string]string{"tests/t_test.go": "package tests\n\nimport \"testing\"\n\nfunc TestSkipped(t *testing.T) { t.Skip() }\n"}, "no test of tests"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r, _ := trial(module(t, tc.change), options{seed: 1})
@@ -271,6 +289,104 @@ func TestRunErrors(t *testing.T) {
 				t.Errorf("wrong report:\n%s", text)
 			}
 		})
+	}
+}
+
+// A run whose time is over before the first fault was tried says nothing.
+func TestNothingTried(t *testing.T) {
+	root := module(t, nil)
+	all, err := findFaults(root, []string{"compiler/c.go", "interp/i.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only two faults that do not compile are left, one here and one in main.
+	known := ""
+	for _, f := range all {
+		if !strings.HasPrefix(f.Function, "Plus@") {
+			known += "# A reason.\n" + f.key() + "\n"
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "scripts/trials/equal.txt"), []byte(known), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := trial(root, options{seed: 1}); !strings.Contains(r.Error, "no fault was tried") || r.NoProgram != 2 {
+		t.Errorf("report %+v", r)
+	}
+	g := &goCommand{ctx: context.Background(), root: root}
+	r := &report{}
+	save := func(*report) error {
+		// After the first of the two, every command finds the time over.
+		over, cancel := context.WithDeadline(context.Background(), time.Unix(0, 0))
+		cancel()
+		g.ctx = over
+		return nil
+	}
+	err = try(r, g, options{seed: 1, save: save, log: io.Discard}, func() {})
+	if err == nil || !strings.Contains(err.Error(), "no fault was tried") || r.NoProgram != 1 {
+		t.Errorf("error %v, report %+v", err, r)
+	}
+}
+
+// The output of a test is read while it runs, and only its end is kept.
+func TestEvents(t *testing.T) {
+	crash := "no event\n" +
+		`{"Action":"output","Package":"p","Output":"pan"}` + "\n" +
+		`{"Action":"output","Package":"q","Output":"a line that never ends "}` + "\n" +
+		`{"Action":"output","Package":"p","Output":"ic: over\n"}` + "\n" +
+		`{"Action":"output","Package":"q","Output":"panic: in its middle\n"}` + "\n" +
+		`{"Action":"output","Package":"q","Output":"SIG` + strings.Repeat("A", 80) + `"}` + "\n" +
+		`{"Action":"output","Package":"q","Output":": ordinary\n"}` + "\n" +
+		`{"Action":"fail","Package":"q"}` + "\n" +
+		`{"Action":"fail","Package":"p"}` + "\n"
+	again := strings.Repeat(`{"Action":"output","Package":"p","Test":"TestA","Output":"again and again\n"}`+"\n", 100_000)
+	for size, stream := range map[int]string{7: crash, 1000: again + crash} {
+		e := newEvents()
+		for part := range slices.Chunk([]byte(stream), size) {
+			if written, err := e.Write(part); written != len(part) || err != nil {
+				t.Fatal(written, err)
+			}
+		}
+		if e.first != "p" || !strings.HasSuffix(string(e.output), ": ordinary\n") || len(e.output) > 17*most || cap(e.output) > 40*most {
+			t.Errorf("parts of %d: first %q, %d bytes of %d kept", size, e.first, len(e.output), cap(e.output))
+		}
+	}
+}
+
+// A tool that fails is told apart from source that does not compile.
+func TestBuildFailures(t *testing.T) {
+	const located = "# example/compiler\ncompiler/c.go:3:5: undefined: x\n"
+	const tool = "# example/interp\n/usr/lib/go/pkg/tool/linux_amd64/link: input/output error\n"
+	for text, want := range map[string]bool{
+		located: true,
+		"# example/compiler\n./a checkout/c.go:3: undefined: x\n":                true,
+		"# example/compiler\noriginal.chi:22: \"too many open files\" - \"a\"\n": true,
+		"compiler/c.go:3:5: package x is not in std\n":                           true,
+		"# example/compiler\nopen /tmp/b001/x.a: too many open files\n":          false,
+		tool:           false,
+		located + tool: false,
+		tool + located: false,
+		"":             false,
+		"# example/compiler\ncompiler/c.go:2:8: could not import fmt (open /missing/archive.a: no such file or directory)\n": false,
+	} {
+		if got := onlyInSource(text); got != want {
+			t.Errorf("%q: %t", text, got)
+		}
+	}
+	// Without its C compiler, the go command fails and names no line.
+	t.Setenv("CGO_ENABLED", "1")
+	t.Setenv("CC", filepath.Join(t.TempDir(), "none"))
+	const c = "package interp\n\nimport \"C\"\n"
+	g := &goCommand{ctx: context.Background(), root: module(t, map[string]string{"interp/c.go": c})}
+	if outcome, detail, err := g.build(); err == nil {
+		t.Errorf("build: %v, %q", outcome, detail)
+	}
+	// A package beside it that does not compile must not hide that.
+	const wrong = "package compiler\n\nvar x int = nil\n"
+	for _, change := range []map[string]string{{"interp/c.go": c}, {"interp/c.go": c, "compiler/c_test.go": wrong}} {
+		g.root = module(t, change)
+		if outcome, detail, err := g.test(packages); err == nil {
+			t.Errorf("test: %v, %q", outcome, detail)
+		}
 	}
 }
 
@@ -305,13 +421,13 @@ func TestTimeOver(t *testing.T) {
 	}
 }
 
-// What a test starts in a process group of its own ends too when the time is
-// over or the test fails.
+// What a test starts in a process group of its own ends too, whether the time
+// is over, the test fails or it passes.
 func TestLeftOver(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("looks in /proc")
 	}
-	for name, end := range map[string]string{"time over": "time.Sleep(time.Minute)", "failure": "t.Fatal()"} {
+	for name, end := range map[string]string{"time over": "time.Sleep(time.Minute)", "failure": "t.Fatal()", "success": ""} {
 		t.Run(name, func(t *testing.T) {
 			pid := filepath.Join(t.TempDir(), "pid")
 			root := module(t, map[string]string{"interp/i_test.go": "package interp\n\nimport (\n\t\"os\"\n\t\"os/exec\"\n\t\"strconv\"\n\t\"syscall\"\n\t\"testing\"\n\t\"time\"\n)\n\n" +
@@ -338,7 +454,7 @@ func TestLeftOver(t *testing.T) {
 			}()
 			g := &goCommand{ctx: ctx, root: root}
 			outcome, _, err := g.test([]string{"./interp/..."})
-			if name == "time over" && err == nil || name == "failure" && (err != nil || outcome != failed) {
+			if name == "time over" && err == nil || name == "failure" && (err != nil || outcome != failed) || name == "success" && (err != nil || outcome != passed) {
 				t.Errorf("outcome %v, error %v", outcome, err)
 			}
 			n := <-started
@@ -396,7 +512,7 @@ func TestSaveFails(t *testing.T) {
 	if err := os.Mkdir(path+".new", 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r := run(module(t, map[string]string{"tests/t_test.go": "package tests\n"}), options{seed: 1, limit: 5 * time.Minute, log: io.Discard, save: func(r *report) error { return r.write(path) }})
+	r := run(module(t, map[string]string{"tests/t_test.go": passing}), options{seed: 1, limit: 5 * time.Minute, log: io.Discard, save: func(r *report) error { return r.write(path) }})
 	if r.Error == "" || len(r.Results)+r.NoProgram != 1 {
 		t.Errorf("report %+v", r)
 	}
