@@ -190,11 +190,10 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 	case *ast.StructLiteral:
 		result = c.structLiteral(n, want)
 	case *ast.Field, *ast.Index:
-		var columnWant *checkedType
 		if want == unknown {
-			columnWant = unknown
+			return c.accessBase(n, nil, unknownSliceArgument)
 		}
-		return c.accessBase(n, nil, want == unknown, columnWant)
+		return c.accessBase(n, nil, noSliceArgument)
 	default:
 		panic("unexpected expression syntax")
 	}

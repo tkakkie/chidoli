@@ -186,10 +186,7 @@ fn main() {
 	tree := parse(t, source)
 	var diagnostics []lexer.Diagnostic
 	c := newChecker(tree, func(d lexer.Diagnostic) { diagnostics = append(diagnostics, d) })
-	c.declare(tree)
-	c.prepare(c.cycles(tree.Decls))
-	c.sizeDeclarations(tree)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	for _, d := range diagnostics {
 		// The unknown length cannot hide a definite layout mismatch.
 		if d.Code == "E4001" && d.Position == at {

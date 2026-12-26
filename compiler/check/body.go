@@ -220,7 +220,7 @@ func (c *checker) condition(node ast.Expr) {
 // Accesses on an assignment target or mut argument must form a place,
 // including intermediate accesses. Index expressions are ordinary expressions.
 // Target accesses bypass expr, so record their expression facts here.
-func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bool, columnWant *checkedType) expression {
+func (c *checker) accessBase(node ast.Expr, target *lexer.Position, sliceArg sliceArgument) expression {
 	var inline [8]ast.Expr
 	stack := inline[:0]
 	for {
@@ -247,14 +247,15 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 					}
 					if elem := base.typ.rowElement(access.Name.Text); elem != nil && !c.constantContext() {
 						// Pool and map rows are slice-shaped only for these accesses.
-						allowed := allowRows
+						allowed := sliceArg == plainSliceArgument || sliceArg == unknownSliceArgument ||
+							sliceArg == mutableKeysArgument && access.Name.Text == "keys"
 						length := false
 						if i > 0 {
 							next, field := stack[i-1].(*ast.Field)
 							length = field && next.Name.Text == "len"
 							allowed = !field || length
 						}
-						if target != nil && access.Name.Text == "keys" && !length && (i > 0 || allowRows) {
+						if target != nil && access.Name.Text == "keys" && !length && (i > 0 || allowed) {
 							c.error(*target, "E5003", "map keys cannot be changed", "")
 							base = invalid()
 						} else if !allowed {
@@ -269,7 +270,7 @@ func (c *checker) accessBase(node ast.Expr, target *lexer.Position, allowRows bo
 						if i > 0 {
 							next = stack[i-1]
 						}
-						base = c.columnField(access, base, next, columnWant)
+						base = c.columnField(access, base, next, sliceArg)
 					} else {
 						base = c.field(access, base)
 						if target != nil && base.swizzle != "" {
@@ -378,7 +379,7 @@ func (c *checker) index(n *ast.Index, base expression) expression {
 
 func (c *checker) assignment(n *ast.Assign) {
 	at := anchor(n.Target)
-	left := c.accessBase(n.Target, &at, false, nil)
+	left := c.accessBase(n.Target, &at, noSliceArgument)
 	want := unknown
 	if left.known() {
 		want = left.typ

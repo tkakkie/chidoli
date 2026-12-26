@@ -83,9 +83,7 @@ fn main() {}
 	tree := parse(t, source)
 	var reported []lexer.Diagnostic
 	c := newChecker(tree, func(d lexer.Diagnostic) { reported = append(reported, d) })
-	c.declare(tree)
-	c.sizeDeclarations(tree)
-	c.checkBodies(tree)
+	c.checkTypes(tree, nil)
 	// Inspect every reported error before normal per-declaration filtering (13.3).
 	at := lexer.Position{Line: 1, Column: 16}
 	if len(reported) != 1 || reported[0].Code != "E3001" || reported[0].Position != at {
