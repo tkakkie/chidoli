@@ -302,7 +302,15 @@ func (p *parser) parseStructDecl() *StructDecl {
 }
 
 func (p *parser) parseType() TypeExpr {
-	if isSoa := p.peek().Kind == TokSoa; isSoa || p.peek().Kind == TokLBracket {
+	type typePrefix struct {
+		isSoa   bool
+		start   Pos
+		lbrPos  Pos
+		lenExpr Expr
+	}
+	var prefixes []typePrefix
+	for p.peek().Kind == TokSoa || p.peek().Kind == TokLBracket {
+		isSoa := p.peek().Kind == TokSoa
 		start := p.peek().Pos
 		if isSoa {
 			p.next()
@@ -313,17 +321,24 @@ func (p *parser) parseType() TypeExpr {
 			lenExpr = p.parseExprAllowStructLit()
 		}
 		p.expect(TokRBracket)
+		prefixes = append(prefixes, typePrefix{isSoa: isSoa, start: start, lbrPos: lbr.Pos, lenExpr: lenExpr})
+	}
+	if len(prefixes) > 0 {
 		elem := p.parseType()
-		switch {
-		case isSoa && lenExpr == nil:
-			return &SoaSliceTypeExpr{Elem: elem, Pos: start}
-		case isSoa:
-			return &SoaArrayTypeExpr{Len: lenExpr, Elem: elem, Pos: lbr.Pos}
-		case lenExpr == nil:
-			return &SliceTypeExpr{Elem: elem, Pos: lbr.Pos}
-		default:
-			return &ArrayTypeExpr{Len: lenExpr, Elem: elem, Pos: lbr.Pos}
+		for i := len(prefixes) - 1; i >= 0; i-- {
+			pf := prefixes[i]
+			switch {
+			case pf.isSoa && pf.lenExpr == nil:
+				elem = &SoaSliceTypeExpr{Elem: elem, Pos: pf.start}
+			case pf.isSoa:
+				elem = &SoaArrayTypeExpr{Len: pf.lenExpr, Elem: elem, Pos: pf.lbrPos}
+			case pf.lenExpr == nil:
+				elem = &SliceTypeExpr{Elem: elem, Pos: pf.lbrPos}
+			default:
+				elem = &ArrayTypeExpr{Len: pf.lenExpr, Elem: elem, Pos: pf.lbrPos}
+			}
 		}
+		return elem
 	}
 	tok := p.expect(TokIdent)
 	if p.imports[tok.Text] && p.peek().Kind == TokDot {
