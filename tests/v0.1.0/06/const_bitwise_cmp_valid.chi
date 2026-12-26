@@ -1,0 +1,28 @@
+// rule: 6.4, 6.9
+// expect: run
+// stdout:
+// 2
+// 7
+// 5
+// false
+// false
+// false
+// false
+// end
+let c_and: i64 = 6 & 3
+let c_or: i64 = 6 | 3
+let c_xor: i64 = 6 ^ 3
+let c_lt: bool = 2 < 2
+let c_gt: bool = 2 > 2
+let c_ne: bool = true != true
+let c_ne_int: bool = 2 != 2
+
+fn main() {
+    print(c_and)
+    print(c_or)
+    print(c_xor)
+    print(c_lt)
+    print(c_gt)
+    print(c_ne)
+    print(c_ne_int)
+}

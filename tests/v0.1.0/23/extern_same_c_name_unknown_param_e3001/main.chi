@@ -1,0 +1,7 @@
+// rule: 23.10, 13.3
+// expect: compile-error E3001 line 5 column 27
+import other
+
+extern "same" fn f(x: ref Nope)
+
+fn main() {}

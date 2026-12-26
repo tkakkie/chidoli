@@ -1,0 +1,8 @@
+// rule: 24.4
+// expect: compile-error E4001 line 7 column 10
+fn take[T](a: ref [4]T) {}
+
+fn main() {
+    let xs: [1]i64 = zeroed()
+    take(xs)
+}

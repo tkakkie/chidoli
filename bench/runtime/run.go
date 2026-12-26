@@ -47,6 +47,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "particles_columns", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "particles_lanes", count: 500003, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "sprites", count: 64000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, linkFile: "sprites_draw.c"},
+	{name: "maps", count: 100000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 }
 
 type versionStats struct {

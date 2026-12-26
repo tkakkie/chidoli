@@ -1,0 +1,16 @@
+// rule: 24.4
+// expect: compile-error E4001 line 15 column 10
+union U1[T] {
+    A(T)
+}
+
+union U2[T] {
+    A(T)
+}
+
+fn take[T](u: U1[T]) {}
+
+fn main() {
+    let x: U2[i64] = U2.A(1)
+    take(x)
+}
