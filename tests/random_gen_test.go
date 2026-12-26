@@ -278,10 +278,6 @@ type progGen struct {
 	byteLits                           bool
 }
 
-func generateSkeletonProgram(r *splitMix64) string {
-	return generateSkeletonProgramForVersion(r, versionHasByteLiterals(currentVersion()))
-}
-
 func generateSkeletonProgramForVersion(r *splitMix64, byteLits bool) string {
 	pIdx := r.intn(len(intPrims))
 	aIdx := (pIdx + 1 + r.intn(len(intPrims)-1)) % len(intPrims)
@@ -638,11 +634,6 @@ type structGen struct {
 	printHelpers           strings.Builder
 	printHelperSeen        map[string][]string
 	byteLits               bool
-}
-
-func generateStructuredProgram(r *splitMix64) string {
-	src, _ := generateStructuredProgramWithStats(r)
-	return src
 }
 
 func generateStructuredProgramWithStats(r *splitMix64) (string, genStats) {

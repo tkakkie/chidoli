@@ -777,6 +777,15 @@ func countSimpleTokens(src []byte) int {
 	return n
 }
 
+func TestCountSimpleTokens(t *testing.T) {
+	t.Parallel()
+	// Rule 31.1: each byte literal counts as a single token even with punctuation or escapes.
+	const src = "let a = 'a' + '\\'' + '\\x41' + ')'\n"
+	if got := countSimpleTokens([]byte(src)); got != 10 {
+		t.Fatalf("countSimpleTokens(%q) = %d, want 10", src, got)
+	}
+}
+
 // genStringTokens generates a valid v0.0.2 program with exactly target tokens
 // (excluding NL and EOF), where many tokens are string literals containing
 // spaces, //, brackets, and escapes (rule 12.6).

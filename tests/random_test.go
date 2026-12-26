@@ -765,6 +765,9 @@ func TestHasMixedModeExprCall(t *testing.T) {
 	if !hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, wrapping_add(a, b))\n}\n") {
 		t.Fatal("mixed-mode call with wrapping_add value argument rejected")
 	}
+	if !hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, ')' + z)\n}\n") {
+		t.Fatal("mixed-mode call with byte literal containing ')' rejected")
+	}
 	if hasMixedModeExprCall(decl + "fn main() {\n    let r = fn4(mut x, ys, z) + 1\n}\n") {
 		t.Fatal("expression after call unexpectedly matched value argument")
 	}

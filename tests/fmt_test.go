@@ -2502,8 +2502,9 @@ func TestCountLexTokens(t *testing.T) {
 		{"ops_2char_valid", "== != <= >= << >> -> .. += -= *= /= %= &= |= ^=", 16},
 		{"ops_2char_error_12_6", "&& || ++ -- := ?. ?? /*a", 9},
 		{"ops_1char_valid", "+ - * / % & | ^ ~ < > = ( ) [ ] { } , : . ?", 22},
+		{"ops_1char_error_12_6", "! ; @ # $ \\ `", 7},
 		// Under 12.6 and 31.1, ' starts an unclosed byte literal running to EOL: ! ; '<rest> = 3 tokens.
-		{"ops_1char_error_12_6", "! ; ' @ # $ \\ `", 3},
+		{"unclosed_byte_lit_31_1", "! ; ' @ # $ \\ `", 3},
 		{"noalloc_mark_29_1", "@noalloc", 1},
 		{"noalloc_space_29_1", "@ noalloc", 2},
 		{"noalloc_suffix_29_1", "@noallocs", 2},
