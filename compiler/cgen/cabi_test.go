@@ -91,7 +91,7 @@ fn main() {
 			"typedef chd_arr_0_data chd_arr_1_data[2];",
 			"chd_arr_1_data chdu_cells;",
 			"CHD_DEFINE_POOL(chd_pool_0, chd_arr_1_data, chd_arr_1)",
-			"CHD_DEFINE_MAP(chd_map_0, int32_t, chd_arr_1_data,",
+			"CHD_DEFINE_MAP(chd_map_0, int32_t, chd_arr_1_data, chd_map_short_home, CHD_MAP_EQUAL)",
 			".chdu_cells[1][0] = (int32_t)INT64_C(3)",
 			"chd_init_0(&chdu_big.e);",
 		} {

@@ -17,7 +17,7 @@ import (
 // with an independent model. Separate C arrays give ASan a boundary at
 // each of the table, keys and values, unlike suballocations in an arena.
 func TestMapRuntimeRandomized(t *testing.T) {
-	const source = `fn include_runtime(m: ref Map[Handle[u8], i64]) {}
+	const source = `fn include_runtime(m: ref Map[Handle[u8], i64], s: ref Map[u32, i64]) {}
 
 fn main() {}
 `
@@ -37,6 +37,13 @@ fn main() {}
 	if out, err := exec.Command(compilerName(), args...).CombinedOutput(); err != nil {
 		t.Fatalf("sanitizer build: %v\n%s", err, out)
 	}
+	t.Run("probe_families", func(t *testing.T) {
+		out, err := exec.Command(exe, "probe_families").CombinedOutput()
+		if err != nil {
+			t.Fatalf("map probe bounds: %v\n%s", err, out)
+		}
+		t.Logf("mean and maximum successful probes\n%s", out)
+	})
 	for _, test := range []struct {
 		name             string
 		capacity, domain int
@@ -136,13 +143,67 @@ static unsigned probes;
 #define COUNT_EQUAL(a, b) (++probes, (a) == (b))
 #define COUNT_HANDLE(a, b) (++probes, chd_handle_equal(a, b))
 
-CHD_DEFINE_MAP(signed_map, int64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
-CHD_DEFINE_MAP(unsigned_map, uint64_t, int64_t, chd_map_integer_hash, COUNT_EQUAL)
-CHD_DEFINE_MAP(handle_map, chd_handle, int64_t, CHD_MAP_HANDLE_HASH, COUNT_HANDLE)
-CHD_DEFINE_MAP(boolean_map, bool, int64_t, chd_map_integer_hash, COUNT_EQUAL)
+CHD_DEFINE_MAP(signed_map, int64_t, int64_t, CHD_MAP_INTEGER_HOME, COUNT_EQUAL)
+CHD_DEFINE_MAP(unsigned_map, uint64_t, int64_t, CHD_MAP_INTEGER_HOME, COUNT_EQUAL)
+CHD_DEFINE_MAP(handle_map, chd_handle, int64_t, CHD_MAP_HANDLE_HOME, COUNT_HANDLE)
+CHD_DEFINE_MAP(boolean_map, bool, int64_t, chd_map_short_home, COUNT_EQUAL)
+CHD_DEFINE_MAP(short_map, uint32_t, int64_t, chd_map_short_home, COUNT_EQUAL)
 
-static uint32_t collision_hash(uint8_t key) { (void)key; return 7; }
-CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, collision_hash, CHD_MAP_EQUAL)
+static uint32_t collision_home(uint8_t key, unsigned shift) { (void)key; (void)shift; return 7; }
+CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, collision_home, CHD_MAP_EQUAL)
+
+// Fill to half load, then count occupied places visited by successful
+// lookups. The random family uses a permutation so every input is distinct.
+#define CHECK_PROBES(M, K, NAME, N, KEY) \
+    do { \
+        unsigned n = (N); \
+        uint32_t *table = calloc(2 * n, sizeof(*table)); \
+        K *keys = malloc(n * sizeof(*keys)); \
+        int64_t *values = malloc(n * sizeof(*values)); \
+        assert(table && keys && values); \
+        M m = {table, keys, values, 0, n}; \
+        unsigned total = 0, worst = 0; \
+        for (uint32_t i = 0; i < n; ++i) { \
+            int64_t value = i, out; \
+            assert(!M##_put(&m, (KEY), &out, &value, 1, 1)); \
+        } \
+        for (uint32_t i = 0; i < n; ++i) { \
+            int64_t out; \
+            probes = 0; \
+            assert(M##_get(&m, (KEY), &out) && out == i); \
+            total += probes; \
+            if (worst < probes) worst = probes; \
+        } \
+        printf("%s %.3f %u\n", (NAME), (double)total / n, worst); \
+        fflush(stdout); \
+        assert(5 * total <= 9 * n && worst <= 64); \
+        free(values); \
+        free(keys); \
+        free(table); \
+    } while (0)
+
+static uint32_t permuted_key(uint32_t i) {
+    uint32_t x = (i + 12345) * UINT32_C(0x9e3779b1);
+    x = (x ^ (x >> 15)) * UINT32_C(0x85ebca77);
+    return x ^ (x >> 13);
+}
+
+static void check_probe_families(void) {
+    const unsigned count = 8192;
+    CHECK_PROBES(short_map, uint32_t, "consecutive", count, i);
+    for (unsigned k = 1; k < 32; ++k) {
+        char name[32];
+        snprintf(name, sizeof(name), "multiples of 2^%u", k);
+        CHECK_PROBES(short_map, uint32_t, name, k <= 19 ? count : 1u << (32 - k), i << k);
+    }
+    CHECK_PROBES(short_map, uint32_t, "affine", count, 12345u + 65537u * i);
+    CHECK_PROBES(short_map, uint32_t, "affine (inverse stride)", count, 12345u + 244002641u * i);
+    CHECK_PROBES(short_map, uint32_t, "random permutation", count, permuted_key(i));
+    CHECK_PROBES(signed_map, int64_t, "i64 high half", count, ((int64_t)i << 32) | 123);
+    CHECK_PROBES(handle_map, chd_handle, "handle slot", count, ((chd_handle){1, i, 1}));
+    CHECK_PROBES(handle_map, chd_handle, "handle generation", count, ((chd_handle){1, 7, i + 1}));
+    CHECK_PROBES(handle_map, chd_handle, "handle pool id", count, ((chd_handle){i + 1, 7, 1}));
+}
 
 static void check_zero_and_wrapped_cluster(void) {
     void *base = malloc(72);
@@ -244,7 +305,9 @@ int main(int argc, char **argv) {
     assert(chd_map_places(INT64_C(1) << 26) == (UINT32_C(1) << 27));
     assert(chd_map_places(INT64_C(1) << 27) == (UINT32_C(1) << 28));
     check_zero_and_wrapped_cluster();
-    if (strcmp(argv[1], "signed") == 0)
+    if (strcmp(argv[1], "probe_families") == 0)
+        check_probe_families();
+    else if (strcmp(argv[1], "signed") == 0)
         RUN_MAP(signed_map, int64_t, signed, 512, 1024, CHD_MAP_EQUAL);
     else if (strcmp(argv[1], "unsigned") == 0)
         RUN_MAP(unsigned_map, uint64_t, unsigned, 257, 1024, CHD_MAP_EQUAL);
