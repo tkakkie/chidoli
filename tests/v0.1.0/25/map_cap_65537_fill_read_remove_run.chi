@@ -63,6 +63,16 @@ fn main() {
         print(m.values[30000])
         print(m.keys[35536])
         print(m.values[35536])
+        m.values[0] += 1
+        match get(m, 65536) {
+            Some(v) {
+                assert(v == 165537)
+            }
+            None {
+                assert(false)
+            }
+        }
+        m.values[0] -= 1
         var found_removed: i64 = 0
         for i in 0..30000 {
             match get(m, i32(i)) {
