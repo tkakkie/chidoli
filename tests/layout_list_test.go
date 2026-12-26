@@ -940,6 +940,61 @@ func TestCompilerLayoutListColumns(t *testing.T) {
 				"a.chi:12:8: struct Last: size 8, alignment 8, padding 0\n" +
 				"a.chi:13:5:   field v: offset 0, size 8\n",
 		},
+		{
+			// Rule 24.6, 24.8, 12.11: two generic functions using soa [5]Pair[T, u8],
+			// called one after the other; the column array is listed once at the first origin.
+			name: "rule_24_6/two_generic_fns_same_soa_first_origin",
+			src: "struct Pair[A, B] {\n" +
+				"    first: A\n" +
+				"    second: B\n" +
+				"}\n" +
+				"\n" +
+				"fn f1[T](v: ref T) -> i64 {\n" +
+				"    let xs: soa [5]Pair[T, u8] = filled(Pair{first: copy(v), second: 0})\n" +
+				"    return xs.len\n" +
+				"}\n" +
+				"\n" +
+				"fn f2[T](v: ref T) -> i64 {\n" +
+				"    let xs: soa [5]Pair[T, u8] = filled(Pair{first: copy(v), second: 0})\n" +
+				"    return xs.len\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let n: i32 = 1\n" +
+				"    print(f1(n))\n" +
+				"    print(f2(n))\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Pair[i32, u8]: size 8, alignment 4, padding 3\n" +
+				"a.chi:2:5:   field first: offset 0, size 4\n" +
+				"a.chi:3:5:   field second: offset 4, size 1\n" +
+				"a.chi:7:53: copy of 4 bytes\n" +
+				"a.chi:12:53: copy of 4 bytes\n" +
+				"a.chi:18:11: soa [5]Pair[i32, u8]: size 28, alignment 4, padding 3\n" +
+				"a.chi:18:11:   column first: offset 0, size 20\n" +
+				"a.chi:18:11:   column second: offset 20, size 5\n",
+		},
+		{
+			// Rule 24.6, 24.8, 12.11: a generic function declared after its call with a
+			// concrete soa [4]Dot (no type parameter) is listed at its own soa, not the call.
+			name: "rule_24_6/generic_fn_after_call_concrete_soa_at_own_soa",
+			src: "struct Dot {\n" +
+				"    x: i32\n" +
+				"}\n" +
+				"\n" +
+				"fn main() {\n" +
+				"    let n: i32 = 1\n" +
+				"    print(later(n))\n" +
+				"}\n" +
+				"\n" +
+				"fn later[T](v: ref T) -> i64 {\n" +
+				"    let xs: soa [4]Dot = zeroed()\n" +
+				"    return xs.len\n" +
+				"}\n",
+			want: "a.chi:1:8: struct Dot: size 4, alignment 4, padding 0\n" +
+				"a.chi:2:5:   field x: offset 0, size 4\n" +
+				"a.chi:11:13: soa [4]Dot: size 16, alignment 4, padding 0\n" +
+				"a.chi:11:13:   column x: offset 0, size 16\n",
+		},
 	}
 
 	runLayoutListCases(t, runner, listed, cases)

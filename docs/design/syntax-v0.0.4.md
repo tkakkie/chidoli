@@ -264,7 +264,7 @@ so that element's old handle finds the new one. It is left out until a
 design keeps that guarantee.
 
 `with_mut`, which borrows one element for a block: [`runtime.md`](runtime.md)
-adds it only if the measurements of this version call for it. `resolve`,
+and D34 say when it is designed. `resolve`,
 which skips generation checks within a phase. Growing a pool. Value-to-bytes built-ins (around v0.1.0).
 
 Checked index types (#276): the sample passes no index of a fixed-size array

@@ -1,0 +1,101 @@
+// rule: 25.3, 25.4
+// expect: run
+// stdout:
+// 65537
+// 8701216416
+// 35537
+// 65536
+// 165536
+// 35537
+// 135537
+// 30000
+// 130000
+// 35536
+// 135536
+// 0
+// 5251231416
+// end
+fn main() {
+    arena mem(2000000) {
+        var m: Map[i32, i32] = alloc_map(mut mem, 65537)
+        for i in 0..65537 {
+            let k = i32(i)
+            let old = put(mut m, k, k + 100000)
+            match old {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+        }
+        print(m.keys.len)
+        var sum_all: i64 = 0
+        for i in 0..65537 {
+            let k = i32(i)
+            match get(m, k) {
+                Some(v) {
+                    assert(v == k + 100000)
+                    sum_all += i64(v)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        print(sum_all)
+        for i in 0..30000 {
+            let k = i32(i)
+            match remove(mut m, k) {
+                Some(v) {
+                    assert(v == k + 100000)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        print(m.keys.len)
+        print(m.keys[0])
+        print(m.values[0])
+        print(m.keys[29999])
+        print(m.values[29999])
+        print(m.keys[30000])
+        print(m.values[30000])
+        print(m.keys[35536])
+        print(m.values[35536])
+        m.values[0] += 1
+        match get(m, 65536) {
+            Some(v) {
+                assert(v == 165537)
+            }
+            None {
+                assert(false)
+            }
+        }
+        m.values[0] -= 1
+        var found_removed: i64 = 0
+        for i in 0..30000 {
+            match get(m, i32(i)) {
+                Some(v) {
+                    found_removed += 1
+                }
+                None {}
+            }
+        }
+        print(found_removed)
+        var sum_rem: i64 = 0
+        for i in 30000..65537 {
+            let k = i32(i)
+            match get(m, k) {
+                Some(v) {
+                    assert(v == k + 100000)
+                    sum_rem += i64(v)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        print(sum_rem)
+    }
+}

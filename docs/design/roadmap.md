@@ -14,6 +14,7 @@ Features whose safety cannot yet be checked are not released in that version.
 | v0.0.6 | Modules, generics, `Map[K, V]`, FFI with pointers and resources, resource types and moves ([syntax](syntax-v0.0.6.md)). The cost of calling small functions is looked at too, together with rule 14.7 and the safety of the stack (#659); without a sound argument for that safety nothing changes, and #659 is closed with the reason | One implementation is reused across pools of different types; use-after-free and double free are rejected |
 | v0.0.7 | SIMD with lanes of `f32`, columns of a `soa` as arguments, optimization (#112), `@noalloc` ([syntax](syntax-v0.0.7.md)); what is left out: [its rules](syntax-v0.0.7-rules.md#not-in-v007) | Unintended allocation during an update is detected |
 | v0.1.0 | A small 2D game, byte literals | Spawn, delete, update and draw work end to end |
+| v0.1.1 | The improvements that the codebase review of v0.1.0 defers (#975); the rest is not decided | [Each is settled](../codebase-review.md#findings) |
 
 Reasons for the order:
 
@@ -29,12 +30,10 @@ Reasons for the order:
 v0.0.6 is split internally and verified in the order modules, generics,
 resource types and moves, FFI. A fixed-capacity built-in map comes with them.
 
-`List[T]` takes its type argument in v0.0.2 (D27). This moves no other type argument: `Option` and
-`Result` stay in v0.0.3 and generics in v0.0.6.
+`List[T]` takes its type argument in v0.0.2 (D27).
 
 The formatter comes first in v0.0.2 so that agents write in one layout as
-early as possible; its rules are already fixed in the v0.0.1 specification,
-so v0.0.1 samples and tests use them before the tool exists.
+early as possible; its rules were fixed in the v0.0.1 specification.
 
 Whole-pool duplication is not in v0.0.4: it waits for a design that keeps a
 removed element's old handle from finding a new element, planned no later than

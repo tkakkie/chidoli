@@ -1,0 +1,20 @@
+// rule: 8.8
+// expect: compile-error E5011 line 17 column 19
+fn touch(q: mut Pool[i64]) {}
+
+fn main() {
+    arena mem(256) {
+        var p: Pool[i64] = alloc_pool(mut mem, 4)
+        var q: Pool[i64] = alloc_pool(mut mem, 4)
+        let h1 = insert(mut p, 1)
+        let h2 = insert(mut q, 2)
+        for i in 0..p.rows.len {
+            for j in 0..q.rows.len {
+                print(p.rows[i] + q.rows[j])
+            }
+        }
+        for k in 0..q.rows.len {
+            touch(mut q)
+        }
+    }
+}

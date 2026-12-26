@@ -1,0 +1,42 @@
+// rule: 10.8, 30.1
+// expect: run
+// stdout:
+// 127
+// -128
+// -128
+// 127
+// 32767
+// -32768
+// -32768
+// 32767
+// 2147483647
+// -2147483648
+// -2147483648
+// 2147483647
+// 9223372036854775807
+// -9223372036854775808
+// -9223372036854775808
+// 9223372036854775807
+// end
+fn main() {
+    var a8: [4]i8 = [20, 10, -20, -10]
+    print(saturating_mul(a8[0], a8[1]))
+    print(saturating_mul(a8[0], a8[3]))
+    print(saturating_mul(a8[2], a8[1]))
+    print(saturating_mul(a8[2], a8[3]))
+    var a16: [4]i16 = [1000, 100, -1000, -100]
+    print(saturating_mul(a16[0], a16[1]))
+    print(saturating_mul(a16[0], a16[3]))
+    print(saturating_mul(a16[2], a16[1]))
+    print(saturating_mul(a16[2], a16[3]))
+    var a32: [4]i32 = [100000, 100000, -100000, -100000]
+    print(saturating_mul(a32[0], a32[1]))
+    print(saturating_mul(a32[0], a32[3]))
+    print(saturating_mul(a32[2], a32[1]))
+    print(saturating_mul(a32[2], a32[3]))
+    var a64: [4]i64 = [4000000000, 4000000000, -4000000000, -4000000000]
+    print(saturating_mul(a64[0], a64[1]))
+    print(saturating_mul(a64[0], a64[3]))
+    print(saturating_mul(a64[2], a64[1]))
+    print(saturating_mul(a64[2], a64[3]))
+}
