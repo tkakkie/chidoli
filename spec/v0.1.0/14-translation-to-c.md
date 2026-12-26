@@ -249,12 +249,13 @@ arenas (11.6), and `chd_top`, the first free byte of the region.
   negative (R0501). `start` is `a->used` rounded up to a multiple of
   `_Alignof(T)`. If `start > a->cap` or `n > (a->cap - start) / sizeof(T)`, in
   `int64_t`, stop with R0503. Set `a->used` to `start + n * sizeof(T)`; the elements are at
-  `(T *)(a->base + start)`. Because of the check, nothing here overflows.
+  `(T *)(a->base + start)`. Nothing here overflows.
 
-Arenas close in the reverse of the order they open in, so the open ones never overlap.
+Arenas close in reverse order of opening, so open ones never overlap.
 Rounding `chd_top` loses at most 7 bytes for each open arena. Each costs at
-least 24 bytes of the stack budget (11.3), so at most 2,796,202 are open and they
+least 24 bytes of the stack budget (11.3), so at most 2,796,202 are open and
 lose less than 24 MiB: the region is always large enough.
+The examples of 7.9, 10.5 and 11.6 apply.
 
 **14.14** Parameters with a mode. The parameter struct of 14.7 holds:
 
