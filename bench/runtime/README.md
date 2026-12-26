@@ -39,7 +39,9 @@ The checksums weigh the components of a particle differently (1, 2, 4, 8), and
 that of `large_structs` depends on the order in which the timed loop visits the
 handles. Checksums from before v0.0.7's codebase review differ for this reason,
 and the figures of `large_structs` and against checked C cannot be compared
-with earlier ones.
+with earlier ones. On x86-64, figures of `particles_lanes` against checked C
+cannot be compared across the v0.1.0 length-0 guard change, which changed its
+inlining there.
 
 Per decision D19, the `1.05x` figure against checked C is **binding** on every
 workload. The figures against unchecked C (`1.10x` for float-heavy workloads,
@@ -57,7 +59,7 @@ symbol table is checked so `chdu_main` (Chidoli) and `bench_main` (C) land at
 four distinct residues mod 64, 16 bytes apart; a missing or unshifted symbol
 fails (exit `2`). On ELF, the first function after the pad is checked instead
 (GCC aligns loops itself so they keep the same place). `-runs N` sets
-repetitions per place (default `1`; `-accept` uses `3`, so that one disturbed
+repetitions per place (default `1`, 1 to 1000; `-accept` uses `3`, so that one disturbed
 run does not move a median); each visits all four places and rotates which
 version starts. A version's figure is the arithmetic mean of
 its four per-place frame medians, and ratios divide those figures. This covers

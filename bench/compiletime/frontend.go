@@ -151,8 +151,14 @@ func parseFrontEndOutput(out []byte, requireAll bool) (feSample, error) {
 			}
 			switch fields[i+1] {
 			case "ns/op":
+				if v.ns >= 0 {
+					return nil, fmt.Errorf("front end: %s: duplicate ns/op in %q", name, line)
+				}
 				v.ns = x
 			case "B/op":
+				if v.bytes >= 0 {
+					return nil, fmt.Errorf("front end: %s: duplicate B/op in %q", name, line)
+				}
 				v.bytes = x
 			}
 		}
