@@ -146,8 +146,7 @@ match it, or opens `test/` or `impl/` issues of the
 milestone for that work; a settled `help:` line gets a test of the compiler's own.
 Acceptance stays with the maintainer, who is not asked while a pull request
 or issue of the milestone is open, `non-blocking` included, or while
-`scripts/check-inbox.sh --freeze <version>` fails. Its pull request states what D34
-asks.
+`scripts/check-inbox.sh --freeze <version>` fails. Its pull request answers D34.
 
 ## Rules for running unattended
 
@@ -566,7 +565,7 @@ specification".
 - **Frozen versions.** An accepted specification is not edited. A mistake in
   it is listed in `spec/<version>-errata.md` and fixed in the next version.
 - **One file per chapter from v0.0.2.** The specification lives in
-  `spec/<version>/`, one file per section.
+  `spec/<version>/`, one file per section number.
 
 ### Keeping CI fast
 
