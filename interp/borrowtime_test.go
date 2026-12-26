@@ -126,6 +126,21 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	row0Mut := borrowRec{isMut: true, mem: p0.mem, start: p0.rowOff(0), end: p0.rowOff(1)}
 	fieldMut := borrowRec{isMut: true, mem: ps.mem, start: 0, end: 8}
 
+	borrowConflicts := func(ev *evaluator, rec borrowRec) (conflict bool) {
+		defer func() {
+			if r := recover(); r != nil {
+				if se, ok := r.(*StopError); ok && se.IsInternal {
+					conflict = true
+					return
+				}
+				panic(r)
+			}
+		}()
+		ev.pushPendingBorrow(rec, "take")
+		ev.popBorrows(1)
+		return false
+	}
+
 	checkAll := func(t *testing.T, ev *evaluator, want bool, label string) {
 		t.Helper()
 		for _, tc := range []struct {
@@ -140,8 +155,7 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 			{"rows of the empty pool", emptyRowsMut},
 			{"field", fieldMut},
 		} {
-			var cmp uint64
-			if got := ev.refBorrows.conflicts(tc.rec, &cmp); got != want {
+			if got := borrowConflicts(ev, tc.rec); got != want {
 				t.Fatalf("%s (%s): conflicts = %v, want %v", label, tc.name, got, want)
 			}
 		}
@@ -167,11 +181,10 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	ev.pushPendingBorrow(poolBorrowRec(p0, false), "take")
 	ev.pushPendingBorrow(wholeRef, "take")
 	ev.popBorrows(1) // end whole struct borrow
-	var cmp uint64
-	if !ev.refBorrows.conflicts(wholeMut, &cmp) || !ev.refBorrows.conflicts(p0Mut, &cmp) || !ev.refBorrows.conflicts(row0Mut, &cmp) {
+	if !borrowConflicts(ev, wholeMut) || !borrowConflicts(ev, p0Mut) || !borrowConflicts(ev, row0Mut) {
 		t.Fatalf("expected conflict on p0 and whole struct while p0 is still borrowed")
 	}
-	if ev.refBorrows.conflicts(p1Mut, &cmp) || ev.refBorrows.conflicts(fieldMut, &cmp) {
+	if borrowConflicts(ev, p1Mut) || borrowConflicts(ev, fieldMut) {
 		t.Fatalf("unexpected conflict on p1 or non-pool field after whole struct borrow ended")
 	}
 	ev.popBorrows(1) // end p0 borrow
@@ -179,7 +192,7 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 
 	// The other way round: only the empty pool is held.
 	ev.pushPendingBorrow(poolBorrowRec(empty, false), "take")
-	if !ev.refBorrows.conflicts(wholeMut, &cmp) {
+	if !borrowConflicts(ev, wholeMut) {
 		t.Fatalf("expected conflict on whole struct while its empty pool is borrowed")
 	}
 	ev.popBorrows(1)

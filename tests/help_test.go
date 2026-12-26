@@ -1809,7 +1809,7 @@ func checkExclusiveRange(help string) error {
 
 // helpContentCases checks the definite tokens (program names, functions, types,
 // files, operators or keywords) required by the help tables of rules 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7 and 31.4 without fixing the wording.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6 and 31.4 without fixing the wording.
 // Rows for which no such definite token follows from the specification are
 // omitted.
 var helpContentCases = []helpContentCase{
@@ -1922,6 +1922,28 @@ var helpContentCases = []helpContentCase{
 	{"27.7", "extern_result_resource_e4020", "E4020", "27/extern_result_resource_e4020.chi", "", []string{"Option[", "None"}, nil, nil, nil},
 	{"27.7", "extern_ref_list_e4020", "E4020", "27/extern_ref_list_e4020.chi", "", []string{"ref", "mut", "[]"}, nil, nil, nil},
 	{"27.7", "extern_struct_no_mode_e4020", "E4020", "05/type_pos_extern_param_struct.chi", "", []string{"ref"}, nil, nil, nil},
+
+	// Rule 28.7
+	{"28.7", "lanes_scalar_op_e4001", "E4001", "28/mul_scalar_right_e4001.chi", "", []string{"filled"}, nil, nil, nil},
+	{"28.7", "conv_f32_to_lanes_e3005", "E3005", "28/conv_f32_to_lanes_e3005.chi", "", []string{"filled"}, nil, nil, nil},
+	{"28.7", "conv_bool_to_mask_e3005", "E3005", "28/conv_bool_to_mask_e3005.chi", "", []string{"filled"}, nil, nil, nil},
+	{"28.7", "lt_filled_e4009", "E4009", "28/lt_filled_e4009.chi", "", []string{"filled"}, nil, nil, nil},
+	{"28.7", "mask_if_cond_e4003", "E4003", "28/mask_if_cond_e4003.chi", "", []string{"any_of", "all_of", "&", "|", "~"}, nil, nil, nil},
+	{"28.7", "lane_assign_e5008", "E5008", "28/lane_assign_e5008.chi", "", []string{"select"}, nil, nil, nil},
+
+	// Rule 29.6
+	{"29.6", "source_arena_e5018", "E5018", "29/source_arena_e5018.chi", "", []string{"@noalloc", "List", "[]"}, nil, nil, nil},
+	{"29.6", "source_unmarked_extern_e5018", "E5018", "29/source_unmarked_extern_e5018.chi", "", []string{"@noalloc"}, nil, nil, nil},
+	{"29.6", "transitive_one_call_e5018", "E5018", "29/transitive_one_call_e5018.chi", "", []string{"`g`", "`arena`"}, nil, nil, nil},
+	{"29.6", "token_at_alone_e1003", "E1003", "29/token_at_alone_e1003.chi", "", []string{"@", "noalloc"}, nil, nil, nil},
+	{"29.6", "place_same_line_fn_e2001", "E2001", "29/place_same_line_fn_e2001.chi", "", []string{"@noalloc"}, nil, nil, nil},
+
+	// Rule 31.4
+	{"31.4", "two_chars_e1009", "E1009", "31/two_chars_e1009.chi", "", []string{`"`}, nil, nil, nil},
+	{"31.4", "empty_e1009", "E1009", "31/empty_e1009.chi", "", []string{`""`}, nil, nil, nil},
+	{"31.4", "not_closed_e1009", "E1009", "31/not_closed_e1009.chi", "", []string{`'\''`}, nil, nil, nil},
+	{"31.4", "wrong_escape_unicode_e1009", "E1009", "31/wrong_escape_unicode_e1009.chi", "", []string{`\n`, `\t`, `\\`, `\'`}, nil, nil, nil},
+	{"31.4", "closed_non_ascii_e1001", "E1001", "31/closed_non_ascii_e1001.chi", "", []string{"UTF-8"}, nil, nil, nil},
 }
 
 // extractDiagnosticHelp returns the error code and help: text (without the
@@ -2035,7 +2057,7 @@ func inOlderSuite(path string) bool {
 }
 
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
-// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 31.4)
+// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
 // has the expected error code and names the definite tokens required by the
 // specification.
 func TestCompilerHelpContent(t *testing.T) {

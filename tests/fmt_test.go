@@ -11,6 +11,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -1831,6 +1832,61 @@ func TestFmtCLI(t *testing.T) {
 		}
 		if got := info.Mode().Perm(); got != fs.FileMode(0o640) {
 			failListed(t, listed, fmt.Errorf("mode = %04o, want 0640", got))
+		}
+		failListed(t, listed, checkDirFiles(dir, "a.chi"))
+	})
+
+	t.Run("preserves_group_and_mode", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		p := filepath.Join(dir, "a.chi")
+		writeCLIFile(t, p, nonCanonicalSrc)
+		if err := os.Chmod(p, 0o640); err != nil {
+			t.Fatalf("Chmod: %v", err)
+		}
+		before, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("Stat before: %v", err)
+		}
+		beforeStat, ok := before.Sys().(*syscall.Stat_t)
+		if !ok {
+			t.Skip("skipping group test: file stat does not expose unix gid")
+		}
+		groups, err := os.Getgroups()
+		if err != nil {
+			t.Skipf("skipping group test: cannot list supplementary groups: %v", err)
+		}
+		altGid := -1
+		for _, g := range groups {
+			if uint32(g) != beforeStat.Gid {
+				altGid = g
+				break
+			}
+		}
+		if altGid < 0 {
+			t.Skip("skipping group test: no supplementary group distinct from the file's group")
+		}
+		if err := os.Chown(p, -1, altGid); err != nil {
+			if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EPERM) {
+				t.Skipf("skipping group test: cannot change group to %d without administrator rights: %v", altGid, err)
+			}
+			t.Fatalf("Chown group %d: %v", altGid, err)
+		}
+		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
+		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		after, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("Stat after: %v", err)
+		}
+		if got := after.Mode().Perm(); got != fs.FileMode(0o640) {
+			failListed(t, listed, fmt.Errorf("mode = %04o, want 0640", got))
+		}
+		afterStat, ok := after.Sys().(*syscall.Stat_t)
+		if !ok {
+			t.Skip("skipping group check: file stat does not expose unix gid")
+		}
+		if afterStat.Gid != uint32(altGid) {
+			failListed(t, listed, fmt.Errorf("gid = %d, want %d", afterStat.Gid, altGid))
 		}
 		failListed(t, listed, checkDirFiles(dir, "a.chi"))
 	})

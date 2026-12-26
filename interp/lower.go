@@ -66,24 +66,30 @@ type matchTarget struct {
 	isBytes bool
 }
 
-type instr struct {
-	op       opKind
-	tok      TokenKind
+// instrExtra holds the rare or large fields of an instruction so that instr
+// stays below 100 bytes.
+type instrExtra struct {
 	callKind CallKind
-	flag     bool
-	isScalar bool
-	isBytes  bool
-	arg      int
-	arg2     int
 	pos      Pos
-	typ      *Type
 	typ2     *Type
 	fn       *FnDecl
 	ext      *ExternDecl
-	val      Value
 	bytes    []byte
 	name     string
 	arms     []matchTarget
+}
+
+type instr struct {
+	op       opKind
+	flag     bool
+	isScalar bool
+	isBytes  bool
+	tok      TokenKind
+	arg      int
+	arg2     int
+	typ      *Type
+	extra    *instrExtra
+	val      Value
 }
 
 // noItem stands for no opDefer or opOpenArena: nothing to do on leaving.
@@ -168,6 +174,8 @@ func (l *lowerer) lowerStmt(st Stmt) {
 			l.emit(instr{op: opInitUninitLocal, arg: s.Slot, isBytes: s.IsBytes, typ: s.ResolvedType})
 		}
 	case *AssignStmt:
+		// No checked program assigns a view (E5003). The tests of closed arenas
+		// run unchecked programs that let a view leave its arena this way.
 		if id, ok := s.Target.(*IdentExpr); ok && id.Typ != nil && id.Typ.IsView() && s.Op == TokEq {
 			l.lowerExpr(s.Value)
 			l.emit(instr{op: opStoreNewLocal, arg: id.Slot, typ: id.Typ})
@@ -179,7 +187,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 		if s.Op == TokEq {
 			l.emit(instr{op: opAssign, tok: TokEq})
 		} else {
-			l.emit(instr{op: opAssign, tok: assignToBinaryOp(s.Op), pos: s.OpPos, typ2: s.Value.GetType()})
+			l.emit(instr{op: opAssign, tok: assignToBinaryOp(s.Op), extra: &instrExtra{pos: s.OpPos, typ2: s.Value.GetType()}})
 		}
 	case *CallStmt:
 		l.lowerCall(s.Call)
@@ -260,7 +268,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 	case *ArenaStmt:
 		l.lowerExpr(s.Capacity)
 		item := l.item
-		l.item = l.emit(instr{op: opOpenArena, arg: s.Slot, arg2: item, pos: s.Pos})
+		l.item = l.emit(instr{op: opOpenArena, arg: s.Slot, arg2: item, extra: &instrExtra{pos: s.Pos}})
 		l.lowerBlock(s.Body)
 		l.leaveTo(item)
 		l.item = item
@@ -296,7 +304,7 @@ func (l *lowerer) lowerStmt(st Stmt) {
 			l.lowerBlock(arm.Body)
 			ends = append(ends, l.emit(instr{op: opJump}))
 		}
-		l.code[matchPC].arms = targets
+		l.code[matchPC].extra = &instrExtra{arms: targets}
 		for _, j := range ends {
 			l.patch(j, len(l.code))
 		}
@@ -350,7 +358,7 @@ emitChain:
 				l.emit(instr{op: opCheckPlaceIndexBase})
 			}
 			l.lowerExpr(x.Index)
-			l.emit(instr{op: opPlaceIndex, flag: x.Index.GetType().IsSigned(), pos: x.LBracket})
+			l.emit(instr{op: opPlaceIndex, flag: x.Index.GetType().IsSigned(), extra: &instrExtra{pos: x.LBracket}})
 		default:
 			panic(fmt.Sprintf("unexpected place Expr: %T", chain[i]))
 		}
@@ -420,7 +428,7 @@ emitChain:
 				l.emit(instr{op: opCheckValIndexBase, typ: bt})
 			}
 			l.lowerExpr(x.Index)
-			l.emit(instr{op: opValIndex, typ: bt, flag: x.Index.GetType().IsSigned(), pos: x.LBracket})
+			l.emit(instr{op: opValIndex, typ: bt, flag: x.Index.GetType().IsSigned(), extra: &instrExtra{pos: x.LBracket}})
 		default:
 			panic(fmt.Sprintf("unexpected postfix Expr: %T", chain[i]))
 		}
@@ -436,7 +444,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 	case *BoolLitExpr:
 		l.emit(instr{op: opPushConst, val: boolVal(x.Val)})
 	case *StringLitExpr:
-		l.emit(instr{op: opPushString, bytes: x.Val})
+		l.emit(instr{op: opPushString, extra: &instrExtra{bytes: x.Val}})
 	case *ByteLitExpr:
 		l.emit(instr{op: opPushConst, val: Value{u: uint64(x.Val)}})
 	case *IdentExpr:
@@ -447,7 +455,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.lowerPostfix(e)
 	case *UnaryExpr:
 		l.lowerExpr(x.Operand)
-		l.emit(instr{op: opUnary, tok: x.Op, pos: x.OpPos, typ: x.Typ})
+		l.emit(instr{op: opUnary, tok: x.Op, typ: x.Typ, extra: &instrExtra{pos: x.OpPos}})
 	case *BinaryExpr:
 		var spine []*BinaryExpr
 		var cur Expr = x
@@ -475,7 +483,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 				continue
 			}
 			l.lowerExpr(b.Right)
-			l.emit(instr{op: opBinary, tok: b.Op, pos: b.OpPos, typ: b.Left.GetType(), typ2: b.Right.GetType()})
+			l.emit(instr{op: opBinary, tok: b.Op, typ: b.Left.GetType(), extra: &instrExtra{pos: b.OpPos, typ2: b.Right.GetType()}})
 		}
 	case *CallExpr:
 		l.lowerCall(x)
@@ -505,7 +513,7 @@ func (l *lowerer) lowerExpr(e Expr) {
 		l.emit(instr{op: opMakeCase, typ: x.Typ, arg: x.CaseIdx})
 	case *QuestionExpr:
 		l.lowerExpr(x.Operand)
-		idx := l.emit(instr{op: opQuestion, typ: x.Operand.GetType(), typ2: l.fn.ReturnType})
+		idx := l.emit(instr{op: opQuestion, typ: x.Operand.GetType(), extra: &instrExtra{typ2: l.fn.ReturnType}})
 		l.lowerReturn(opReturnVal)
 		l.patch(idx, len(l.code))
 	default:
@@ -565,25 +573,49 @@ func (l *lowerer) lowerCall(call *CallExpr) {
 			}
 			if isPlace(arg, l.placeVisits) {
 				l.lowerPlace(arg)
-				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, name: call.Name})
+				l.emit(instr{op: opPushArgBorrow, typ: pt, flag: mode == ModeMut, extra: &instrExtra{name: call.Name}})
 				borrows++
 			} else {
 				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefVal, typ: pt, typ2: arg.GetType()})
+				l.emit(instr{op: opPushArgRefVal, typ: pt, extra: &instrExtra{typ2: arg.GetType()}})
 			}
 		}
 		if isUser {
-			l.emit(instr{op: opCallUser, fn: call.Fn, pos: call.NamePos, arg: borrows})
+			l.emit(instr{op: opCallUser, arg: borrows, extra: &instrExtra{fn: call.Fn, pos: call.NamePos}})
 		} else {
-			l.emit(instr{op: opCallExtern, ext: call.Extern, pos: call.NamePos, arg: borrows})
+			l.emit(instr{op: opCallExtern, arg: borrows, extra: &instrExtra{ext: call.Extern, pos: call.NamePos}})
 		}
 	case CallConv:
 		l.lowerExpr(call.Args[0])
-		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), typ2: call.ConvType, pos: call.NamePos})
+		l.emit(instr{op: opConv, typ: call.Args[0].GetType(), extra: &instrExtra{typ2: call.ConvType, pos: call.NamePos}})
 	case CallUnresolved:
 		panic("unresolved call: " + call.Name)
 	default:
 		l.lowerBuiltin(call)
+	}
+}
+
+// isPureZeroFill reports whether e is zeroed() or filled(...) over such
+// expressions, with no side effects or stops.
+func isPureZeroFill(e Expr) bool {
+	for {
+		p, ok := e.(*ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.Inner
+	}
+	call, ok := e.(*CallExpr)
+	if !ok {
+		return false
+	}
+	switch call.Kind {
+	case CallZeroed:
+		return true
+	case CallFilled:
+		return len(call.Args) == 1 && isPureZeroFill(call.Args[0])
+	default:
+		return false
 	}
 }
 
@@ -597,6 +629,12 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	// kind that is not a built-in fails too.
 	if _, ok := builtinTable[call.Kind]; !ok {
 		panic(fmt.Sprintf("unexpected CallKind %d: %s", call.Kind, call.Name))
+	}
+	// An array of length 0 filled with zeroed()/filled(...) holds no elements:
+	// do not build the element value.
+	if call.Kind == CallFilled && (call.Typ.Kind == TyArray || call.Typ.Kind == TySoaArray) && call.Typ.Len == 0 && len(call.Args) == 1 && isPureZeroFill(call.Args[0]) {
+		l.emit(instr{op: opBuiltin, typ: call.Typ, extra: &instrExtra{callKind: CallZeroed, pos: call.NamePos}})
+		return
 	}
 	borrows := 0
 	flag := false
@@ -615,14 +653,14 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 			switch {
 			case p.mode == argMut || isPlace(arg, l.placeVisits):
 				l.lowerPlace(arg)
-				l.emit(instr{op: opPushArgBorrow, typ: p.typ, flag: p.mode == argMut, name: call.Name})
+				l.emit(instr{op: opPushArgBorrow, typ: p.typ, flag: p.mode == argMut, extra: &instrExtra{name: call.Name}})
 				borrows++
 			case p.typ.Kind == TySlice:
 				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefSlice, typ: p.typ, typ2: arg.GetType()})
+				l.emit(instr{op: opPushArgRefSlice, typ: p.typ, extra: &instrExtra{typ2: arg.GetType()}})
 			default:
 				l.lowerExpr(arg)
-				l.emit(instr{op: opPushArgRefVal, typ: p.typ, typ2: arg.GetType()})
+				l.emit(instr{op: opPushArgRefVal, typ: p.typ, extra: &instrExtra{typ2: arg.GetType()}})
 			}
 		default:
 			panic(fmt.Sprintf("unexpected argMode: %d", p.mode))
@@ -632,5 +670,5 @@ func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	if len(call.Args) > 0 {
 		argTyp = call.Args[0].GetType()
 	}
-	l.emit(instr{op: opBuiltin, callKind: call.Kind, typ: call.Typ, typ2: argTyp, pos: call.NamePos, arg: borrows, flag: flag})
+	l.emit(instr{op: opBuiltin, typ: call.Typ, extra: &instrExtra{callKind: call.Kind, typ2: argTyp, pos: call.NamePos}, arg: borrows, flag: flag})
 }

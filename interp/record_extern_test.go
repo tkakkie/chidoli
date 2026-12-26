@@ -452,7 +452,7 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 				{mem: &memObj{buf: bBuf}, off: 0},
 				{ref: &sliceView{mem: &memObj{buf: sBuf}, off: 0, elemType: TypeU8, length: 2}},
 			}
-			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil, DefaultRecordVersion)
+			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, DefaultRecordVersion)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -536,7 +536,7 @@ func TestReplayExternMismatchWritesNothing(t *testing.T) {
 				{ref: &sliceView{mem: &memObj{buf: sBuf}, off: 0, elemType: TypeU8, length: bigLen}},
 				{mem: &memObj{buf: tailBuf}, off: 0},
 			}
-			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, nil, DefaultRecordVersion)
+			rec, err := newRecord(strings.NewReader(testHead+tc.line), testHash, DefaultRecordVersion)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -656,7 +656,7 @@ fn main() {
 		t.Fatal(err)
 	}
 
-	cp := compileSrc(t, src)
+	cp := mustCheck(t, src)
 	// Measure memory allocated by OpenRecord + replay Run.
 	// The line is >16 MiB and each word is 8 MiB; streaming uses a fixed 16 KiB
 	// buffer, so allocations during OpenRecord + Run (excluding the mmap'd
@@ -710,7 +710,7 @@ fn main() {
 }
 `
 	var out strings.Builder
-	stop := Run(compileSrc(t, src), RunOptions{WriteLine: func(b []byte) error {
+	stop := Run(mustCheck(t, src), RunOptions{WriteLine: func(b []byte) error {
 		out.Write(b)
 		return nil
 	}})
@@ -994,11 +994,11 @@ fn main() {
 		t.Run(mode.name, func(t *testing.T) {
 			t.Parallel()
 			srcOK := fmt.Sprintf(tmpl, mode.param, mode.argPref, 6)
-			if stop := Run(compileSrc(t, srcOK), RunOptions{}); stop != nil {
+			if stop := Run(mustCheck(t, srcOK), RunOptions{}); stop != nil {
 				t.Fatalf("down(6) stopped with %s, want nil", place(stop))
 			}
 			srcStop := fmt.Sprintf(tmpl, mode.param, mode.argPref, 7)
-			if stop := Run(compileSrc(t, srcStop), RunOptions{}); place(stop) != "R0401 9:9" {
+			if stop := Run(mustCheck(t, srcStop), RunOptions{}); place(stop) != "R0401 9:9" {
 				t.Fatalf("down(7) stopped with %s, want R0401 9:9", place(stop))
 			}
 		})
@@ -1101,7 +1101,7 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 	t.Run("buffered_no_seek", func(t *testing.T) {
 		t.Parallel()
 		crs := &countingReadSeeker{rs: strings.NewReader(testHead + "call f x0102 = x0a0b\n")}
-		rec, err := newRecord(crs, testHash, nil, DefaultRecordVersion)
+		rec, err := newRecord(crs, testHash, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1122,7 +1122,7 @@ func TestReplayExternBufferedMutNoSeek(t *testing.T) {
 		inHex := strings.Repeat("01", n)
 		outHex := strings.Repeat("02", n)
 		crs := &countingReadSeeker{rs: strings.NewReader(testHead + "call f x" + inHex + " = x" + outHex + "\n")}
-		rec, err := newRecord(crs, testHash, nil, DefaultRecordVersion)
+		rec, err := newRecord(crs, testHash, DefaultRecordVersion)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1218,7 +1218,7 @@ func TestUnwrapSingleChainFromSource(t *testing.T) {
 	}
 	b.WriteString("extern \"touch\" fn touch(x: mut W499)\n\nfn main() {\n}\n")
 
-	cp := compileSrc(t, b.String())
+	cp := mustCheck(t, b.String())
 	var mid, outer *Type
 	for _, sd := range cp.Program.Structs {
 		switch sd.Name {
@@ -1313,7 +1313,7 @@ func TestReplayExternWrongDigits(t *testing.T) {
 			run := func(line string) *StopError {
 				copy(buf, in)
 				slots := []localSlot{{ref: &sliceView{mem: &memObj{buf: buf}, off: 0, elemType: TypeU8, length: int64(tc.n)}}}
-				rec, err := newRecord(strings.NewReader(line), testHash, nil, DefaultRecordVersion)
+				rec, err := newRecord(strings.NewReader(line), testHash, DefaultRecordVersion)
 				if err != nil {
 					t.Fatal(err)
 				}
