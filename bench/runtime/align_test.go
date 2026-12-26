@@ -472,6 +472,77 @@ exit "${FAKE_EXIT:-0}"
 			t.Fatalf("exit code = %d, want 13", code)
 		}
 	})
+
+	t.Run("skips linked c files and shifts program c", func(t *testing.T) {
+		linkA := filepath.Join(base, "link dir with space", "helper a.c")
+		linkB := filepath.Join(base, "link dir with space", "draw[1].c")
+		linkWrapper, err := writeCCWrapper(scriptDir, fakeCC, padHdr, 32, linkA, linkB)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runLinkWrapper := func(args ...string) ([]string, int) {
+			t.Helper()
+			cmd := exec.Command(linkWrapper, args...)
+			cmd.Env = withEnv(os.Environ(), "FAKE_EXIT", "0")
+			out, err := cmd.CombinedOutput()
+			code := 0
+			if err != nil {
+				var ee *exec.ExitError
+				if !errors.As(err, &ee) {
+					t.Fatalf("run link wrapper: %v", err)
+				}
+				code = ee.ExitCode()
+			}
+			raw := strings.TrimSuffix(string(out), "\n")
+			if raw == "" {
+				return nil, code
+			}
+			return strings.Split(raw, "\n"), code
+		}
+
+		// Linked C file with spaces is built without -include padHdr.
+		got, code := runLinkWrapper("-std=c11", "-O2", "-c", linkA, "-o", filepath.Join(base, "0.o"))
+		if code != 0 {
+			t.Fatalf("linkA exit code = %d, want 0", code)
+		}
+		want := []string{"ARG:-std=c11", "ARG:-O2", "ARG:-c", "ARG:" + linkA, "ARG:-o", "ARG:" + filepath.Join(base, "0.o")}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("linkA args:\n got %q\nwant %q", got, want)
+		}
+
+		// Linked C file with glob metacharacters in name is matched literally.
+		got, code = runLinkWrapper("-c", linkB, "-o", filepath.Join(base, "1.o"))
+		if code != 0 {
+			t.Fatalf("linkB exit code = %d, want 0", code)
+		}
+		want = []string{"ARG:-c", "ARG:" + linkB, "ARG:-o", "ARG:" + filepath.Join(base, "1.o")}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("linkB args:\n got %q\nwant %q", got, want)
+		}
+
+		// Program C file still receives -include padHdr.
+		progC := filepath.Join(base, "program.c")
+		got, code = runLinkWrapper("-std=c11", "-O2", "-c", progC, "-o", filepath.Join(base, "generated.o"))
+		if code != 0 {
+			t.Fatalf("progC exit code = %d, want 0", code)
+		}
+		want = []string{"ARG:-include", "ARG:" + padHdr, "ARG:-std=c11", "ARG:-O2", "ARG:-c", "ARG:" + progC, "ARG:-o", "ARG:" + filepath.Join(base, "generated.o")}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("progC args:\n got %q\nwant %q", got, want)
+		}
+
+		// Final link step with .o files is unchanged.
+		genO := filepath.Join(base, "generated.o")
+		linkO := filepath.Join(base, "0.o")
+		got, code = runLinkWrapper(genO, linkO, "-o", filepath.Join(base, "prog"))
+		if code != 0 {
+			t.Fatalf("link exit code = %d, want 0", code)
+		}
+		want = []string{"ARG:" + genO, "ARG:" + linkO, "ARG:-o", "ARG:" + filepath.Join(base, "prog")}
+		if strings.Join(got, "|") != strings.Join(want, "|") {
+			t.Fatalf("link args:\n got %q\nwant %q", got, want)
+		}
+	})
 }
 
 func elfFuncSym(name string, sect elf.SectionIndex, addr uint64) elf.Symbol {

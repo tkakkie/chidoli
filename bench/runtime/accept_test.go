@@ -285,6 +285,7 @@ func TestParseArgs(t *testing.T) {
 		{"default", nil, cliConfig{runs: 1}},
 		{"runs", []string{"-runs", "3"}, cliConfig{runs: 3}},
 		{"accept", []string{"-accept"}, cliConfig{runs: defaultRuns, accept: true}},
+		{"only", []string{"-only", "sprites"}, cliConfig{runs: 1, only: "sprites"}},
 		{"ratios-out", []string{"-ratios-out", "/tmp/r.json"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json"}},
 		{"offset", []string{"-ratios-out", "/tmp/r.json", "-offset", "2"}, cliConfig{runs: defaultRuns, ratiosOut: "/tmp/r.json", offset: 2}},
 	}
@@ -307,6 +308,7 @@ func TestParseArgs(t *testing.T) {
 		{"accept with runs default", []string{"-accept", "-runs", "2"}},
 		{"accept with runs other", []string{"-accept", "-runs", "3"}},
 		{"accept with ratios-out", []string{"-accept", "-ratios-out", "/tmp/r.json"}},
+		{"accept with only", []string{"-accept", "-only", "sprites"}},
 		{"accept with offset", []string{"-accept", "-offset", "1"}},
 		{"runs zero", []string{"-runs", "0"}},
 		{"runs negative", []string{"-runs", "-2"}},
@@ -1056,6 +1058,15 @@ func TestMainAcceptExit(t *testing.T) {
 	}
 }
 
+func TestSelectWorkloads(t *testing.T) {
+	if all, err := selectWorkloads(""); err != nil || len(all) != len(defaultWorkloads) {
+		t.Errorf("no name: %d workloads, %v", len(all), err)
+	}
+	if one, err := selectWorkloads("sprites"); err != nil || len(one) != 1 || one[0].name != "sprites" {
+		t.Errorf("sprites: %v, %v", one, err)
+	}
+}
+
 func TestMainArgs(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -1078,6 +1089,12 @@ func TestMainArgs(t *testing.T) {
 			args:       []string{"-nonsense"},
 			wantCode:   2,
 			wantStderr: []string{"-nonsense", usageLine},
+		},
+		{
+			name:       "unknown workload",
+			args:       []string{"-only", "nonsense"},
+			wantCode:   2,
+			wantStderr: []string{`unknown workload "nonsense"`},
 		},
 		{
 			name:       "help flag",

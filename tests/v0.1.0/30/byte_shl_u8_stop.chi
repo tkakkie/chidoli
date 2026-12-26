@@ -1,0 +1,5 @@
+// rule: 30.2, 10.1, 31.3
+// expect: stop R0103 line 4 column 11
+fn main() {
+    print(wrapping_shl(u8(1), 'a' - 'Y'))
+}

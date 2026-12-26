@@ -38,7 +38,7 @@ static const char *chd_value(void) {
     for (size_t i = 0; i <= 20; ++i) {
         int c = chd_next();
         if (c == EOF) chd_bad_call();
-        /* CHD_MORE_RESULTS */if (c == '\n') { chd_text[i] = 0; return chd_text; }
+/* CHD_MORE_RESULTS */if (c == '\n') { chd_text[i] = 0; return chd_text; }
         chd_text[i] = (char)c;
     }
     chd_bad_call();

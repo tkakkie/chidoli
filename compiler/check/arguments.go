@@ -8,6 +8,25 @@ var anyMap = &checkedType{kind: mapKind}
 var anyPoolOrMap = &checkedType{kind: poolKind}
 var anyListOrMap = &checkedType{kind: listKind}
 
+type sliceArgument uint8
+
+const (
+	noSliceArgument sliceArgument = iota
+	plainSliceArgument
+	unknownSliceArgument
+	mutableKeysArgument
+)
+
+func sliceArgumentFor(want *checkedType) sliceArgument {
+	if want == unknown {
+		return unknownSliceArgument
+	}
+	if want != nil && want.kind == sliceKind && !want.columns {
+		return plainSliceArgument
+	}
+	return noSliceArgument
+}
+
 func (c *checker) uncheckedArguments(n *ast.Call) {
 	for _, arg := range n.Args {
 		c.uncheckedArgument(arg)
@@ -16,7 +35,7 @@ func (c *checker) uncheckedArguments(n *ast.Call) {
 
 func (c *checker) uncheckedArgument(arg ast.Argument) {
 	if arg.Mut.Line != 0 {
-		c.mutArgumentPlace(arg.Value, unknown, true, unknown)
+		c.mutArgumentPlace(arg.Value, unknown, unknownSliceArgument)
 	} else {
 		c.expr(arg.Value, unknown)
 	}
@@ -39,7 +58,7 @@ func (c *checker) argumentMode(arg ast.Argument, mutable bool) bool {
 	// The wrong marker supplies no expected type or mutable target (6.20).
 	// Still check the expression, allowing rows as with an unknown borrow type.
 	if _, field := ungroup(arg.Value).(*ast.Field); field {
-		c.accessBase(arg.Value, nil, true, unknown)
+		c.accessBase(arg.Value, nil, unknownSliceArgument)
 	} else {
 		c.expr(arg.Value, unknown)
 	}
@@ -85,7 +104,7 @@ func (c *checker) recordBorrow(arg ast.Argument) {
 	c.body.expression(ungroup(arg.Value)).borrowed = true
 }
 
-func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows bool, columnWant *checkedType) expression {
+func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, sliceArg sliceArgument) expression {
 	// None has the syntax of a place, but its type comes from the parameter.
 	if name, ok := ungroup(node).(*ast.Name); ok && name.Ref.Text == "None" {
 		// Leave comparison to borrowType. An unknown length can make
@@ -93,12 +112,13 @@ func (c *checker) mutArgumentPlace(node ast.Expr, want *checkedType, allowRows b
 		return c.recordBodyExpr(name, c.exprType(node, want))
 	}
 	at := node.Position()
-	// A whole keys argument is subject to the read-only rule even
-	// when the mutable parameter is not a slice (25.2).
-	if field, ok := ungroup(node).(*ast.Field); ok && field.Name.Text == "keys" {
-		allowRows = true
+	// For a whole map keys argument, check the read-only rule (25.2)
+	// even without a slice parameter. A column named keys still
+	// requires a slice parameter.
+	if field, ok := ungroup(node).(*ast.Field); ok && field.Name.Text == "keys" && sliceArg == noSliceArgument {
+		sliceArg = mutableKeysArgument
 	}
-	place := c.accessBase(node, &at, allowRows, columnWant)
+	place := c.accessBase(node, &at, sliceArg)
 	// A mutable borrow of the entire list invalidates each enclosing proof
 	// that captured its length, even if it is borrowed as a slice.
 	if _, named := ungroup(node).(*ast.Name); named && place.local != nil && place.typ.kind == listKind {
@@ -113,7 +133,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	}
 	node := arg.Value
 	if mutable {
-		place := c.mutArgumentPlace(node, mutExpected, want.kind == sliceKind && !want.columns || want == unknown, want)
+		place := c.mutArgumentPlace(node, mutExpected, sliceArgumentFor(want))
 		result := c.borrowType(node, place, want)
 		if !c.mutableArgument(node, place) {
 			return invalid()
@@ -129,7 +149,7 @@ func (c *checker) checkBorrow(arg ast.Argument, want, mutExpected *checkedType, 
 	}
 	var e expression
 	if _, field := ungroup(node).(*ast.Field); field && want.kind == sliceKind && !want.columns {
-		e = c.accessBase(node, nil, true, want)
+		e = c.accessBase(node, nil, plainSliceArgument)
 	} else if want == anyPool || want == anyPoolOrMap {
 		e = c.exprType(node, nil)
 	} else {
@@ -209,7 +229,7 @@ func (c *checker) borrowType(node ast.Expr, e expression, want *checkedType) exp
 }
 
 // A column only has a slice type while checking a whole slice argument.
-func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, want *checkedType) expression {
+func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, sliceArg sliceArgument) expression {
 	elem := base.typ.elem
 	member, found := c.fieldIndex[elem.record][n.Name.Text]
 	if !found || !base.place() {
@@ -217,10 +237,10 @@ func (c *checker) columnField(n *ast.Field, base expression, next ast.Expr, want
 		return invalid()
 	}
 	if next == nil {
-		if want == unknown {
+		if sliceArg == unknownSliceArgument {
 			return invalid()
 		}
-		if want != nil && want.kind == sliceKind && !want.columns {
+		if sliceArg == plainSliceArgument {
 			if elem.generic != nil && !c.lookInto(elem, n.Name.Position) {
 				return invalid()
 			}

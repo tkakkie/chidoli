@@ -57,7 +57,8 @@ func TestRuntimeParts(t *testing.T) {
 		{"record_external", scalar, "abi_trace.c", "trace.c record.c " + record},
 		{"replay_external", scalar, "abi_trace.c", "trace.c replay.c " + replay},
 		{"record_resource", resource, "abi_trace.c resource_bytes.c", "trace.c record.c resource_bytes.c resource_record.c " + record},
-		{"replay_resource", resource, "abi_trace.c resource_bytes.c", "trace.c replay.c resource_bytes.c resource_replay.c " + replay},
+		{"replay_resource", resource, "abi_trace.c resource_bytes.c resource_replay_decls.c",
+			"trace.c replay.c replay_more.c replay.c resource_bytes.c resource_replay.c " + replay},
 	} {
 		wantBefore := strings.Fields("preamble.c abi.c " + tc.before)
 		wantAfter := strings.Fields("preamble.c " + tc.after)
