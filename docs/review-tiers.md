@@ -219,6 +219,9 @@ it.
   worth their cost (#905).
 - CI time of completed, not skipped tests, first job's start to last's end,
   against [Keeping CI fast](workflow.md#keeping-ci-fast).
+- Exceptions the maintainer granted: any use outside their scope or after
+  expiry. Before applying one, every session checks its scope and end
+  condition against the pull request (#923).
 
 Only the App's and Copilot's comments are read.
 Missing data is reported as missing, not estimated.
