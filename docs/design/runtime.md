@@ -53,8 +53,9 @@ design.
 
 `return`, `break`, `continue` and `?` cannot appear inside `defer`, because
 they would override an early return or error propagation already in
-progress. Since v0.0.6, a resource used by a `defer`
-cannot be moved from the point of registration to the end of the block.
+progress. Since v0.0.6, a resource that a `defer` names
+cannot be moved by anything after it in the block; the `defer` itself may move
+it, when the block is left (26.6).
 
 A variable read by `defer` must be initialized at the point of registration.
 
@@ -62,8 +63,10 @@ A variable read by `defer` must be initialized at the point of registration.
 
 Even without a GC, reallocation, page faults and lock contention cause
 variation. Frame memory is allocated up front and reused. Since v0.0.7 the
-mark `@noalloc` before a function forbids allocation in it and in everything
-it calls (section 29 of the specification).
+mark `@noalloc` before a function forbids taking memory from the system or an
+arena, in it and in everything it calls. For a C function the mark is a promise
+that nothing checks. The stack, and what the runtime needs for `print`, a stop
+or a record, do not count (29.2 to 29.5).
 
 ## Handles and pools
 

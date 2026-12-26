@@ -32,11 +32,12 @@ assuming that everything in 1.2 is correct:
   code 101); the C relies only on what 14.1 allows. This is the meaning of
   "memory safe" in [safety.md](safety.md).
 - **Views cannot escape** their arena or outlive what they view, and a place
-  passed as `mut` is used nowhere else in the same statement, nor any place
+  passed as `mut` or given away with `move` is used nowhere else in the same statement, nor any place
   that overlaps it, its own indices included (8.7; [safety.md](safety.md)).
 - **No value is read before it has one** (section 8).
-- **A handle finds its own element or none.** Its pool, slot and generation are
-  checked at each use, and a stale one gives `None` (5.17, 10.10).
+- **A handle finds its own element or none.** `get`, `set` and `remove` check its
+  pool, slot and generation and give `None` for a stale one; pool ids are never
+  used again, nor is a slot whose generations have run out (5.17, 10.10).
 - **The run-time checks of 11.2** stop the program where an integer
   operation would overflow, divide by zero or shift too far, a conversion to
   an integer type has no value of that type (6.14: an integer out of range, or
@@ -63,12 +64,17 @@ assuming that everything in 1.2 is correct:
 With external functions, whether from the C library or from files of `--link`,
 and with any C of `--link` at all (which can run before `main`, on other
 threads or at exit), every guarantee above holds only if that C keeps to
-10.9 and, for the pointers it gets and the resources it gives, to 27.3. It is
-outside every rule of Chidoli; a build only checks that each
-declared external function exists (19.3). A replay compiles and links no file
+10.9 and 27.3: it uses a pointer only during the call, writes only through those
+of `mut` arguments, and returns resources that are new and stay valid until they
+are moved to C. It is outside every rule of Chidoli; a build only checks that
+each declared external function exists (19.3), not its types, which
+`check --c-header` writes out for C to compare (27.6). A replay compiles and links no file
 of `--link` and calls no external function (18.1): it gives the recorded
 results, and reproduces the output of `print`, the exit code and the stop of
 the recorded run under the conditions of 18.5.
+
+A function marked `@noalloc` takes no memory while it runs, within 29.5; for a C
+function the mark is a promise that nothing checks.
 
 Not claimed: anything about time, memory use beyond the budgets of section
 11, side channels, or what external functions write or do themselves.
@@ -93,9 +99,12 @@ second implementation that the tests compare the compiler with.
 ### 1.3 Outside these guarantees
 
 - **External functions and files of `--link`** (above). The compiler follows
-  each resource, so that it is ended once and not used afterwards (section 26);
-  what its address means is up to the C.
-- **A record given to `--replay`** decides what the program sees. Before the
+  each resource, so that it is ended once and not used afterwards (section 26),
+  except that a stop ends none; what ending one does is up to the C.
+- **A record given to `--replay`** decides what the program sees,
+  also what C wrote through `mut` arguments (27.4). It holds the data passed to
+  and from C, so it can be private, and a changed program may replay it (18.4),
+  so a replay does not show where it comes from. Before the
   build, 18.4 refuses a record whose two first lines are not complete and of
   their form, or with a later complete line not of its form. At a call, a line
   that is missing, incomplete or does not fit stops the program with R0601;
@@ -115,11 +124,13 @@ second implementation that the tests compare the compiler with.
   forever, or with code 2 if the file of `--record` cannot be created or
   emptied after the build (18.1) or the program cannot be started.
 - **Files are written only where the user said:** the executable (`-o`, or
-  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt` (one file, never
-  the modules it imports);
+  the default of 12.2) and the C of `--emit-c`; the source itself with `fmt`, never
+  the modules it imports;
   a record of `--record` (18.1); a temporary directory of `run`, and the copy
   of a record that a replay reads (18.1); and the results directory of 12.9.
-  12.2 refuses a build in which any two of the source, the executable and the
+  `build`, `run` and `check` also read the modules that are imported, following
+  symbolic links (23.2); an output or a record that is one of them is refused
+  (23.14). 12.2 refuses a build in which any two of the source, the executable and the
   C file are the same file, or an output is a file of `--link`, and says what
   overlapping builds may share; 18.1 refuses a record that is the source, a
   file of `--link`, or where standard output or standard error goes; naming one build's output as an input of an
