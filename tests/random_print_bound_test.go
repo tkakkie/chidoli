@@ -151,23 +151,37 @@ func TestRandomPrintHelpersKeepLeaves(t *testing.T) {
 		wide := genType{kind: gkStruct}
 		for _, tc := range []struct {
 			name, helperExpr, inPlace string
-			direct                    int // Leaves that a wide value also prints in place.
+			args                      [2]string // Of the helpers, in the first and the second dump.
+			direct                    int       // Leaves that a wide value also prints in place.
 			emit                      func(g *structGen)
 		}{
-			{"value", "x", "w", 0, func(g *structGen) { g.emitPrintFields("w", wide, "    ") }},
-			{"element of columns", "xs[i]", "c[2]", 0, func(g *structGen) { g.emitPrintSoaElem("c", "2", wide, "    ") }},
-			{"all of columns", "xs[i]", "c[v1]", 3, func(g *structGen) { g.emitPrintAll("c", wide, true, "    ") }},
-			{"all of a slice", "x", "c[v1]", 0, func(g *structGen) { g.emitPrintAll("c", wide, false, "    ") }},
+			{"value", "x", "w", [2]string{"w", "w"}, 0, func(g *structGen) { g.emitPrintFields("w", wide, "    ") }},
+			{"element of columns", "xs[i]", "c[2]", [2]string{"c, 2", "c, 2"}, 0, func(g *structGen) { g.emitPrintSoaElem("c", "2", wide, "    ") }},
+			{"all of columns", "xs[i]", "c[v1]", [2]string{"c, v1", "c, v2"}, 3, func(g *structGen) { g.emitPrintAll("c", wide, true, "    ") }},
+			{"all of a slice", "x", "c[v1]", [2]string{"c[v1]", "c[v2]"}, 0, func(g *structGen) { g.emitPrintAll("c", wide, false, "    ") }},
 		} {
 			g := &structGen{structs: []genStruct{{"W", fields}}}
 			tc.emit(g)
 			body, helpers := g.buf.String(), g.printHelpers.String()
+			g.buf.Reset()
+			tc.emit(g)
+			if g.printHelpers.String() != helpers {
+				t.Errorf("%s, %d leaves: the second dump adds helpers", tc.name, leaves)
+			}
+			bodies := [2]string{body, g.buf.String()}
 			expr, src, direct := tc.inPlace, body, 0
 			if leaves >= printHelperMin {
 				expr, src, direct = tc.helperExpr, helpers, tc.direct
 				for _, line := range strings.Split(helpers, "\n") {
-					if name, _, ok := strings.Cut(strings.TrimPrefix(line, "fn "), "("); ok && strings.HasPrefix(line, "fn ") && strings.Count(body, name+"(") != 1 {
-						t.Errorf("%s, %d leaves: %s is not called once", tc.name, leaves, name)
+					name, isFn := strings.CutPrefix(line, "fn ")
+					if !isFn {
+						continue
+					}
+					name, _, _ = strings.Cut(name, "(")
+					for i, body := range bodies {
+						if call := name + "(" + tc.args[i] + ")\n"; strings.Count(body, call) != 1 {
+							t.Errorf("%s, %d leaves, dump %d: not one call %s", tc.name, leaves, i+1, call)
+						}
 					}
 				}
 				if n := strings.Count(body, "print("); n != direct {
