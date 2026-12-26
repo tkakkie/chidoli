@@ -57,7 +57,7 @@ fn main() {
     }
     arena storage(1024) {
         var m: Map[u8, i64] = alloc_map(mut storage, 4)
-        put(mut m, 'A', 65)
+        let old = put(mut m, 'A', 65)
         match get(m, 'A') {
             Some(v) {
                 print(v)
