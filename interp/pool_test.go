@@ -781,13 +781,11 @@ func TestSelectMismatchedLiteralsRejected(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 	cp, err := Check(prog)
-	if err != nil {
-		return
+	const wantErr = "unexpected float literal type kind: 3"
+	if err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("Check error = %v, want substring %q", err, wantErr)
 	}
-	stop := Run(cp, RunOptions{VirtualClock: true})
-	if stop == nil || !stop.IsInternal {
-		t.Fatalf("Run succeeded or stopped cleanly (stop=%+v), want check error or internal error", stop)
-	}
+	_ = cp
 }
 
 func TestClosedArenaDropsPoolMemoryDuringRecursion(t *testing.T) {
