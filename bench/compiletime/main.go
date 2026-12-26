@@ -3,8 +3,10 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
+	"io"
 	"math"
 	"math/big"
 	"os"
@@ -23,8 +25,8 @@ import (
 // error starting with wantErr.
 // A zero buildTarget is a build that is reported but binds no target. D26
 // item 3 binds 300 ms to the sample of the version measured only, so the
-// target moves with each version (for v0.0.7 it is on Appendix G) and earlier
-// samples stay recorded without one, as some generated programs do.
+// target moves with each version (for v0.1.0 it is on Appendices H and I) and
+// earlier samples stay recorded without one, as some generated programs do.
 // A workload with measureC is part of item 4.
 type workload struct {
 	name, dir, group string
@@ -78,6 +80,7 @@ func buildWorkloads() []*workload {
 	appC := mk("Appendix C", "appc.chi", "", true, gen.AppendixC())
 	appC.link = gen.AppendixCLink()
 	appF := mkMulti("Appendix F", "appf", "", true, gen.AppendixF(), gen.AppendixFLink(), "level.c")
+	appH := mkMulti("Appendices H and I", "apph", "", true, gen.AppendixH(), gen.AppendixHLink(), "screen.c")
 	mod10k := mkMulti("Modules 10,000", "mod10k", "", true, gen.Modules(10000), gen.ModulesLink(), "vault.c")
 	lateSrc := gen.LateError(10000)
 	late := timed(mk("LateError 10,000", "late10k.chi", "", false, lateSrc), "2b: 10,000-line late error", target2b)
@@ -90,8 +93,9 @@ func buildWorkloads() []*workload {
 		timed(mk("Appendix D", "appd.chi", "", true, gen.AppendixD()), "3: Build Appendix D", 0),
 		timed(mk("Appendix E", "appe.chi", "", true, gen.AppendixE()), "3: Build Appendix E", 0),
 		timed(appF, "3: Build Appendix F", 0),
+		timed(mk("Appendix G", "appg.chi", "", true, gen.AppendixG()), "3: Build Appendix G", 0),
 		// The 300 ms sample target (D26, 3) moves with each version.
-		timed(mk("Appendix G", "appg.chi", "", true, gen.AppendixG()), "3: Build Appendix G", target3Sample),
+		timed(appH, "3: Build Appendices H and I", target3Sample),
 		timed(mk("Program 1,000", "p1k.chi", "prog", true, gen.Program(1000)), "3: Build 1,000 lines", target3_1k),
 		timed(mk("Program 5,000", "p5k.chi", "prog", true, gen.Program(5000)), "3: Build 5,000 lines", 0),
 		timed(mk("Program 10,000", "p10k.chi", "prog", true, gen.Program(10000)), "3: Build 10,000 lines", target3_10k),
@@ -519,7 +523,7 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		}
 	}
 
-	printReport(reportData{
+	if err := printReport(os.Stdout, reportData{
 		runs:               cfg.runs,
 		calDur:             calDur,
 		factor:             factor,
@@ -530,65 +534,70 @@ func runAll(cfg config, prevPaths []string) (int, error) {
 		hasPrevious:        len(prevPaths) == 2,
 		missedThree:        missedThree,
 		confirmOnReference: confirmOnRef,
-	})
+	}); err != nil {
+		return 2, fmt.Errorf("write report: %w", err)
+	}
 	return outcome.exitCode(missed), nil
 }
 
-func printReport(rd reportData) {
+func printReport(w io.Writer, rd reportData) error {
+	var buf bytes.Buffer
 	cc := benchutil.CCompiler()
-	fmt.Printf("# Chidoli Compile-Time Benchmark Report\n\n")
+	fmt.Fprintf(&buf, "# Chidoli Compile-Time Benchmark Report\n\n")
 	calLine := fmtDur(rd.calDur)
 	if rd.scaled {
 		calLine = fmt.Sprintf("%s (factor %.2fx, targets scaled)", calLine, rd.factor)
 	}
-	fmt.Printf("- Date: %s\n- OS/Arch: %s/%s\n- CPU: %s (%d logical CPUs)\n- Go: %s\n- C compiler: %s\n- Runs: 1 warm-up + %d timed\n- Calibration: %s\n\n",
+	fmt.Fprintf(&buf, "- Date: %s\n- OS/Arch: %s/%s\n- CPU: %s (%d logical CPUs)\n- Go: %s\n- C compiler: %s\n- Runs: 1 warm-up + %d timed\n- Calibration: %s\n\n",
 		time.Now().Format(time.RFC3339), runtime.GOOS, runtime.GOARCH, benchutil.CPUModel(), runtime.NumCPU(),
 		benchutil.CmdFirstLine("go", "version"), benchutil.CmdFirstLine(cc, "--version"), rd.runs, calLine)
-	fmt.Println("## Workloads\n\n| Workload | Lines | Bytes | Tokens (approx) |\n| --- | ---: | ---: | ---: |")
-	for _, w := range rd.workloads {
-		fmt.Printf("| %s | %d | %d | %d |\n", w.name, w.stats.Lines, w.stats.Bytes, w.stats.Tokens)
+	fmt.Fprintln(&buf, "## Workloads\n\n| Workload | Lines | Bytes | Tokens (approx) |\n| --- | ---: | ---: | ---: |")
+	for _, wl := range rd.workloads {
+		fmt.Fprintf(&buf, "| %s | %d | %d | %d |\n", wl.name, wl.stats.Lines, wl.stats.Bytes, wl.stats.Tokens)
 	}
-	fmt.Println("\n## Results\n\n| Item | Median | IQR | Target | Status |\n| --- | ---: | ---: | ---: | --- |")
+	fmt.Fprintln(&buf, "\n## Results\n\n| Item | Median | IQR | Target | Status |\n| --- | ---: | ---: | ---: | --- |")
 	for _, r := range rd.rows {
-		fmt.Printf("| %s | %s | %s | %s | %s |\n", r.item, r.median, r.iqr, r.target, r.status)
+		fmt.Fprintf(&buf, "| %s | %s | %s | %s | %s |\n", r.item, r.median, r.iqr, r.target, r.status)
 	}
 	if len(rd.cmpRows) > 0 {
-		fmt.Println("\n## Comparison\n\n| Item | Baseline median | Current median | Change | Larger IQR | Result |\n| --- | ---: | ---: | ---: | ---: | --- |")
+		fmt.Fprintln(&buf, "\n## Comparison\n\n| Item | Baseline median | Current median | Change | Larger IQR | Result |\n| --- | ---: | ---: | ---: | ---: | --- |")
 		for _, c := range rd.cmpRows {
 			fmtV := fmtDurNS
 			if c.bytes {
 				fmtV = fmtBytes
 			}
 			if !c.hasBase {
-				fmt.Printf("| %s | - | %s | - | - | %s |\n", c.item, fmtV(c.cur.med), c.result)
+				fmt.Fprintf(&buf, "| %s | - | %s | - | - | %s |\n", c.item, fmtV(c.cur.med), c.result)
 				continue
 			}
 			pct := 0.0
 			if c.base.med > 0 {
 				pct = 100 * (c.cur.med - c.base.med) / c.base.med
 			}
-			fmt.Printf("| %s | %s | %s | %+.1f%% | %s | %s |\n",
+			fmt.Fprintf(&buf, "| %s | %s | %s | %+.1f%% | %s | %s |\n",
 				c.item, fmtV(c.base.med), fmtV(c.cur.med), pct, fmtV(maxFloat(c.base.iqr, c.cur.iqr)), c.result)
 		}
 	}
 	if rd.hasPrevious {
-		fmt.Print("\n## Missed three runs in a row\n\n")
+		fmt.Fprint(&buf, "\n## Missed three runs in a row\n\n")
 		if len(rd.missedThree) == 0 {
-			fmt.Println("None.")
+			fmt.Fprintln(&buf, "None.")
 		} else {
 			for _, name := range rd.missedThree {
-				fmt.Printf("- %s\n", name)
+				fmt.Fprintf(&buf, "- %s\n", name)
 			}
 		}
-		fmt.Print("\n## Missed three runs in a row on a shared runner; to be checked on the reference machine\n\n")
+		fmt.Fprint(&buf, "\n## Missed three runs in a row on a shared runner; to be checked on the reference machine\n\n")
 		if len(rd.confirmOnReference) == 0 {
-			fmt.Println("None.")
+			fmt.Fprintln(&buf, "None.")
 		} else {
 			for _, name := range rd.confirmOnReference {
-				fmt.Printf("- %s\n", name)
+				fmt.Fprintf(&buf, "- %s\n", name)
 			}
 		}
 	}
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 func fmtDur(d time.Duration) string {

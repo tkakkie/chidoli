@@ -266,6 +266,12 @@ func TestValidateConfig(t *testing.T) {
 	if _, err := validateConfig(config{runs: 0}, 0); err == nil {
 		t.Fatal("expected error for runs=0")
 	}
+	if _, err := validateConfig(config{runs: maxRuns}, 0); err != nil {
+		t.Fatalf("unexpected error for runs=%d: %v", maxRuns, err)
+	}
+	if _, err := validateConfig(config{runs: maxRuns + 1}, 0); err == nil {
+		t.Fatalf("expected error for runs=%d", maxRuns+1)
+	}
 	if _, err := validateConfig(config{runs: 5, scale: true}, 0); err == nil {
 		t.Fatal("expected error for -scale with zero referenceCalibration")
 	}
@@ -827,5 +833,25 @@ func TestComparisonOutcome(t *testing.T) {
 	var o comparisonOutcome
 	if err := o.add(false, other); !errors.Is(err, other) || o.measurementFailed {
 		t.Errorf("add(other error) = %v, failed = %v, want the error itself and false", err, o.measurementFailed)
+	}
+}
+
+type failingWriter struct {
+	err error
+}
+
+func (f failingWriter) Write([]byte) (int, error) {
+	return 0, f.err
+}
+
+func TestPrintReportWriteError(t *testing.T) {
+	wantErr := errors.New("disk full")
+	rd := reportData{
+		runs:   5,
+		calDur: 150 * time.Millisecond,
+		rows:   []row{{"2a: Start-up (lexical error)", "5.0ms", "0.1ms", "20.0ms", "pass"}},
+	}
+	if err := printReport(failingWriter{err: wantErr}, rd); !errors.Is(err, wantErr) {
+		t.Fatalf("printReport error = %v, want %v", err, wantErr)
 	}
 }

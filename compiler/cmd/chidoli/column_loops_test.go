@@ -159,8 +159,6 @@ fn main() {}
 `)
 }
 
-// Clang warns when it does not follow the pragma of 21.9, here because of the
-// sanitizer or of the copy of a large element. The build must stay silent.
 func TestColumnLoopBuildIsSilent(t *testing.T) {
 	var fields strings.Builder
 	for i := range 17 {
@@ -193,5 +191,62 @@ fn main() {
 		if code := recoverInternal(&stderr, func() int { return run(args, &stderr) }); code != 0 || stderr.Len() != 0 {
 			t.Errorf("build %v exited %d: %s", flags, code, stderr.String())
 		}
+	}
+}
+
+// Rule 21.9. Each generic use needs its own loop function, with the range
+// start, both captures, and all columns of the swizzle passed to it.
+func TestColumnLoopGenericUpdates(t *testing.T) {
+	runProgram(t, `fn step[T](ps: mut soa []Vec4, v: ref T, n: i64, by: f32, up: f32) {
+    for i in 1..n {
+        ps[i].x = ps[i].wz.x * by - up
+    }
+}
+
+fn main() {
+    var ds: soa [21]Vec4 = filled(Vec4{x: 1.0, y: 2.0, z: 3.0, w: 7.0})
+    step(mut ds, 1, 21, 2.0, 0.5)
+    step(mut ds, true, 20, 3.0, 0.5)
+    for i in 0..21 {
+        print(ds[i].x)
+    }
+}
+`, "1\n"+strings.Repeat("20.5\n", 19)+"13.5\n", "", "--no-cache")
+}
+
+func TestColumnLoopOptimizedUpdates(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields, initial, body, want string
+		size                              int
+	}{
+		{"scalar and nested updates", "", "",
+			"ps[i].v.y += 1.0\n        ps[i].a += 1.0\n        ps[i].v.x += ps[i].v.y",
+			"assert(ps[i].a == 3.0 and ps[i].v.x == 8.0 and ps[i].v.y == 5.0)", 16},
+		{"snapshot and nested updates", "    b: f32\n", ", b: 5.0",
+			"let old = ps[i].v\n        ps[i].v = Vec2{x: old.y, y: old.x}\n        ps[i].b *= 3.0\n        ps[i].v.x -= ps[i].v.y",
+			"assert(ps[i].v.x == 1.0 and ps[i].v.y == 3.0 and ps[i].b == 15.0)", 19},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runProgram(t, fmt.Sprintf(`struct P {
+    a: f32
+    v: Vec2
+%s}
+
+fn step(ps: mut soa []P, n: i64) {
+    for i in 0..n {
+        %s
+    }
+}
+
+fn main() {
+    var ps: soa [%d]P = filled(P{a: 2.0, v: Vec2{x: 3.0, y: 4.0}%s})
+    let n = ps.len
+    step(mut ps, n)
+    for i in 0..ps.len {
+        %s
+    }
+}
+`, tc.fields, tc.body, tc.size, tc.initial, tc.want), "", "", "--no-cache")
+		})
 	}
 }

@@ -151,12 +151,19 @@ static void *bench_main(void *arg) {
     Arena mem = {buf, cap_bytes, 0};
     ParticleCols ps = alloc_zeroed_particles(&mem, COUNT);
 
-    ParticleOffsets o = particle_offsets(ps.len);
-    Vec2 *pos_c = (Vec2 *)(void *)(ps.p + o.pos);
-    Vec2 *vel_c = (Vec2 *)(void *)(ps.p + o.vel);
-    float *mass_c = (float *)(void *)(ps.p + o.mass);
-    uint8_t *kind_c = (uint8_t *)(void *)(ps.p + o.kind);
-    int64_t *tag_c = (int64_t *)(void *)(ps.p + o.tag);
+    Vec2 *pos_c = NULL;
+    Vec2 *vel_c = NULL;
+    float *mass_c = NULL;
+    uint8_t *kind_c = NULL;
+    int64_t *tag_c = NULL;
+    if (ps.len > 0) {
+        ParticleOffsets o = particle_offsets(ps.len);
+        pos_c = (Vec2 *)(void *)(ps.p + o.pos);
+        vel_c = (Vec2 *)(void *)(ps.p + o.vel);
+        mass_c = (float *)(void *)(ps.p + o.mass);
+        kind_c = (uint8_t *)(void *)(ps.p + o.kind);
+        tag_c = (int64_t *)(void *)(ps.p + o.tag);
+    }
 
     int64_t bias = clock_ns() < 0 ? 1 : 0;
     for (int64_t i = 0; i < ps.len; i++) {

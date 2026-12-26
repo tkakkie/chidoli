@@ -77,6 +77,9 @@ func TestLineCountsAndLimits(t *testing.T) {
 		checkCanonicalLayout(t, "AppendixF/"+f.Name, f.Src)
 	}
 	checkCanonicalLayout(t, "AppendixG", AppendixG())
+	for _, f := range AppendixH() {
+		checkCanonicalLayout(t, "AppendixH/"+f.Name, f.Src)
+	}
 
 	for _, n := range []int{200, 1000} {
 		src := Lanes(n)
@@ -273,6 +276,51 @@ func TestAppendixGMatchesSpec(t *testing.T) {
 	}
 }
 
+// TestAppendixHMatchesSpec checks that the sample of v0.1.0 and its C file are
+// the code blocks of Appendices H (level.chi, game.chi) and I (draw.chi,
+// main.chi, screen.c).
+func TestAppendixHMatchesSpec(t *testing.T) {
+	specH := filepath.Join("..", "..", "spec", "v0.1.0", "appendix-h-game-sample.md")
+	blocksH := fencedBlocks(t, specH)
+	if len(blocksH) != 2 {
+		t.Fatalf("%s: %d code blocks, want 2", specH, len(blocksH))
+	}
+	specI := filepath.Join("..", "..", "spec", "v0.1.0", "appendix-i-game-sample-screen.md")
+	blocksI := fencedBlocks(t, specI)
+	if len(blocksI) != 3 {
+		t.Fatalf("%s: %d code blocks, want 3", specI, len(blocksI))
+	}
+	files := AppendixH()
+	if len(files) != 4 {
+		t.Fatalf("AppendixH() returned %d files, want 4", len(files))
+	}
+	if files[0].Name != "main.chi" {
+		t.Fatalf("AppendixH()[0].Name = %q, want main.chi", files[0].Name)
+	}
+	byName := map[string][]byte{}
+	for _, f := range files {
+		byName[f.Name] = f.Src
+	}
+	wantFiles := []struct {
+		name  string
+		spec  string
+		block []byte
+	}{
+		{"level.chi", specH, blocksH[0]},
+		{"game.chi", specH, blocksH[1]},
+		{"draw.chi", specI, blocksI[0]},
+		{"main.chi", specI, blocksI[1]},
+	}
+	for _, tc := range wantFiles {
+		if !bytes.Equal(byName[tc.name], tc.block) {
+			t.Fatalf("AppendixH() %s differs from %s", tc.name, tc.spec)
+		}
+	}
+	if !bytes.Equal(AppendixHLink(), blocksI[2]) {
+		t.Fatalf("AppendixHLink() differs from third code block in %s", specI)
+	}
+}
+
 func TestLateError4KeepsTotalDecl(t *testing.T) {
 	src := string(LateError(4))
 	want := "fn main() {\n    var total: i64 = true\n    print(total)\n}\n"
@@ -352,6 +400,9 @@ func checkCanonicalLayout(t *testing.T, name string, src []byte) {
 		effectiveDepth := depth
 		if strings.HasPrefix(trimmed, "}") || strings.HasPrefix(trimmed, "]") {
 			effectiveDepth--
+		}
+		if i > 0 && strings.HasSuffix(lines[i-1], " or") {
+			effectiveDepth++
 		}
 		if indent != effectiveDepth*4 {
 			t.Errorf("%s:%d: indent %d, want %d (%q)", name, lineNo, indent, effectiveDepth*4, line)
@@ -478,14 +529,15 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 	valid := []struct {
 		name string
 		src  []byte
+		want string
 	}{
-		{"appendix_a.chi", AppendixA()},
-		{"appendix_b.chi", AppendixB()},
-		{"p1k.chi", Program(1000)},
-		{"p5k.chi", Program(5000)},
-		{"p10k.chi", Program(10000)},
-		{"lf300.chi", LongFunction(300)},
-		{"lf3000.chi", LongFunction(3000)},
+		{"appendix_a.chi", AppendixA(), "799.200378\n"},
+		{"appendix_b.chi", AppendixB(), "mean velocity at the start\n-0.0299999993\n0\nmean velocity after 100 steps\n-0.0358538516\n0.0204267167\n"},
+		{"p1k.chi", Program(1000), "24269\n"},
+		{"p5k.chi", Program(5000), "138090\n"},
+		{"p10k.chi", Program(10000), "284697\n"},
+		{"lf300.chi", LongFunction(300), "9406\n"},
+		{"lf3000.chi", LongFunction(3000), "94609\n"},
 	}
 
 	for _, tc := range valid {
@@ -505,8 +557,8 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 			if err != nil {
 				t.Fatalf("running %s failed: %v\n%s", tc.name, err, out)
 			}
-			if len(bytes.TrimSpace(out)) == 0 {
-				t.Fatalf("running %s produced empty stdout", tc.name)
+			if string(out) != tc.want {
+				t.Fatalf("%s printed %q, want %q", tc.name, out, tc.want)
 			}
 		})
 	}
@@ -662,6 +714,46 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		}
 	})
 
+	t.Run("appendix_h", func(t *testing.T) {
+		appHDir := filepath.Join(tmp, "apph")
+		if err := os.MkdirAll(appHDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range AppendixH() {
+			p := filepath.Join(appHDir, f.Name)
+			if err := os.WriteFile(p, f.Src, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.Command(bin, "fmt", "--check", f.Name)
+			cmd.Dir = appHDir
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("chidoli fmt --check %s failed: %v\n%s", f.Name, err, out)
+			}
+			got, err := os.ReadFile(p)
+			if err != nil || !bytes.Equal(got, f.Src) {
+				t.Fatalf("chidoli fmt --check modified %s (err=%v)", f.Name, err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(appHDir, "screen.c"), AppendixHLink(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		exePath := filepath.Join(appHDir, "appendix_h")
+		cmd := exec.Command(bin, "build", "main.chi", "-o", exePath, "--link", "screen.c")
+		cmd.Dir = appHDir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("chidoli build Appendices H and I failed: %v\n%s", err, out)
+		}
+		out, err := exec.Command(exePath).CombinedOutput()
+		if err != nil {
+			t.Fatalf("running appendix_h failed: %v\n%s", err, out)
+		}
+		// The output that Appendix H gives.
+		want := "4\n321\n50\n0\n27\n3458353707\n"
+		if string(out) != want {
+			t.Fatalf("appendix_h printed %q, want %q", out, want)
+		}
+	})
+
 	t.Run("lanes_1k.chi", func(t *testing.T) {
 		src := Lanes(1000)
 		p := filepath.Join(tmp, "lanes_1k.chi")
@@ -733,8 +825,8 @@ func TestCompilerAcceptsAndRejectsWorkloads(t *testing.T) {
 		if err != nil {
 			t.Fatalf("running mod10k failed: %v\n%s", err, out)
 		}
-		if len(bytes.TrimSpace(out)) == 0 {
-			t.Fatal("running mod10k produced empty stdout")
+		if want := "152537\n"; string(out) != want {
+			t.Fatalf("mod10k printed %q, want %q", out, want)
 		}
 	})
 

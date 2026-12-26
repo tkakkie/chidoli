@@ -18,6 +18,7 @@ import (
 
 const (
 	defaultRuns      = 1
+	maxRuns          = 1000
 	acceptPlaceRuns  = 3
 	acceptRuns       = 5
 	placeRatioRelTol = 1e-9
@@ -119,8 +120,8 @@ func parseArgs(args []string) (cliConfig, error) {
 	if cfg.accept && cfg.only != "" {
 		return cliConfig{}, errors.New("-accept cannot be combined with -only")
 	}
-	if cfg.runs < 1 {
-		return cliConfig{}, fmt.Errorf("-runs must be at least 1, got %d", cfg.runs)
+	if cfg.runs < 1 || cfg.runs > maxRuns {
+		return cliConfig{}, fmt.Errorf("-runs must be between 1 and %d, got %d", maxRuns, cfg.runs)
 	}
 	return cfg, nil
 }
@@ -131,8 +132,13 @@ func extractRatios(results []workloadResult) (runRatios, error) {
 		chiFig := r.stats[0].figure
 		chkFig := r.stats[1].figure
 		uncFig := r.stats[2].figure
-		if chkFig <= 0 || uncFig <= 0 {
-			return runRatios{}, fmt.Errorf("%s: non-positive baseline figure (checked=%v, unchecked=%v)", r.spec.name, chkFig, uncFig)
+		if !isValidRatio(chiFig) || !isValidRatio(chkFig) || !isValidRatio(uncFig) {
+			return runRatios{}, fmt.Errorf("%s: non-positive figure (chidoli=%v, checked=%v, unchecked=%v)", r.spec.name, chiFig, chkFig, uncFig)
+		}
+		for v := 0; v < 3; v++ {
+			if err := validatePlaceMedians(r.stats[v].placeMedians); err != nil {
+				return runRatios{}, fmt.Errorf("%s (%s): %w", r.spec.name, versionNames[v], err)
+			}
 		}
 		out.Workloads = append(out.Workloads, workloadRatio{
 			Name:      r.spec.name,

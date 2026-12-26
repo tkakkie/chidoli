@@ -10,6 +10,73 @@ import (
 	"github.com/tkakkie/chidoli/compiler/lexer"
 )
 
+const loopFunctionPrefix = "static inline __attribute__((always_inline)) void "
+
+func loopColumnName(index int) string {
+	return "chd_col" + strconv.Itoa(index)
+}
+
+func (g *generator) isLoopSlice(e ast.Expr) bool {
+	if name, ok := check.Ungroup(e).(*ast.Name); ok {
+		token, _ := g.body.Name(name)
+		return token.Position == g.loopSlice
+	}
+	return false
+}
+
+func (g *generator) callLoopFunction(n *ast.For, t check.Type, plan check.ColumnLoop, start, end string) {
+	g.loopNumber++
+	symbol := g.functionNames(g.body.FunctionName(), g.loopNumber).symbol
+	slice := plan.Slices[0]
+	base := g.nameAccess(slice)
+	sequence := g.body.Expression(slice).Type
+	length := base.member("len").load()
+	typ := g.cType(t)
+	params := []string{typ + " chd_s", typ + " chd_e"}
+	args := []string{start, end}
+	if plan.Function.Length {
+		params = append(params, "int64_t chd_len")
+		args = append(args, length)
+	}
+	captures := make(map[lexer.Position]string, len(plan.Function.Names))
+	for i, capture := range plan.Function.Names {
+		name, _ := g.body.Name(capture)
+		param := "chd_capture" + strconv.Itoa(i)
+		captures[name.Position] = param
+		params = append(params, g.cType(g.body.Expression(capture).Type)+" "+param)
+		args = append(args, g.nameAccess(capture).load())
+	}
+	for _, column := range plan.Function.Columns {
+		_, field := g.program.Field(sequence.Elem(), column)
+		typ := g.elementType(field)
+		offset := "0"
+		if column != 0 {
+			offset = g.columnAccessOffset(sequence, length, column, field.Align())
+		}
+		params = append(params, typ+" *restrict "+loopColumnName(column))
+		args = append(args, fmt.Sprintf("(%s *)(void *)(%s + %s)", typ, base.member("p").load(), offset))
+	}
+	at := n.Position()
+	if g.loopDefinitions != nil {
+		enclosing := g.bodyState
+		name, _ := g.body.Name(slice)
+		g.bodyState = bodyState{
+			code: enclosing.loopDefinitions, paramAccess: captures,
+			loopSlice: name.Position, uncheckedIndices: plan.Indices,
+		}
+		g.emit(at, "%s%s(%s) {", loopFunctionPrefix, symbol, strings.Join(params, ", "))
+		g.endLine()
+		counter := user(n.Counter.Text)
+		g.emit(at, "for (%s %s = chd_s; %s < chd_e; ++%s) {", typ, counter, counter, counter)
+		g.loopBody(n)
+		g.emit(n.Body.Close, "}")
+		g.endLine()
+		g.bodyState = enclosing
+	}
+	// An empty range must not compute any column address.
+	g.emit(at, "{ if (%s < %s) %s(%s); }", start, end, symbol, strings.Join(args, ", "))
+}
+
 func (g *generator) borrowColumn(at lexer.Position, field *ast.Field, member int, mode lexer.Kind, want check.Type) string {
 	sequence := g.body.Expression(field.Base).Type
 	base := g.access(field.Base, mode)
@@ -63,7 +130,7 @@ func (g *generator) columnEntry(p cPlace, field string, ft check.Type, offset st
 }
 
 func (g *generator) holdColumnBase(at lexer.Position, p cPlace) cPlace {
-	if p.sequence.Kind() == check.ArrayKind && p.sequence.Length() == 0 {
+	if p.loopColumn || p.sequence.Kind() == check.ArrayKind && p.sequence.Length() == 0 {
 		return p
 	}
 	ptr := g.temp()
@@ -75,6 +142,9 @@ func (g *generator) holdColumnBase(at lexer.Position, p cPlace) cPlace {
 func (g *generator) columnMember(p cPlace, index int) cPlace {
 	elem := p.sequence.Elem()
 	field, ft := g.program.Field(elem, index)
+	if p.loopColumn {
+		return g.elementPlace(loopColumnName(index)+"["+p.index+"]", ft)
+	}
 	offset := "0"
 	if p.sequence.Kind() == check.SliceKind && index != 0 {
 		offset = g.columnAccessOffset(p.sequence, p.designator+".len", index, ft.Align())
@@ -164,7 +234,7 @@ func (g *generator) transferColumnElement(at lexer.Position, p cPlace, value str
 	}
 	elem := p.sequence.Elem()
 	fields := g.program.FieldCount(elem)
-	if elem.Size() <= maxInlineRowBytes && fields <= maxInlineRowFields {
+	if p.loopColumn || elem.Size() <= maxInlineRowBytes && fields <= maxInlineRowFields {
 		// For small rows, spills of the call arguments can cost more
 		// than the row itself, especially in the two copies of a loop.
 		// The base and index have already been evaluated and checked.

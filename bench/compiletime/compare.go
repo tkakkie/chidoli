@@ -106,9 +106,11 @@ func (it *jsonItem) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(raw.Median, &it.Median)
 }
 
+const maxRuns = 1000
+
 func validateConfig(cfg config, refCal time.Duration) ([]string, error) {
-	if cfg.runs < 1 {
-		return nil, errors.New("-runs must be at least 1")
+	if cfg.runs < 1 || cfg.runs > maxRuns {
+		return nil, fmt.Errorf("-runs must be between 1 and %d", maxRuns)
 	}
 	if cfg.scale && refCal <= 0 {
 		return nil, errors.New("-scale requires a positive referenceCalibration")

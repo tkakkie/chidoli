@@ -188,10 +188,11 @@ func (p *Program) FunctionUses() iter.Seq2[*ast.Function, *Body] {
 	}
 }
 
-func (p *Program) CompositeCount() int  { return len(p.compositeTypes) }
-func (p *Program) Composite(i int) Type { return Type{p.compositeTypes[i]} }
-func (b *Body) FrameCost() int64        { return b.frameCost }
-func (b *Body) Resolve(t ast.Type) Type { return Type{b.concrete(b.types[t])} }
+func (p *Program) CompositeCount() int    { return len(p.compositeTypes) }
+func (p *Program) Composite(i int) Type   { return Type{p.compositeTypes[i]} }
+func (b *Body) FrameCost() int64          { return b.frameCost }
+func (b *Body) FunctionName() lexer.Token { return b.fn.Name }
+func (b *Body) Resolve(t ast.Type) Type   { return Type{b.concrete(b.types[t])} }
 func (b *Body) UseNumber() int {
 	if b.use == nil {
 		return 0
