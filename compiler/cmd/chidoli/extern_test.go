@@ -414,17 +414,43 @@ func TestMainStackSize(t *testing.T) {
 
 // 14.7. Bypass the Chidoli stack budget to reach the guard region.
 func TestExternalStackOverflow(t *testing.T) {
-	linkDir(t)
-	testFile(t, "overflow.c", `void overflow(void) {
+	for _, tc := range []struct {
+		name, source string
+		darwinOnly   bool
+	}{
+		{
+			name: "recursive",
+			source: `void overflow(void) {
     static void (*volatile again)(void) = overflow;
     again();
 }
-`, 0600)
-	exe, _ := buildProgram(t, "extern \"overflow\" fn overflow()\n\nfn main() {\n    overflow()\n}\n", "--link", "overflow.c")
-	out, err := exec.Command(exe).CombinedOutput()
-	checkExit(t, err, 3)
-	if string(out) != "internal error: stack overflow\n" {
-		t.Fatalf("unexpected diagnostic: %q", out)
+`,
+		},
+		{
+			name:       "large_frame",
+			darwinOnly: true,
+			// Land inside the 64 MiB guard of the 328 MiB main stack.
+			source: `void overflow(void) {
+    static volatile unsigned int size = 300u * 1024u * 1024u;
+    volatile unsigned char frame[size];
+    frame[0] = 0;
+}
+`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.darwinOnly && runtime.GOOS != "darwin" {
+				t.Skip("macOS main stack guard")
+			}
+			linkDir(t)
+			testFile(t, "overflow.c", tc.source, 0600)
+			exe, _ := buildProgram(t, "extern \"overflow\" fn overflow()\n\nfn main() {\n    overflow()\n}\n", "--link", "overflow.c")
+			out, err := exec.Command(exe).CombinedOutput()
+			checkExit(t, err, 3)
+			if string(out) != "internal error: stack overflow\n" {
+				t.Fatalf("unexpected diagnostic: %q", out)
+			}
+		})
 	}
 }
 
