@@ -761,19 +761,17 @@ func (ev *evaluator) exec() {
 				internalf("expected slice or array literal argument")
 			}
 
-		case opCallUser:
+		case opCallUser, opCallExtern:
 			if ins.arg > 0 {
 				ev.popBorrows(ins.arg)
 			}
-			if ev.stackUsed+ins.fn.FrameCost > StackBudget {
-				stopf("R0401", ins.pos, "stack budget exceeded")
-			}
-			ev.stackUsed += ins.fn.FrameCost
-			ev.pushFrame(ins.fn, ins.fn.code)
-
-		case opCallExtern:
-			if ins.arg > 0 {
-				ev.popBorrows(ins.arg)
+			if ins.op == opCallUser {
+				if ev.stackUsed+ins.fn.FrameCost > StackBudget {
+					stopf("R0401", ins.pos, "stack budget exceeded")
+				}
+				ev.stackUsed += ins.fn.FrameCost
+				ev.pushFrame(ins.fn, ins.fn.code)
+				break
 			}
 			if ev.replay == nil {
 				panic(&StopError{IsExtern: true, Pos: ins.pos, Msg: fmt.Sprintf("call of the external function %s (%s)", ins.ext.Name, ins.ext.CName)})
