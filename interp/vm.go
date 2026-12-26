@@ -877,7 +877,7 @@ func (ev *evaluator) popBorrows(n int) {
 }
 
 // execBuiltin runs a built-in lowered by lowerBuiltin: ins.typ is the type of
-// the call, ins.typ2 that of its first argument, and ins.arg the number of
+// the call, ins.extra.typ2 that of its first argument, and ins.arg the number of
 // pending borrows of its arguments, which end before it runs.
 func (ev *evaluator) execBuiltin(ins instr) {
 	if ins.arg > 0 {

@@ -1,6 +1,9 @@
 package interp
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestPendingMutBorrowsNoQuadraticWork guards issue 231 point 2 through the
 // two entry points every index of pending borrows passes through,
@@ -129,7 +132,7 @@ func TestPoolStructRefCountConflictLifetime(t *testing.T) {
 	borrowConflicts := func(ev *evaluator, rec borrowRec) (conflict bool) {
 		defer func() {
 			if r := recover(); r != nil {
-				if se, ok := r.(*StopError); ok && se.IsInternal {
+				if se, ok := r.(*StopError); ok && se.IsInternal && strings.Contains(se.Msg, "conflicting borrows") {
 					conflict = true
 					return
 				}

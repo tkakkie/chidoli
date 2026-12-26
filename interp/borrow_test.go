@@ -3,6 +3,7 @@ package interp
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,8 @@ var (
 	predeclaredOnce  sync.Once
 	predeclaredNames map[string]bool
 	predeclaredErr   error
+	// Absolute, since a test may change the directory first.
+	predeclaredPath, predeclaredPathErr = filepath.Abs("../spec/v0.1.0/02-source-text-and-tokens.md")
 )
 
 // loadPredeclaredNames parses the predeclared names block from section 2.6 of
@@ -19,7 +22,11 @@ var (
 func loadPredeclaredNames(t testing.TB) map[string]bool {
 	t.Helper()
 	predeclaredOnce.Do(func() {
-		raw, err := os.ReadFile("../spec/v0.1.0/02-source-text-and-tokens.md")
+		if predeclaredPathErr != nil {
+			predeclaredErr = predeclaredPathErr
+			return
+		}
+		raw, err := os.ReadFile(predeclaredPath)
 		if err != nil {
 			predeclaredErr = fmt.Errorf("reading spec 2.6: %w", err)
 			return

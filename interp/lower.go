@@ -623,7 +623,7 @@ func isPureZeroFill(e Expr) bool {
 // to the operand stack, copied places are read whole, and borrowed arguments
 // go to the call arguments, a place as a pending borrow. opBuiltin then pops
 // them, with ins.arg the number of pending borrows, ins.typ the type of the
-// call and ins.typ2 the type of the first argument.
+// call and ins.extra.typ2 the type of the first argument.
 func (l *lowerer) lowerBuiltin(call *CallExpr) {
 	// Looked up before the arguments, so that a call without arguments of a
 	// kind that is not a built-in fails too.

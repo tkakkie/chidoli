@@ -36,9 +36,9 @@ var knownSameProgramPairs = []knownSameProgramPair{
 	{version: "v0.1.0", a: "02/disallowed_single_quote.chi", b: "31/not_closed_e1009.chi", reason: "same unclosed byte literal test kept under both rules 2.10 and 31.1"},
 }
 
-// stripCommentsAndBlankLines removes // line comments, /* */ block comments
-// (respecting string and byte literals), trims trailing spaces on each line,
-// and drops blank lines.
+// stripCommentsAndBlankLines removes comments (2.3), but not in a string or
+// byte literal, which ends with its line at the latest. It trims trailing
+// spaces on each line and drops blank lines.
 func stripCommentsAndBlankLines(src []byte) string {
 	var out bytes.Buffer
 	n := len(src)
@@ -49,11 +49,11 @@ func stripCommentsAndBlankLines(src []byte) string {
 		if c == '"' {
 			out.WriteByte(c)
 			i++
-			for i < n {
+			for i < n && src[i] != '\n' {
 				ch := src[i]
 				out.WriteByte(ch)
 				i++
-				if ch == '\\' && i < n {
+				if ch == '\\' && i < n && src[i] != '\n' {
 					out.WriteByte(src[i])
 					i++
 				} else if ch == '"' {
@@ -66,11 +66,11 @@ func stripCommentsAndBlankLines(src []byte) string {
 		if c == '\'' {
 			out.WriteByte(c)
 			i++
-			for i < n {
+			for i < n && src[i] != '\n' {
 				ch := src[i]
 				out.WriteByte(ch)
 				i++
-				if ch == '\\' && i < n {
+				if ch == '\\' && i < n && src[i] != '\n' {
 					out.WriteByte(src[i])
 					i++
 				} else if ch == '\'' {
@@ -84,26 +84,6 @@ func stripCommentsAndBlankLines(src []byte) string {
 			i += 2
 			for i < n && src[i] != '\n' {
 				i++
-			}
-			continue
-		}
-		// Block comment
-		if c == '/' && i+1 < n && src[i+1] == '*' {
-			i += 2
-			depth := 1
-			for i < n && depth > 0 {
-				if src[i] == '/' && i+1 < n && src[i+1] == '*' {
-					depth++
-					i += 2
-				} else if src[i] == '*' && i+1 < n && src[i+1] == '/' {
-					depth--
-					i += 2
-				} else {
-					if src[i] == '\n' {
-						out.WriteByte('\n')
-					}
-					i++
-				}
 			}
 			continue
 		}
@@ -160,7 +140,7 @@ func normalizedProgram(tc string) (string, error) {
 	return b.String(), nil
 }
 
-// TestSameProgramPairs finds two single-file programs in one version with equal
+// TestSameProgramPairs finds two programs in one version with equal
 // text apart from comments and the test header, checking them against
 // knownSameProgramPairs.
 func TestSameProgramPairs(t *testing.T) {
@@ -195,7 +175,7 @@ func TestSameProgramPairs(t *testing.T) {
 			if err != nil {
 				t.Fatalf("reading %s: %v", tc, err)
 			}
-			if norm == "" {
+			if norm == "" { // A program without a token has nothing to compare.
 				continue
 			}
 			rel := strings.TrimPrefix(tc, ver+"/")

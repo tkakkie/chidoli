@@ -1852,25 +1852,25 @@ func TestFmtCLI(t *testing.T) {
 		if !ok {
 			t.Skip("skipping group test: file stat does not expose unix gid")
 		}
+		// Without rights of an administrator a file can only move to a group of
+		// this process, and in a container perhaps to none.
 		groups, err := os.Getgroups()
 		if err != nil {
-			t.Skipf("skipping group test: cannot list supplementary groups: %v", err)
+			t.Logf("cannot list the groups of this process: %v", err)
+		}
+		if os.Geteuid() == 0 {
+			groups = append(groups, int(beforeStat.Gid)+1)
 		}
 		altGid := -1
 		for _, g := range groups {
-			if uint32(g) != beforeStat.Gid {
+			if uint32(g) != beforeStat.Gid && os.Chown(p, -1, g) == nil {
 				altGid = g
 				break
 			}
 		}
 		if altGid < 0 {
-			t.Skip("skipping group test: no supplementary group distinct from the file's group")
-		}
-		if err := os.Chown(p, -1, altGid); err != nil {
-			if errors.Is(err, os.ErrPermission) || errors.Is(err, syscall.EPERM) {
-				t.Skipf("skipping group test: cannot change group to %d without administrator rights: %v", altGid, err)
-			}
-			t.Fatalf("Chown group %d: %v", altGid, err)
+			t.Logf("this process can give the file no other group; checking only its mode and its own group")
+			altGid = int(beforeStat.Gid)
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
 		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))

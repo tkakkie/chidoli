@@ -1781,7 +1781,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 }
 
 type helpContentCase struct {
-	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 31.4)
+	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
 	path     string             // path under tests/<currentVersion>/; mutually exclusive with src
@@ -1934,7 +1934,7 @@ var helpContentCases = []helpContentCase{
 	// Rule 29.6
 	{"29.6", "source_arena_e5018", "E5018", "29/source_arena_e5018.chi", "", []string{"@noalloc", "List", "[]"}, nil, nil, nil},
 	{"29.6", "source_unmarked_extern_e5018", "E5018", "29/source_unmarked_extern_e5018.chi", "", []string{"@noalloc"}, nil, nil, nil},
-	{"29.6", "transitive_one_call_e5018", "E5018", "29/transitive_one_call_e5018.chi", "", []string{"`g`", "`arena`"}, nil, nil, nil},
+	{"29.6", "transitive_one_call_e5018", "E5018", "29/transitive_one_call_e5018.chi", "", nil, nil, []string{"g", "arena"}, nil},
 	{"29.6", "token_at_alone_e1003", "E1003", "29/token_at_alone_e1003.chi", "", []string{"@", "noalloc"}, nil, nil, nil},
 	{"29.6", "place_same_line_fn_e2001", "E2001", "29/place_same_line_fn_e2001.chi", "", []string{"@noalloc"}, nil, nil, nil},
 
