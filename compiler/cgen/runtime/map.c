@@ -52,6 +52,8 @@ static inline uint32_t chd_map_short_home(uint32_t k, unsigned shift) {
     // Both factors depend on the key: with a constant factor, keys in equal steps
     // (rows of coordinates, multiples) stay nearly linear and pile up. The constants
     // had the shortest probes of many tried on such families of keys.
+    // A limit that remains: in about 1% of the possible starts, a long run of
+    // consecutive keys from a large start averages more than 3 probes.
     return ((k ^ UINT32_C(0x83348e50)) * (k ^ UINT32_C(0xea583743))) >> shift;
 }
 
