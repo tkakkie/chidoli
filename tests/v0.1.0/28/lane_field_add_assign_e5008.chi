@@ -1,0 +1,10 @@
+// rule: 28.3
+// expect: compile-error E5008 line 9 column 5
+struct Holder {
+    v: f32x4
+}
+
+fn main() {
+    var s: Holder = zeroed()
+    s.v[0] += 1.0
+}

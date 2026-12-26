@@ -1,0 +1,9 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 5 column 5
+@noalloc
+fn keep[T](x: T) -> T {
+    arena a(64) {}
+    return copy(x)
+}
+
+fn main() {}

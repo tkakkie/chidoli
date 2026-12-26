@@ -1,0 +1,33 @@
+// rule: 28.1, 7.12
+// expect: run
+// stdout:
+// 1
+// false
+// 11
+// 14
+// end
+fn show_lane(v: f32x4) {
+    print(v[0])
+    print(v[3])
+}
+
+fn show_mask(m: boolx4) {
+    print(m[0])
+}
+
+fn run_step() -> f32x4 {
+    var v = load4([1.0, 2.0, 3.0, 4.0], 0)
+    let z: f32x4 = zeroed()
+    var m = v > z
+    defer show_lane(v)
+    defer show_mask(m)
+    print(v[0])
+    v += filled(10.0)
+    m = ~m
+    return v
+}
+
+fn main() {
+    let out = run_step()
+    assert(out[3] == 14.0)
+}

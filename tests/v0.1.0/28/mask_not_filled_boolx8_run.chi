@@ -1,0 +1,63 @@
+// rule: 28.1, 28.6, 28.2, 28.5
+// expect: run
+// stdout:
+// false
+// false
+// 0
+// true
+// true
+// 8
+// false
+// false
+// 0
+// true
+// true
+// 8
+// false
+// false
+// 0
+// true
+// true
+// 8
+// false
+// false
+// 0
+// true
+// true
+// 8
+// end
+let c_not_true: boolx8 = ~filled(true)
+let c_not_false: boolx8 = ~filled(false)
+let c_flag_t: bool = 3 > 2
+let c_flag_f: bool = 2 > 3
+let c_not_flag_t: boolx8 = ~filled(c_flag_t)
+let c_not_flag_f: boolx8 = ~filled(c_flag_f)
+
+fn computed(n: i64) -> bool {
+    return n > 0
+}
+
+fn report(m: boolx8) {
+    print(any_of(m))
+    print(all_of(m))
+    print(count_of(m))
+}
+
+fn main() {
+    report(c_not_true)
+    report(c_not_false)
+    report(c_not_flag_t)
+    report(c_not_flag_f)
+
+    let nt: boolx8 = ~filled(true)
+    let nf: boolx8 = ~filled(false)
+    report(nt)
+    report(nf)
+
+    let bt = computed(1)
+    let bf = computed(0)
+    let nbt: boolx8 = ~filled(bt)
+    let nbf: boolx8 = ~filled(bf)
+    report(nbt)
+    report(nbf)
+}

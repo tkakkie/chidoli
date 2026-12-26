@@ -1,0 +1,11 @@
+// rule: 21.10, 13.3
+// expect: compile-error E3001 line 10 column 5
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    missing(ps.x)
+}

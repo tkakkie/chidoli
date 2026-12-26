@@ -1,0 +1,13 @@
+// rule: 21.10
+// expect: compile-error E4005 line 12 column 18
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn nudge(v: mut f32) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    nudge(mut ps.x[0])
+}

@@ -1,0 +1,6 @@
+// rule: 28.5, 6.2
+// expect: compile-error E4001 line 5 column 23
+fn main() {
+    let m: boolx8 = zeroed()
+    let r = select(m, 1.0, 2.0)
+}

@@ -1,0 +1,7 @@
+// rule: 30.1, 30.2, 6.14, 11.2
+// expect: stop R0104 line 6 column 11
+fn main() {
+    let c = clock_ns() == 0
+    let x: i64 = select(c, 32768, 0)
+    print(i16(x))
+}

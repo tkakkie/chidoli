@@ -1,0 +1,5 @@
+// rule: 28.1, 6.16
+// expect: compile-error E4001 line 4 column 20
+fn main() {
+    let v: f32x4 = [1.0, 2.0, 3.0, 4.0]
+}

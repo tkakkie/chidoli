@@ -1,0 +1,46 @@
+// rule: 21.9, 7.7, 7.12
+// expect: run
+// stdout:
+// 11
+// 100
+// 2
+// 101
+// 13
+// 102
+// 4
+// 3
+// end
+struct P {
+    x: f32
+    y: f32
+}
+
+fn bump(v: mut f32) {
+    v += 100.0
+}
+
+fn work(ps: mut soa []P, end: i64) {
+    for i in 0..end {
+        defer bump(mut ps[i].y)
+        if i == 1 {
+            continue
+        }
+        ps[i].x += 10.0
+        if i == 2 {
+            break
+        }
+    }
+}
+
+fn main() {
+    var ps: soa [4]P = zeroed()
+    for i in 0..4 {
+        ps[i].x = f32(i + 1)
+        ps[i].y = f32(i)
+    }
+    work(mut ps, 10)
+    for i in 0..4 {
+        print(ps[i].x)
+        print(ps[i].y)
+    }
+}

@@ -1,0 +1,6 @@
+// rule: 28.3, 11.2
+// expect: stop R0201 line 5 column 12
+fn main() {
+    let m: boolx8 = zeroed()
+    print(m[8])
+}

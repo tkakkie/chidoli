@@ -329,7 +329,7 @@ fn main() {
 // 10.9 on all platforms of 1.3, so 15.8 lets the tests use a C file of their own.
 // The compiler makes the record (TestCompilerRecord), and both implementations
 // replay it. Each limit of f32 and f64, NaN and negative zero included, is passed
-// and returned by copysign and copysignf in the tests of tests/v0.0.6/18/.
+// and returned by copysign and copysignf in the tests of tests/v0.1.0/18/.
 func flipProgram() *replayProgram {
 	rows := []struct {
 		typ   string

@@ -1,0 +1,13 @@
+// rule: 29.4, 29.2, 29.3
+// expect: compile-error E5018 line 7 column 5
+extern "mix_audio" fn mix(out: mut []f32)
+
+@noalloc
+fn mix_all(out: mut []f32) {
+    mix(mut out)
+}
+
+fn main() {
+    var out: [64]f32 = zeroed()
+    mix_all(mut out)
+}

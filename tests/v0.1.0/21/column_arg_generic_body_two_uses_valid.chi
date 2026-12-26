@@ -1,0 +1,27 @@
+// rule: 21.10, 24.4, 24.6
+// expect: run
+// stdout:
+// 7
+// 2.5
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn last_of[T](xs: ref []T) -> T {
+    return copy(xs[xs.len - 1])
+}
+
+fn last_first[T](ps: ref soa []Pair[T, i32]) -> T {
+    return last_of(ps.first)
+}
+
+fn main() {
+    var a: soa [2]Pair[u16, i32] = zeroed()
+    a[1] = Pair{first: 7, second: 1}
+    var b: soa [3]Pair[Vec2, i32] = zeroed()
+    b[2].first.y = 2.5
+    print(last_first(a))
+    print(last_first(b).y)
+}

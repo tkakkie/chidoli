@@ -1,0 +1,11 @@
+// rule: 21.10, 10.2
+// expect: compile-error E4001 line 10 column 22
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    let ok = is_utf8(ps.x)
+}

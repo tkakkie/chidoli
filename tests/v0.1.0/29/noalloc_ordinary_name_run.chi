@@ -1,0 +1,21 @@
+// rule: 29.1
+// expect: run
+// stdout:
+// 10
+// 11
+// end
+struct Box {
+    noalloc: i64
+}
+
+@noalloc
+fn step(noalloc: i64) -> i64 {
+    return noalloc + 1
+}
+
+fn main() {
+    let noalloc: i64 = 10
+    let b = Box{noalloc: noalloc}
+    print(b.noalloc)
+    print(step(noalloc))
+}

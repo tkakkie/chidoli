@@ -1,0 +1,13 @@
+// rule: 21.10
+// expect: compile-error E4005 line 12 column 17
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn bump(x: mut f32) {}
+
+fn main() {
+    let ps: soa [3]Dot = zeroed()
+    bump(mut ps.x)
+}

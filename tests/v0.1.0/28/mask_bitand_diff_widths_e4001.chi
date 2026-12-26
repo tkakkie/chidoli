@@ -1,0 +1,7 @@
+// rule: 28.2, 6.2, 6.4
+// expect: compile-error E4001 line 6 column 17
+fn main() {
+    let m: boolx8 = zeroed()
+    let n: boolx4 = zeroed()
+    let r = m & n
+}

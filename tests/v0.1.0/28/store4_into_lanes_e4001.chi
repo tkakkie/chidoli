@@ -1,0 +1,7 @@
+// rule: 28.4, 6.20
+// expect: compile-error E4001 line 6 column 16
+fn main() {
+    var v: f32x4 = zeroed()
+    let w: f32x4 = zeroed()
+    store4(mut v, 0, w)
+}

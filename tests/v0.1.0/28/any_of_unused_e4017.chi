@@ -1,0 +1,6 @@
+// rule: 28.5, 7.4
+// expect: compile-error E4017 line 5 column 5
+fn main() {
+    let m: boolx4 = zeroed()
+    any_of(m)
+}

@@ -1,0 +1,57 @@
+// rule: 28.1, 6.2, 7.2, 10.1
+// expect: run
+// stdout:
+// true
+// true
+// false
+// false
+// true
+// false
+// true
+// false
+// true
+// false
+// 1
+// true
+// false
+// end
+struct Flags {
+    on: boolx8
+    off: boolx8
+}
+
+fn take(x: boolx8, y: boolx8) {
+    print(x[5])
+    print(y[7])
+}
+
+fn once(counter: mut i64) -> bool {
+    counter += 1
+    print(counter)
+    return true
+}
+
+fn main() {
+    let lf: boolx8 = filled(true)
+    let lz: boolx8 = zeroed()
+    print(lf[0])
+    print(lf[7])
+    print(lz[0])
+    print(lz[7])
+
+    var vf: boolx8 = filled(true)
+    var vz: boolx8 = zeroed()
+    print(vf[4])
+    print(vz[6])
+
+    take(filled(true), zeroed())
+
+    let f = Flags{on: filled(true), off: zeroed()}
+    print(f.on[7])
+    print(f.off[0])
+
+    var count: i64 = 0
+    let arr: [2]boolx8 = [filled(once(mut count)), zeroed()]
+    print(arr[0][7])
+    print(arr[1][0])
+}

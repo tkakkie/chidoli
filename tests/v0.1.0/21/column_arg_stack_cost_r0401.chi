@@ -1,0 +1,20 @@
+// rule: 21.10, 11.3, 11.4
+// expect: stop R0401 line 12 column 9
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn seen(xs: ref []f32) {}
+
+fn down(ps: ref soa []Dot, n: i64) {
+    if n > 0 {
+        seen(ps.x)
+        down(ps, n - 1)
+    }
+}
+
+fn main() {
+    var ps: soa [1]Dot = zeroed()
+    down(ps, 190109)
+}
