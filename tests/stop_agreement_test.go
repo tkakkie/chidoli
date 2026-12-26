@@ -3,7 +3,6 @@ package tests
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,39 +21,24 @@ type stopRun struct {
 	res    execResult
 }
 
-func isRealGCC(versionOutput string) bool {
-	lower := strings.ToLower(versionOutput)
-	if strings.Contains(lower, "clang") {
-		return false
-	}
-	return strings.Contains(lower, "gcc") || strings.Contains(lower, "free software foundation")
-}
-
 func detectStopAgreementConfigs() []compilerConfig {
 	var configs []compilerConfig
-	hasClang := false
-	if out, err := exec.Command("clang", "--version").CombinedOutput(); err == nil &&
-		strings.Contains(strings.ToLower(string(out)), "clang") {
-		hasClang = true
+	var clangPath string
+	for _, cc := range detectCCompilers() {
+		if cc.name == "clang" {
+			clangPath = cc.path
+		}
 		configs = append(configs, compilerConfig{
-			name:     "clang",
-			cc:       "clang",
+			name:     cc.name,
+			cc:       cc.path,
 			sanitize: sanitizeNone,
 			timeout:  processTimeout,
 		})
 	}
-	if out, err := exec.Command("gcc", "--version").CombinedOutput(); err == nil && isRealGCC(string(out)) {
-		configs = append(configs, compilerConfig{
-			name:     "gcc",
-			cc:       "gcc",
-			sanitize: sanitizeNone,
-			timeout:  processTimeout,
-		})
-	}
-	if hasClang {
+	if clangPath != "" {
 		configs = append(configs, compilerConfig{
 			name:     "clang --sanitize",
-			cc:       "clang",
+			cc:       clangPath,
 			sanitize: sanitizeUBSan,
 			timeout:  processTimeout,
 		})
@@ -62,17 +46,15 @@ func detectStopAgreementConfigs() []compilerConfig {
 	return configs
 }
 
-func compareStopRuns(program string, runs []stopRun) error {
-	for _, r := range runs {
-		if r.res.timedOut {
-			return fmt.Errorf("%s: %s timed out", program, r.config)
-		}
-		if r.res.startErr != nil {
-			return fmt.Errorf("%s: %s did not run to its end: %v", program, r.config, r.res.startErr)
-		}
-		if r.res.exitCode == 102 {
+func compareStopRuns(r testRunner, program string, hdr testHeader, runs []stopRun) error {
+	baseName := filepath.Base(program)
+	for _, run := range runs {
+		if run.res.exitCode == 102 {
 			return fmt.Errorf("%s: %s exited with 102 (sanitizer error)\n  stderr[1]: %q",
-				program, r.config, firstLine(r.res.stderr))
+				program, run.config, firstLine(run.res.stderr))
+		}
+		if err := r.checkRuntime(run.res, baseName, hdr); err != nil {
+			return fmt.Errorf("%s: %s: %w", program, run.config, err)
 		}
 	}
 	if len(runs) < 2 {
@@ -191,7 +173,7 @@ func TestCompilerStopAgreement(t *testing.T) {
 				res := runner.runCompiledExe(workDir, exePath)
 				runs = append(runs, stopRun{config: cfg.name, res: res})
 			}
-			if err := compareStopRuns(relPath, runs); err != nil {
+			if err := compareStopRuns(testRunner{kind: implCompiler}, relPath, hdr, runs); err != nil {
 				if !listed {
 					t.Skip(err.Error())
 				}
@@ -205,6 +187,13 @@ func TestCompilerStopAgreement(t *testing.T) {
 func TestCompareStopRuns(t *testing.T) {
 	t.Parallel()
 	const prog = "v0.0.1/06/sample.chi"
+	hdr := testHeader{
+		kind:   expectStop,
+		code:   "R0201",
+		line:   9,
+		column: 12,
+		stdout: "1\n",
+	}
 	okRes := execResult{
 		exitCode: 101,
 		stdout:   "1\n",
@@ -225,7 +214,7 @@ func TestCompareStopRuns(t *testing.T) {
 			},
 		},
 		{
-			name: "equal_ignores_later_stderr_lines",
+			name: "extra_stderr_line",
 			runs: []stopRun{
 				{config: "clang", res: okRes},
 				{
@@ -237,6 +226,7 @@ func TestCompareStopRuns(t *testing.T) {
 					},
 				},
 			},
+			wantSubs: []string{prog, "clang --sanitize", "expected 1 stop line"},
 		},
 		{
 			name: "different_message",
@@ -270,7 +260,7 @@ func TestCompareStopRuns(t *testing.T) {
 					},
 				},
 			},
-			wantSubs: []string{prog, "clang", "clang --sanitize", `"1\n"`, `"2\n"`},
+			wantSubs: []string{prog, "clang --sanitize", "stdout mismatch"},
 		},
 		{
 			name: "different_exit_code",
@@ -285,7 +275,7 @@ func TestCompareStopRuns(t *testing.T) {
 					},
 				},
 			},
-			wantSubs: []string{prog, "clang", "gcc", "clang=101", "gcc=0"},
+			wantSubs: []string{prog, "gcc", "exited with 0, want 101"},
 		},
 		{
 			name: "exit_code_102",
@@ -310,12 +300,21 @@ func TestCompareStopRuns(t *testing.T) {
 			},
 			wantSubs: []string{prog, "clang", "102"},
 		},
+		{
+			name: "both_equal_abnormal_exit",
+			runs: []stopRun{
+				{config: "clang", res: execResult{exitCode: 139, stderr: "segmentation fault\n"}},
+				{config: "gcc", res: execResult{exitCode: 139, stderr: "segmentation fault\n"}},
+			},
+			wantSubs: []string{prog, "clang", "exited with 139, want 101"},
+		},
 	}
 
+	var r testRunner
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			err := compareStopRuns(prog, tc.runs)
+			err := compareStopRuns(r, prog, hdr, tc.runs)
 			if len(tc.wantSubs) == 0 {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -329,44 +328,6 @@ func TestCompareStopRuns(t *testing.T) {
 				if !strings.Contains(err.Error(), sub) {
 					t.Errorf("error %q missing substring %q", err.Error(), sub)
 				}
-			}
-		})
-	}
-}
-
-func TestIsRealGCC(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		out  string
-		want bool
-	}{
-		{
-			name: "apple_clang_gcc",
-			out:  "Apple clang version 21.0.0 (clang-2100.4.1.1)\nTarget: arm64-apple-darwin27.2.0\n",
-			want: false,
-		},
-		{
-			name: "ubuntu_gcc",
-			out:  "gcc (Ubuntu 13.2.0-23ubuntu4) 13.2.0\nCopyright (C) 2023 Free Software Foundation, Inc.\n",
-			want: true,
-		},
-		{
-			name: "fsf_gcc",
-			out:  "gcc (GCC) 14.2.1 20240912\nCopyright (C) 2024 Free Software Foundation, Inc.\n",
-			want: true,
-		},
-		{
-			name: "empty",
-			out:  "",
-			want: false,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := isRealGCC(tc.out); got != tc.want {
-				t.Fatalf("isRealGCC(%q) = %v, want %v", tc.out, got, tc.want)
 			}
 		})
 	}

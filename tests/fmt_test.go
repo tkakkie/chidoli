@@ -1769,6 +1769,10 @@ func TestFmtCLI(t *testing.T) {
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
 		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		gotSrc, err := os.ReadFile(p)
+		if err != nil || string(gotSrc) != canonicalSrc {
+			failListed(t, listed, fmt.Errorf("a.chi = %q (err=%v), want %q", gotSrc, err, canonicalSrc))
+		}
 		info, err := os.Stat(p)
 		if err != nil {
 			t.Fatalf("Stat: %v", err)
@@ -1817,6 +1821,10 @@ func TestFmtCLI(t *testing.T) {
 		}
 		res := runner.execCmd(dir, runner.bin, "fmt", "a.chi")
 		failListed(t, listed, checkCleanSuccess(runner, res, "fmt"))
+		gotSrc, err := os.ReadFile(p)
+		if err != nil || string(gotSrc) != canonicalSrc {
+			failListed(t, listed, fmt.Errorf("a.chi = %q (err=%v), want %q", gotSrc, err, canonicalSrc))
+		}
 		after, err := os.Stat(p)
 		if err != nil {
 			t.Fatalf("Stat after: %v", err)

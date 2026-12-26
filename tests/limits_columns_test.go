@@ -651,11 +651,21 @@ func TestCompilerColumnsLimitV5(t *testing.T) {
 		t.Parallel()
 		skipFmt(t)
 		workDir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(workDir, overLimit.fileName), overLimit.src, 0o644); err != nil {
+		p := filepath.Join(workDir, overLimit.fileName)
+		if err := os.WriteFile(p, overLimit.src, 0o644); err != nil {
 			t.Fatal(err)
 		}
 		res := runner.execCmd(workDir, runner.bin, "fmt", "--check", overLimit.fileName)
-		failListed(t, fmtListed, checkCleanSuccess(runner, res, "fmt --check"))
+		err := checkCleanSuccess(runner, res, "fmt --check")
+		if err == nil {
+			after, readErr := os.ReadFile(p)
+			if readErr != nil {
+				err = readErr
+			} else if !bytes.Equal(after, overLimit.src) {
+				err = errors.New("fmt --check modified file (16.4)")
+			}
+		}
+		failListed(t, fmtListed, err)
 	})
 	t.Run("rule_12_6/v5_cmd_fmt", func(t *testing.T) {
 		t.Parallel()
