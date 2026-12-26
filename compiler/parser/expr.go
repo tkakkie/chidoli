@@ -22,7 +22,7 @@ var binaryPrecedence = map[lexer.Kind]int{
 }
 
 func startsExpr(kind lexer.Kind) bool {
-	return hasKind(kind, lexer.Identifier, lexer.Integer, lexer.Float, lexer.String, "true", "false", "(", "[", "-", "~", "not")
+	return hasKind(kind, lexer.Identifier, lexer.Integer, lexer.Float, lexer.String, lexer.Byte, "true", "false", "(", "[", "-", "~", "not")
 }
 
 func (p *parser) expression(header, inside bool) ast.Expr {
@@ -128,7 +128,7 @@ func (p *parser) primary(header, inside bool) ast.Expr {
 	t := p.peek()
 	at := p.exprAt(t.Position)
 	switch t.Kind {
-	case lexer.Integer, lexer.Float, lexer.String, "true", "false":
+	case lexer.Integer, lexer.Float, lexer.String, lexer.Byte, "true", "false":
 		return &ast.Literal{ExprAt: at, Token: p.take()}
 	case lexer.Identifier:
 		p.take()
