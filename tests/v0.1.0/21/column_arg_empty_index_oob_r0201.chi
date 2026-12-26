@@ -1,0 +1,23 @@
+// rule: 21.10, 6.21, 6.12, 11.2
+// expect: stop R0201 line 22 column 14
+// stdout:
+// 1
+// end
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn show(xs: ref []f32, mark: i32) {}
+
+fn side() -> i32 {
+    print(2)
+    return 99
+}
+
+fn main() {
+    var grid: [2]soa [0]Dot = zeroed()
+    let idx: i64 = grid.len + clock_ns()
+    print(1)
+    show(grid[idx].x, side())
+}

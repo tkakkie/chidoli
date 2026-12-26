@@ -1,0 +1,6 @@
+// rule: 28.3
+// expect: compile-error E5008 line 5 column 5
+fn main() {
+    var xs: [2]f32x4 = zeroed()
+    xs[1][0] = 1.0
+}

@@ -2516,12 +2516,12 @@ func TestCountLexTokens(t *testing.T) {
 
 func TestFmtPhase7GenericUseE9001(t *testing.T) {
 	t.Parallel()
-	// The four phase 7 generic E9001 tests under v0.0.6/24/ must all give false.
+	// The four phase 7 generic E9001 tests under v0.0.7/24/ must all give false.
 	four := []string{
-		"v0.0.6/24/limit_use_name_bytes_e9001.chi",
-		"v0.0.6/24/limit_use_tokens_second_origin_e9001.chi",
-		"v0.0.6/24/generic_pairs_million_tokens_e9001.chi",
-		"v0.0.6/24/limit_columns_generic_use_e9001.chi",
+		"v0.0.7/24/limit_use_name_bytes_e9001.chi",
+		"v0.0.7/24/limit_use_tokens_second_origin_e9001.chi",
+		"v0.0.7/24/generic_pairs_million_tokens_e9001.chi",
+		"v0.0.7/24/limit_columns_generic_use_e9001.chi",
 	}
 	for _, p := range four {
 		raw, err := os.ReadFile(p)
@@ -2661,13 +2661,13 @@ func TestFmtPhase7GenericUseE9001(t *testing.T) {
 
 func TestFmtPhase5GenericBodyE9001(t *testing.T) {
 	t.Parallel()
-	// The five phase 5 generic body E9001 tests under v0.0.6/24/ must all give false.
+	// The five phase 5 generic body E9001 tests under v0.0.7/24/ must all give false.
 	five := []string{
-		"v0.0.6/24/limit_body_tokens_after_e9001.chi",
-		"v0.0.6/24/limit_body_tokens_field_over_e9001.chi",
-		"v0.0.6/24/limit_body_tokens_match_e9001.chi",
-		"v0.0.6/24/limit_body_tokens_mixed_over_e9001.chi",
-		"v0.0.6/24/limit_body_tokens_soa_field_over_e9001.chi",
+		"v0.0.7/24/limit_body_tokens_after_e9001.chi",
+		"v0.0.7/24/limit_body_tokens_field_over_e9001.chi",
+		"v0.0.7/24/limit_body_tokens_match_e9001.chi",
+		"v0.0.7/24/limit_body_tokens_mixed_over_e9001.chi",
+		"v0.0.7/24/limit_body_tokens_soa_field_over_e9001.chi",
 	}
 	for _, p := range five {
 		raw, err := os.ReadFile(p)

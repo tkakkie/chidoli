@@ -1,0 +1,2 @@
+@noalloc
+pub extern "frexp" fn split_exp(x: f64, exp: mut i32) -> f64

@@ -1,0 +1,27 @@
+// rule: 28.5, 22.5, 22.1, 12.4
+// expect: run
+// stdout:
+// 2
+// 1.41421354
+// 0
+// -0
+// inf
+// nan
+// nan
+// nan
+// 3.74339207e-23
+// end
+fn main() {
+    let z: f32 = 0.0
+    let nz: f32 = -0.0
+    let inf: f32 = 1.0 / z
+    let ninf: f32 = -1.0 / z
+    let nan: f32 = z / z
+    let sub: f32 = 1.401298464324817e-45
+    let r = sqrt(load8([4.0, 2.0, 0.0, nz, inf, ninf, -1.0, nan], 0))
+    for k in 0..8 {
+        print(r[k])
+    }
+    let s: f32x8 = filled(sub)
+    print(sqrt(s)[7])
+}

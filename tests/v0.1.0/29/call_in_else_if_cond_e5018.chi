@@ -1,0 +1,19 @@
+// rule: 29.2, 29.3
+// expect: compile-error E5018 line 12 column 15
+fn make() -> i64 {
+    arena a(64) {}
+    return 1
+}
+
+@noalloc
+fn f(n: i64) {
+    if n > 5 {
+        print(1)
+    } else if make() > n {
+        print(2)
+    }
+}
+
+fn main() {
+    f(3)
+}

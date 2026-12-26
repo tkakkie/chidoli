@@ -1,0 +1,10 @@
+// rule: 28.1, 6.19
+// expect: compile-error E4001 line 9 column 10
+fn take(v: f32x8) {
+    print(v[0])
+}
+
+fn main() {
+    let u: f32x4 = zeroed()
+    take(u)
+}

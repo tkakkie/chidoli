@@ -1,0 +1,100 @@
+// rule: 21.10, 24.4
+// expect: run
+// stdout:
+// 3
+// 10
+// 30
+// 30
+// 20
+// 10
+// 99
+// 2.5
+// 3.5
+// 1.5
+// 31
+// 21
+// 11
+// 11
+// 3
+// 201
+// 203
+// 203
+// 202
+// 201
+// end
+struct Pair {
+    a: u8
+    b: i32
+}
+
+struct Row {
+    id: u16
+    rate: f32
+    pair: Pair
+}
+
+fn len_of[T](xs: ref []T) -> i64 {
+    return xs.len
+}
+
+fn first_of[T](xs: ref []T) -> T {
+    return copy(xs[0])
+}
+
+fn last_of[T](xs: ref []T) -> T {
+    return copy(xs[xs.len - 1])
+}
+
+fn swap_ends[T](xs: mut []T) {
+    let tmp = copy(xs[0])
+    xs[0] = copy(xs[xs.len - 1])
+    xs[xs.len - 1] = copy(tmp)
+}
+
+fn set_first[T](xs: mut []T, v: T) {
+    xs[0] = copy(v)
+}
+
+fn main() {
+    var ps: soa [3]Row = zeroed()
+    ps[0] = Row{id: 10, rate: 1.5, pair: Pair{a: 1, b: 11}}
+    ps[1] = Row{id: 20, rate: 2.5, pair: Pair{a: 2, b: 21}}
+    ps[2] = Row{id: 30, rate: 3.5, pair: Pair{a: 3, b: 31}}
+
+    print(len_of((ps.id)))
+    print(first_of(ps.id))
+    print(last_of(ps.id))
+    swap_ends(mut ps.id)
+    print(ps[0].id)
+    print(ps[1].id)
+    print(ps[2].id)
+    // Open literal settled from column type (24.4).
+    set_first(mut ps.id, 99)
+    print(ps[0].id)
+
+    swap_ends(mut ps.rate)
+    print(ps[1].rate)
+    print(ps[0].rate)
+    print(ps[2].rate)
+
+    let p1 = first_of(ps.pair)
+    swap_ends(mut ps.pair)
+    print(ps[0].pair.b)
+    print(ps[1].pair.b)
+    print(ps[2].pair.b)
+    print(p1.b)
+
+    arena a(256) {
+        var sl: soa []Row = alloc_zeroed(mut a, 3)
+        sl[0] = Row{id: 201, rate: 4.5, pair: Pair{a: 4, b: 41}}
+        sl[1] = Row{id: 202, rate: 5.5, pair: Pair{a: 5, b: 51}}
+        sl[2] = Row{id: 203, rate: 6.5, pair: Pair{a: 6, b: 61}}
+        print(len_of(sl.id))
+        print(first_of(sl.id))
+        print(last_of(sl.id))
+        swap_ends(mut sl.id)
+        print(sl[0].id)
+        print(sl[1].id)
+        print(sl[2].id)
+    }
+}

@@ -1,0 +1,14 @@
+// rule: 21.10, 24.4
+// expect: compile-error E4001 line 13 column 16
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn pair[T](xs: ref []T, v: T) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    let n: i64 = 1
+    pair(ps.x, n)
+}

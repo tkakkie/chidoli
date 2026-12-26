@@ -1,0 +1,33 @@
+// rule: 28.1, 28.2, 6.9
+// expect: run
+// stdout:
+// 0
+// 0
+// 6
+// -6
+// true
+// false
+// true
+// false
+// end
+let c_zero: f32x8 = zeroed()
+let c_a: f32x8 = filled(2.0)
+let c_b: f32x8 = filled(3.0)
+let c_prod: f32x8 = c_a * c_b
+let c_neg: f32x8 = -c_prod
+let c_gt: boolx8 = c_b > c_a
+let c_none: boolx8 = zeroed()
+let c_or: boolx8 = c_gt | c_none
+let c_and: boolx8 = c_gt & c_none
+let c_inv: boolx8 = ~c_none
+
+fn main() {
+    print(c_zero[0])
+    print(c_zero[7])
+    print(c_prod[5])
+    print(c_neg[6])
+    print(c_or[4])
+    print(c_and[7])
+    print(c_inv[3])
+    print(c_none[0])
+}

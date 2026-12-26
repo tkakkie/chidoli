@@ -1,0 +1,5 @@
+// rule: 28.1, 27.1
+// expect: compile-error E4020 line 3 column 33
+extern "c_take" fn take(vs: ref [2]f32x8)
+
+fn main() {}

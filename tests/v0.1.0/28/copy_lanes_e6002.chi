@@ -1,0 +1,6 @@
+// rule: 28.1, 9.4
+// expect: compile-error E6002 line 5 column 13
+fn main() {
+    let v: f32x4 = zeroed()
+    let w = copy(v)
+}

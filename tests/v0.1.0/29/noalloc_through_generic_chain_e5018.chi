@@ -1,0 +1,21 @@
+// rule: 29.2, 29.3, 24.3
+// expect: compile-error E5018 line 14 column 12
+fn leaf[T](a: mut Arena, v: T) -> i64 {
+    let s: []T = alloc_filled(mut a, 2, copy(v))
+    return s.len
+}
+
+fn mid(a: mut Arena) -> i64 {
+    return leaf(mut a, 1.5)
+}
+
+@noalloc
+fn top(a: mut Arena) -> i64 {
+    return mid(mut a)
+}
+
+fn main() {
+    arena a(256) {
+        print(top(mut a))
+    }
+}

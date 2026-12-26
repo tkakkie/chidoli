@@ -1,0 +1,8 @@
+// rule: 28.5, 7.4
+// expect: compile-error E4017 line 7 column 5
+fn main() {
+    let m: boolx8 = zeroed()
+    let v: f32x8 = zeroed()
+    let w: f32x8 = zeroed()
+    select(m, v, w)
+}

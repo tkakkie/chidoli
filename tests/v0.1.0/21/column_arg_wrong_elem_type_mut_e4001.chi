@@ -1,0 +1,13 @@
+// rule: 21.10, 13.3
+// expect: compile-error E4001 line 12 column 14
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn zero(xs: mut []i64) {}
+
+fn main() {
+    var ps: soa [3]Dot = zeroed()
+    zero(mut ps.x)
+}

@@ -1,0 +1,13 @@
+// rule: 30.1, 30.2, 6.12, 11.2, 7.6
+// expect: stop R0201 line 10 column 21
+fn main() {
+    arena frame(256) {
+        var xs: []i32 = alloc_zeroed(mut frame, 2)
+        xs[0] = 10
+        xs[1] = 20
+        let start = clock_ns() - 1
+        for i in start..xs.len {
+            print(xs[i])
+        }
+    }
+}

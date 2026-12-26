@@ -1,0 +1,33 @@
+// rule: 28.1, 7.12
+// expect: run
+// stdout:
+// 1
+// false
+// 11
+// 18
+// end
+fn show_lane(v: f32x8) {
+    print(v[0])
+    print(v[7])
+}
+
+fn show_mask(m: boolx8) {
+    print(m[0])
+}
+
+fn run_step() -> f32x8 {
+    var v = load8([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], 0)
+    let z: f32x8 = zeroed()
+    var m = v > z
+    defer show_lane(v)
+    defer show_mask(m)
+    print(v[0])
+    v += filled(10.0)
+    m = ~m
+    return v
+}
+
+fn main() {
+    let out = run_step()
+    assert(out[7] == 18.0)
+}

@@ -1,0 +1,6 @@
+// rule: 28.5, 6.9
+// expect: compile-error E7002 line 4 column 14
+let m: boolx8 = zeroed()
+let r: i64 = count_of(m)
+
+fn main() {}

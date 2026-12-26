@@ -1,0 +1,78 @@
+// rule: 28.1, 9.1, 7.12
+// expect: run
+// stdout:
+// 1
+// 4
+// 11
+// 14
+// true
+// false
+// false
+// true
+// 11
+// 1
+// 4
+// 99
+// 5
+// 8
+// 88
+// 11
+// 14
+// end
+struct Box {
+    v: f32x4
+}
+
+fn bump(v: f32x4) -> f32x4 {
+    return v + filled(100.0)
+}
+
+fn mutate(v: mut f32x4) {
+    v = filled(77.0)
+}
+
+fn return_before_defer() -> f32x4 {
+    var v = load4([11.0, 12.0, 13.0, 14.0], 0)
+    defer mutate(mut v)
+    return v
+}
+
+fn main() {
+    var a = load4([1.0, 2.0, 3.0, 4.0], 0)
+    let b = a
+    a += filled(10.0)
+    print(b[0])
+    print(b[3])
+    print(a[0])
+    print(a[3])
+
+    let z: f32x4 = zeroed()
+    var m = load4([1.0, -1.0, 1.0, -1.0], 0) > z
+    let n = m
+    m = ~m
+    print(n[0])
+    print(n[1])
+    print(m[0])
+    print(m[1])
+
+    let r = bump(a)
+    print(a[0])
+
+    var arr: [2]f32x4 = [load4([1.0, 2.0, 3.0, 4.0], 0), zeroed()]
+    let x = arr[0]
+    arr[0] = filled(99.0)
+    print(x[0])
+    print(x[3])
+    print(arr[0][0])
+
+    var s = Box{v: load4([5.0, 6.0, 7.0, 8.0], 0)}
+    let y = s.v
+    s.v = filled(88.0)
+    print(y[0])
+    print(y[3])
+    print(s.v[0])
+
+    let ret = return_before_defer()
+    print(ret[0])
+    print(ret[3])
+}

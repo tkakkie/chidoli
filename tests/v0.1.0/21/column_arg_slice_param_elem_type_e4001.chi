@@ -1,0 +1,14 @@
+// rule: 21.10
+// expect: compile-error E4001 line 11 column 11
+struct Dot {
+    x: f32
+    vx: f32
+}
+
+fn count(xs: ref []i64) {}
+
+fn bad(ps: ref soa []Dot) {
+    count(ps.x)
+}
+
+fn main() {}

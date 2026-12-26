@@ -1,0 +1,7 @@
+// rule: 28.1, 6.2, 7.8
+// expect: compile-error E4001 line 4 column 12
+fn widen(u: f32x4) -> f32x8 {
+    return u
+}
+
+fn main() {}

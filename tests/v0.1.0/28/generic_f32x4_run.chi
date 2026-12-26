@@ -1,0 +1,59 @@
+// rule: 28.1, 24.1, 24.3, 24.4
+// expect: run
+// stdout:
+// 2
+// true
+// 5
+// 1
+// false
+// true
+// 3
+// true
+// end
+struct Pair[A, B] {
+    first: A
+    second: B
+}
+
+fn id[T](x: T) -> T {
+    return copy(x)
+}
+
+fn swap[T](a: mut T, b: mut T) {
+    let tmp = copy(a)
+    a = copy(b)
+    b = copy(tmp)
+}
+
+fn first[T](xs: ref []T) -> T {
+    return copy(xs[0])
+}
+
+fn main() {
+    let z: f32x4 = zeroed()
+    var a = load4([1.0, 2.0, 3.0, 4.0], 0)
+    var b = load4([5.0, 6.0, 7.0, 8.0], 0)
+    var m1 = load4([1.0, -1.0, 1.0, -1.0], 0) > z
+    var m2 = load4([-1.0, 1.0, -1.0, 1.0], 0) > z
+
+    let c = id(a)
+    let cm = id(m1)
+    print(c[1])
+    print(cm[0])
+
+    swap(mut a, mut b)
+    print(a[0])
+    print(b[0])
+
+    swap(mut m1, mut m2)
+    print(m1[0])
+    print(m2[0])
+
+    let p = Pair{first: load4([3.0, 4.0, 5.0, 6.0], 0), second: m2}
+    print(p.first[0])
+    print(p.second[0])
+
+    let arr: [1]f32x4 = [b]
+    let f = first(arr)
+    assert(f[0] == 1.0)
+}

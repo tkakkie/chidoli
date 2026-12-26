@@ -108,8 +108,8 @@ var helpDueEntries = map[string]bool{
 	"22/swizzle_field_assign_target_e5008.chi":     true,
 	"22/vec_swizzle_soa_assign_e5008.chi":          true,
 	"21/soa_slice_escape_param_no_mode_e4020.chi":  true,
-	// E4005: ps.f as a value (21.7, 21.10; v0.0.7 only)
-	"v0.0.7/21/soa_column_whole_access_e4005.chi": true,
+	// E4005: ps.f as a value (21.7, 21.10)
+	"21/soa_column_whole_access_e4005.chi": true,
 	// E2001: operand right after ? (c ? a : b)
 	"03/disallowed_ternary.chi":                                true,
 	"03/question_identifier_same_line_else_if_e2001.chi":       true,
@@ -1076,22 +1076,18 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	}
 	switch want.code {
 	case "E1003":
-		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'"} {
+		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'", "@"} {
 			if strings.HasPrefix(rest, p) {
 				return helpDue
 			}
-		}
-		if strings.HasPrefix(rest, "@") {
-			if versionOf(relPath) == "v0.0.6" {
-				return helpNotDue
-			}
-			return helpDue
 		}
 		for _, p := range []string{"\\", "`", "$", "#"} {
 			if strings.HasPrefix(rest, p) {
 				return helpNotDue
 			}
 		}
+	case "E1009":
+		return helpDue
 	case "E1004":
 		switch leadingIdent(rest) {
 		case "while", "loop", "do", "const", "static":
@@ -1123,7 +1119,7 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 	case "E4003", "E4009":
 		return helpNotDue // only 28.7 has rows
 	case "E4005":
-		if !hasGenericFn(src) && !containsWord(src, "Map") && (!containsWord(src, "soa") || versionOf(relPath) == "v0.0.6") {
+		if !hasGenericFn(src) && !containsWord(src, "Map") && !containsWord(src, "soa") {
 			return helpNotDue
 		}
 	case "E4020":
@@ -1487,7 +1483,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("multi_error_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.6/17/fake_multi.chi"
+		const p = "v0.0.7/17/fake_multi.chi"
 		src := []byte("fn main() {\n    let x: f32 = 1\n    let y: f32 = 2\n}\n")
 		e1 := expectedError{code: "E4001", line: 2, column: 18}
 		e2 := expectedError{code: "E4001", line: 3, column: 18}
@@ -1509,7 +1505,7 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 
 	t.Run("extra_module_ignores_bare_path", func(t *testing.T) {
 		t.Parallel()
-		const p = "v0.0.6/23/fake_mod/main.chi"
+		const p = "v0.0.7/23/fake_mod/main.chi"
 		src := []byte("import c\n\npub fn fb() {\n    let x = f[i32](1)\n}\n")
 		ent := expectedError{file: "b.chi", code: "E2001", line: 4, column: 19}
 		bareDue := map[string]bool{p: true}
@@ -1578,7 +1574,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"question_dot", "02/op_question_dot_e1003.chi", 0},
 		{"question_question", "02/op_question_question_e1003.chi", 0},
 		{"unary_amp", "02/disallowed_unary_amp.chi", 0},
-		{"single_quote", "02/disallowed_single_quote.chi", 0},
+		{"byte_not_closed", "31/not_closed_e1009.chi", 0},
 		{"at_sign", "02/disallowed_at.chi", 0},
 		// E2001
 		{"ternary", "03/disallowed_ternary.chi", 0},
@@ -1803,7 +1799,7 @@ var helpContentCases = []helpContentCase{
 	{"13.5", "match_arm_else", "E2001", "03/match_arm_else.chi", "", []string{"match"}, nil, nil, nil},
 	{"13.5", "unary_amp", "E1003", "02/disallowed_unary_amp.chi", "", []string{"mut"}, nil, nil, nil},
 	{"13.5", "is_utf8_str", "E4001", "10/is_utf8_str_arg.chi", "", []string{"u8"}, nil, nil, nil},
-	{"13.5", "single_quote", "E1003", "02/disallowed_single_quote.chi", "", []string{`"`}, nil, nil, nil},
+	{"31.4", "byte_not_closed", "E1009", "31/not_closed_e1009.chi", "", []string{`'\''`}, nil, nil, nil},
 	{"13.5", "invalid_escape", "E1008", "02/string_invalid_escape.chi", "", []string{`\n`, `\t`, `\\`, `\"`, `\u{`}, nil, nil, nil},
 	{"13.5", "semicolon", "E1005", "02/semicolon_rejected.chi", "", []string{";", "for"}, nil, nil, nil},
 	{"13.5", "block_comment", "E1006", "02/block_comment.chi", "", []string{"//"}, nil, nil, nil},

@@ -1,0 +1,6 @@
+// rule: 28.4, 6.20
+// expect: compile-error E4001 line 5 column 19
+fn main() {
+    let xs: [4]i32 = zeroed()
+    let v = load4(xs, 0)
+}

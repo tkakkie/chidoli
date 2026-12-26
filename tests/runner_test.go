@@ -349,6 +349,8 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 
 	orSrc := []byte("// rule: 2.10, 13.5\n// expect: compile-error E1003 line 6 column 10\nfn main() {}\n")
 	orHdr, _ := parseTestHeader(orSrc)
+	hashSrc := []byte("// rule: 2.10\n// expect: compile-error E1003 line 4 column 13\nfn main() {}\n")
+	hashHdr, _ := parseTestHeader(hashSrc)
 	atSrc := []byte("// rule: 2.10\n// expect: compile-error E1003 line 4 column 13\nfn main() {}\n")
 	atHdr, _ := parseTestHeader(atSrc)
 
@@ -362,31 +364,37 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	}{
 		{
 			"trigger_missing_help",
-			"v0.0.6/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.7/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\n",
 			"missing required help line",
 		},
 		{
 			"trigger_blank_help",
-			"v0.0.6/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.7/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp:    \n",
 			"empty help line",
 		},
 		{
 			"trigger_with_help",
-			"v0.0.6/02/disallowed_or_or.chi", orSrc, orHdr,
+			"v0.0.7/02/disallowed_or_or.chi", orSrc, orHdr,
 			"error[E1003] disallowed_or_or.chi:6:10: disallowed operator\nhelp: Write `and`, `or`, `not`.\n",
 			"",
 		},
 		{
 			"other_e1003_without_help",
-			"v0.0.6/02/disallowed_at.chi", atSrc, atHdr,
-			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
+			"v0.0.7/02/disallowed_hash.chi", hashSrc, hashHdr,
+			"error[E1003] disallowed_hash.chi:4:13: disallowed symbol\n",
 			"",
 		},
 		{
 			"at_without_help_from_v007",
 			"v0.0.7/02/disallowed_at.chi", atSrc, atHdr,
+			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
+			"missing required help line",
+		},
+		{
+			"at_without_help_from_v010",
+			"v0.1.0/02/disallowed_at.chi", atSrc, atHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
@@ -401,10 +409,10 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 	t.Run("missing_listed_path_fails", func(t *testing.T) {
 		t.Parallel()
 		err := checkHelpDuePathsExist(map[string]bool{
-			"v0.0.6/02/disallowed_or_or.chi": true,
-			"v0.0.6/02/does_not_exist.chi":   true,
+			"v0.0.7/02/disallowed_or_or.chi": true,
+			"v0.0.7/02/does_not_exist.chi":   true,
 		})
-		checkErrSubstr(t, err, "v0.0.6/02/does_not_exist.chi")
+		checkErrSubstr(t, err, "v0.0.7/02/does_not_exist.chi")
 	})
 }
 
@@ -1627,7 +1635,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=clang")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.7/07/sample.chi", runSrc, runHdr), "")
 	})
 
 	t.Run("gcc_kind_passes", func(t *testing.T) {
@@ -1635,7 +1643,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=gcc")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.7/07/sample.chi", runSrc, runHdr), "")
 	})
 
 	t.Run("unknown_kind_fails", func(t *testing.T) {
@@ -1643,7 +1651,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=unknown")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "unknown C compiler")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.7/07/sample.chi", runSrc, runHdr), "unknown C compiler")
 	})
 
 	t.Run("version_command_failure_fails", func(t *testing.T) {
@@ -1651,7 +1659,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		cc := makeFakeCC(t)
 		env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND=fail")
 		r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
+		checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.7/07/sample.chi", runSrc, runHdr), "cc-version exited with 1")
 	})
 
 	t.Run("failure_is_not_kept", func(t *testing.T) {
@@ -1660,7 +1668,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 		for _, step := range []struct{ kind, want string }{{"fail", "cc-version exited with 1"}, {"gcc", ""}} {
 			env := append(fakeEnv("0", "", "0", "", ""), "CHIDOLI_FAKE_CC_KIND="+step.kind)
 			r := testRunner{kind: implCompiler, bin: bin, cc: cc, sanitize: sanitizeAddress, env: env}
-			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr), step.want)
+			checkErrSubstr(t, r.runTest(t.TempDir(), "v0.0.7/07/sample.chi", runSrc, runHdr), step.want)
 		}
 	})
 
@@ -1744,7 +1752,7 @@ func TestASanFakeCCAndCaching(t *testing.T) {
 			wg.Add(1)
 			go func(idx int) {
 				defer wg.Done()
-				errs[idx] = r.runTest(t.TempDir(), "v0.0.6/07/sample.chi", runSrc, runHdr)
+				errs[idx] = r.runTest(t.TempDir(), "v0.0.7/07/sample.chi", runSrc, runHdr)
 			}(i)
 		}
 		wg.Wait()

@@ -1,0 +1,6 @@
+// rule: 28.4, 3.14
+// expect: compile-error E5008 line 5 column 16
+fn main() {
+    let v: f32x4 = zeroed()
+    store4(mut [1.0, 2.0, 3.0, 4.0], 0, v)
+}

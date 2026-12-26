@@ -1,0 +1,37 @@
+// rule: 28.4, 6.20, 10.6
+// expect: run
+// stdout:
+// 1
+// 8
+// 3
+// 10
+// 1
+// 11
+// 12
+// 13
+// 14
+// 15
+// 16
+// 17
+// 18
+// 10
+// end
+fn main() {
+    arena a(128) {
+        var xs: List[f32] = alloc_list(mut a, 12)
+        for i in 0..10 {
+            append(mut xs, f32(i + 1))
+        }
+        let first = load8(xs, 0)
+        print(first[0])
+        print(first[7])
+        let last = load8(xs, 2)
+        print(last[0])
+        print(last[7])
+        let patch = load8([11.0, 12.0, 13.0, 14.0, 15.0, 16.0, 17.0, 18.0], 0)
+        store8(mut xs, 1, patch)
+        for i in 0..xs.len {
+            print(xs[i])
+        }
+    }
+}

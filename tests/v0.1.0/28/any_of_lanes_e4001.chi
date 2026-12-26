@@ -1,0 +1,6 @@
+// rule: 28.5
+// expect: compile-error E4001 line 5 column 20
+fn main() {
+    let v: f32x8 = zeroed()
+    let r = any_of(v)
+}

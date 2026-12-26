@@ -1,0 +1,28 @@
+// rule: 28.4
+// expect: run
+// stdout:
+// 127
+// 128
+// 129
+// 130
+// 131
+// 132
+// 133
+// 134
+// 10
+// 80
+// end
+fn main() {
+    var xs: [135]f32 = zeroed()
+    for k in 0..135 {
+        xs[k] = f32(k)
+    }
+    let i: i8 = 127
+    let v = load8(xs, i)
+    for k in 0..8 {
+        print(v[k])
+    }
+    store8(mut xs, i, load8([10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0, 80.0], 0))
+    print(xs[127])
+    print(xs[134])
+}

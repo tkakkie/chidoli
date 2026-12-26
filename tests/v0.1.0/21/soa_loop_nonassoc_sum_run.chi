@@ -1,0 +1,32 @@
+// rule: 21.9, 22.1
+// expect: run
+// stdout:
+// 16777216
+// 16777280
+// end
+struct P {
+    x: f32
+    tag: u8
+}
+
+fn sum_all(ps: ref soa []P) -> f32 {
+    var acc: f32 = 0.0
+    for i in 0..ps.len {
+        acc += ps[i].x
+    }
+    return acc
+}
+
+fn main() {
+    arena a(4096) {
+        var ps: soa []P = alloc_zeroed(mut a, 64)
+        ps[0].x = 16777216.0
+        for i in 1..64 {
+            ps[i].x = 1.0
+        }
+        print(sum_all(ps))
+        ps[0].x = 1.0
+        ps[63].x = 16777216.0
+        print(sum_all(ps))
+    }
+}

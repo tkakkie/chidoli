@@ -1,0 +1,53 @@
+// rule: 21.10, 8.7, 21.2
+// expect: run
+// stdout:
+// 16.5
+// 26.5
+// 36.5
+// 4.5
+// 5.5
+// 6.5
+// 7.5
+// 8.5
+// 9.5
+// end
+struct Pair {
+    a: f32
+    b: f32
+}
+
+struct Node {
+    f: f32
+    g: Pair
+}
+
+fn add_val(xs: mut []f32, by: f32) {
+    for k in 0..xs.len {
+        xs[k] += by
+    }
+}
+
+fn add_ref(xs: mut []f32, by: ref f32) {
+    for k in 0..xs.len {
+        xs[k] += by
+    }
+}
+
+fn main() {
+    var ps: soa [3]Node = zeroed()
+    ps[0] = Node{f: 1.5, g: Pair{a: 4.5, b: 5.5}}
+    ps[1] = Node{f: 11.5, g: Pair{a: 6.5, b: 7.5}}
+    ps[2] = Node{f: 21.5, g: Pair{a: 8.5, b: 9.5}}
+
+    let j: i64 = 1
+    add_val(mut ps.f, ps[j].g.a)
+    add_ref(mut ps.f, ps[2].g.a)
+
+    for k in 0..ps.len {
+        print(ps[k].f)
+    }
+    for k in 0..ps.len {
+        print(ps[k].g.a)
+        print(ps[k].g.b)
+    }
+}
