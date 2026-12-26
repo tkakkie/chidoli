@@ -87,6 +87,29 @@ fn main() {}
 	}
 }
 
+// 28.6 and 11.8. Repeating lane expressions adds straight-line work
+// without adding C loops or growing the function's vector scratch.
+func TestLaneCRepeatedExpressions(t *testing.T) {
+	for _, count := range []int{8, 64} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			code := translateConstantData(t, "fn work(a: mut f32x8, b: f32x8) {\n"+
+				strings.Repeat("    a = sqrt(a) + filled(b[1])\n", count)+
+				"}\n\nfn main() {}\n")
+			body := generatedFunction(t, code, "work")
+			loop := regexp.MustCompile(`\b(for|while)\s*\(`)
+			if got := len(loop.FindAllStringIndex(body, -1)); got != 0 {
+				t.Errorf("got %d C loops, want 0", got)
+			}
+			if got := strings.Count(body, "vector_size(16)"); got != 2 {
+				t.Errorf("got %d vector scratch declarations, want 2", got)
+			}
+			if got := strings.Count(body, "__builtin_sqrtf("); got != 8*count {
+				t.Errorf("got %d scalar square roots, want %d", got, 8*count)
+			}
+		})
+	}
+}
+
 // 21.9 items 1, 2 and 4 exclude lanes fields, calls producing lanes and
 // reads of lanes parameters from loops with the pragma.
 func TestLaneColumnLoop(t *testing.T) {
