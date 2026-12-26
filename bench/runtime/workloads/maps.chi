@@ -1,0 +1,157 @@
+let count: i64 = 100000
+let warmup_frames: i64 = 50
+let measured_frames: i64 = 1000
+
+fn lookup_pass(m: ref Map[i32, i64], lookup_keys: ref []i32, frame: i64) -> i64 {
+    var acc: i64 = 0
+    var found: i64 = 0
+    var absent: i64 = 0
+    for i in 0..lookup_keys.len {
+        match get(m, lookup_keys[i]) {
+            Some(v) {
+                acc = wrapping_add(wrapping_mul(acc, 31), v)
+                found += 1
+            }
+            None {
+                acc = wrapping_add(wrapping_mul(acc, 31), frame)
+                absent += 1
+            }
+        }
+    }
+    return wrapping_add(acc, wrapping_sub(found, absent))
+}
+
+fn replace_pass(m: mut Map[i32, i64], live_keys: ref []i32, offset: i64, batch: i64, frame: i64) -> i64 {
+    var replaced: i64 = 0
+    let n = live_keys.len
+    if n == 0 {
+        return 0
+    }
+    for k in 0..batch {
+        let pos = (offset + k) % n
+        let key = live_keys[pos]
+        let next_val = wrapping_add(wrapping_mul(i64(key), 7), frame + k)
+        match put(mut m, key, next_val) {
+            Some(old) {
+                replaced = wrapping_add(replaced, old)
+            }
+            None {}
+        }
+    }
+    return replaced
+}
+
+fn churn_pass(m: mut Map[i32, i64], live_keys: ref []i32, offset: i64, batch: i64, frame: i64) -> i64 {
+    var removed_sum: i64 = 0
+    let n = live_keys.len
+    if n == 0 {
+        return 0
+    }
+    for k in 0..batch {
+        let pos = (offset + k) % n
+        match remove(mut m, live_keys[pos]) {
+            Some(old) {
+                removed_sum = wrapping_add(removed_sum, old)
+            }
+            None {}
+        }
+    }
+    for k in 0..batch {
+        let rev = batch - 1 - k
+        let pos = (offset + rev) % n
+        let key = live_keys[pos]
+        let val = wrapping_add(removed_sum, wrapping_add(wrapping_mul(i64(key), 3), frame + k))
+        let prev = put(mut m, key, val)
+    }
+    return removed_sum
+}
+
+fn decay_values(values: mut []i64, delta: i64) -> i64 {
+    var acc: i64 = 0
+    for i in 0..values.len {
+        let v = wrapping_add(values[i], delta)
+        values[i] = v
+        acc = wrapping_add(acc, v)
+    }
+    return acc
+}
+
+fn main() {
+    let cap_bytes = count * 36 + 1024
+    var times: [measured_frames]i64 = zeroed()
+    var checksum: i64 = 0
+    arena mem(cap_bytes) {
+        var m: Map[i32, i64] = alloc_map(mut mem, count)
+        var live_keys: []i32 = alloc_zeroed(mut mem, count)
+        var lookup_keys: []i32 = alloc_zeroed(mut mem, count)
+        let bias: i64 = select(clock_ns() < 0, 1, 0)
+        let key_bias: i32 = i32(bias)
+        for i in 0..count {
+            let id = wrapping_add(i32(i), key_bias)
+            let key = wrapping_add(wrapping_mul(id, 1664525), 1013904223)
+            let val = (i * 17) % 1000 + 1 + bias
+            let prev = put(mut m, key, val)
+            live_keys[i] = key
+            if i % 4 == 0 {
+                let miss_id = wrapping_add(i32(count + i), key_bias)
+                lookup_keys[i] = wrapping_add(wrapping_mul(miss_id, 1664525), 1013904223)
+            } else {
+                lookup_keys[i] = key
+            }
+        }
+
+        var rng: i64 = 123456789 + bias
+        var sh: i64 = count - 1
+        for sh > 0 {
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let j = rng % (sh + 1)
+            let tmp = lookup_keys[sh]
+            lookup_keys[sh] = lookup_keys[j]
+            lookup_keys[j] = tmp
+            sh -= 1
+        }
+        sh = count - 1
+        for sh > 0 {
+            rng = (rng * 1103515245 + 12345) % 2147483647
+            let j = rng % (sh + 1)
+            let tmp = live_keys[sh]
+            live_keys[sh] = live_keys[j]
+            live_keys[j] = tmp
+            sh -= 1
+        }
+
+        let batch = select(count >= 10, count / 10, select(count > 0, 1, 0))
+        var frame_acc: i64 = 0
+        for frame in 0..(warmup_frames + measured_frames) {
+            var offset: i64 = 0
+            var replace_offset: i64 = 0
+            if count > 0 {
+                offset = (frame * batch) % count
+                replace_offset = (offset + batch) % count
+            }
+            let delta = (frame % 5) - 2
+            let t0 = clock_ns()
+            let a = lookup_pass(m, lookup_keys, frame)
+            let b = replace_pass(mut m, live_keys, replace_offset, batch, frame)
+            let c = churn_pass(mut m, live_keys, offset, batch, frame)
+            let d = decay_values(mut m.values, delta)
+            frame_acc = wrapping_add(frame_acc, wrapping_add(wrapping_add(a, b), wrapping_add(c, d)))
+            let t1 = clock_ns()
+            if frame >= warmup_frames {
+                times[frame - warmup_frames] = t1 - t0
+            }
+        }
+
+        var row_digest: i64 = 0
+        for i in 0..m.keys.len {
+            row_digest = wrapping_add(wrapping_mul(row_digest, 131), i64(m.keys[i]))
+            row_digest = wrapping_add(wrapping_mul(row_digest, 131), m.values[i])
+        }
+        checksum = wrapping_add(frame_acc, row_digest)
+    }
+
+    for frame in 0..measured_frames {
+        print(times[frame])
+    }
+    print(checksum)
+}

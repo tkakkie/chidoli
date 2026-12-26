@@ -525,6 +525,7 @@ func TestCheckedCCosts(t *testing.T) {
 		"handles":           {"main", "lookup_pass"},
 		"slices":            {"main", "axpy", "smooth3"},
 		"sprites":           {"main", "run", "update_sprites", "draw_sprites", "is_wall"},
+		"maps":              {"main", "lookup_pass", "replace_pass", "churn_pass", "decay_values"},
 	} {
 		var linkFile string
 		for _, w := range defaultWorkloads {
@@ -1072,6 +1073,114 @@ func TestZeroCountColumnLaneBaselines(t *testing.T) {
 				t.Fatalf("run %s (COUNT=0, UBSan): %v", name, err)
 			} else if sum != "0" {
 				t.Fatalf("%s (COUNT=0): checksum = %q, want 0", name, sum)
+			}
+		})
+	}
+}
+
+// TestMapsBudgetBoundaries checks rule 11.3 stack-budget boundaries for each
+// timed helper in maps_checked.c at its exact cost and one byte short.
+func TestMapsBudgetBoundaries(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		cost   int
+		before string
+	}{
+		{name: "lookup_pass", cost: 564, before: "        if (chd_used + COST_LOOKUP_PASS > CHD_BUDGET) stop_now();\n"},
+		{name: "replace_pass", cost: 617, before: "        if (chd_used + COST_REPLACE_PASS > CHD_BUDGET) stop_now();\n"},
+		{name: "churn_pass", cost: 813, before: "        if (chd_used + COST_CHURN_PASS > CHD_BUDGET) stop_now();\n"},
+		{name: "decay_values", cost: 416, before: "        if (chd_used + COST_DECAY_VALUES > CHD_BUDGET) stop_now();\n"},
+	} {
+		base := readPatchedWorkloadC(t, "maps_checked.c", 16, 0, 1)
+		if bytes.Count(base, []byte(tc.before)) != 1 {
+			t.Fatalf("maps_checked.c: no single %q", tc.before)
+		}
+		for short, wantExit := range []int{0, 101} {
+			set := fmt.Sprintf("        chd_used = CHD_BUDGET - %d;\n", tc.cost-short)
+			src := bytes.Replace(base, []byte(tc.before), []byte(set+tc.before), 1)
+			if short == 0 {
+				// For the exact-fit case, reset chd_used after the helper returns
+				// so subsequent helpers with larger costs do not trip the budget.
+				resetMarker := "        chd_used -= COST_" + strings.ToUpper(tc.name) + ";\n"
+				if bytes.Count(src, []byte(resetMarker)) != 1 {
+					t.Fatalf("maps_checked.c: no single %q", resetMarker)
+				}
+				src = bytes.Replace(src, []byte(resetMarker), []byte(resetMarker+"        chd_used = COST_MAIN;\n"), 1)
+			}
+			bin := compileC(t, dir, fmt.Sprintf("maps_%s_%d", tc.name, short), src)
+			if got := runCExitCode(t, bin); got != wantExit {
+				t.Errorf("%s, %d bytes short: exit code = %d, want %d", tc.name, short, got, wantExit)
+			}
+		}
+	}
+}
+
+// TestMapsChecksumNoticesFaults mutates one part of maps_checked.c at a time:
+// each mutation must produce a different checksum.
+func TestMapsChecksumNoticesFaults(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeCommonHeader(dir); err != nil {
+		t.Fatal(err)
+	}
+	base := readPatchedWorkloadC(t, "maps_checked.c", 64, 2, 5)
+	origSum := runCChecksum(t, dir, "maps_orig", base, 5)
+	for _, tc := range []struct {
+		name     string
+		old, new string
+	}{
+		{
+			"skip_lookup_shuffle",
+			"        int32_t tmp = lookup_keys.p[chk_idx(sh, lookup_keys.len)];",
+			"        break; int32_t tmp = lookup_keys.p[chk_idx(sh, lookup_keys.len)];",
+		},
+		{
+			"reverse_lookup_order",
+			"        OptI64 res = map_get(m, lookup_keys.p[i]);",
+			"        OptI64 res = map_get(m, lookup_keys.p[lookup_keys.len - 1 - i]);",
+		},
+		{
+			"skip_replace_pass",
+			"        int64_t b = replace_pass(&m, live_keys, replace_offset, batch, frame);",
+			"        int64_t b = 0;",
+		},
+		{
+			"skip_churn_pass",
+			"        int64_t c = churn_pass(&m, live_keys, offset, batch, frame);",
+			"        int64_t c = 0;",
+		},
+		{
+			"skip_decay_values",
+			"        int64_t d = decay_values(vals, delta);",
+			"        int64_t d = 0;",
+		},
+		{
+			"reverse_row_order",
+			"        int32_t k = m.keys[chk_idx(i, m.len)];\n        int64_t v = m.values[chk_idx(i, m.len)];",
+			"        int32_t k = m.keys[chk_idx(m.len - 1 - i, m.len)];\n        int64_t v = m.values[chk_idx(m.len - 1 - i, m.len)];",
+		},
+		{
+			"corrupt_one_key",
+			"        row_digest = row_digest * 131u + (uint64_t)(int64_t)k;",
+			"        row_digest = row_digest * 131u + (uint64_t)(int64_t)(i == 0 ? k + 1 : k);",
+		},
+		{
+			"corrupt_one_value",
+			"        row_digest = row_digest * 131u + (uint64_t)v;",
+			"        row_digest = row_digest * 131u + (uint64_t)(i == 0 ? v + 1 : v);",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if bytes.Count(base, []byte(tc.old)) != 1 {
+				t.Fatalf("maps_checked.c: no single %q", tc.old)
+			}
+			mut := bytes.Replace(base, []byte(tc.old), []byte(tc.new), 1)
+			mutSum := runCChecksum(t, dir, "maps_"+tc.name, mut, 5)
+			if mutSum == origSum {
+				t.Fatalf("%s: checksum stayed %s", tc.name, origSum)
 			}
 		})
 	}

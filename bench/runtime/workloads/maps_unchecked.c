@@ -1,0 +1,342 @@
+#include "common.h"
+
+#define COUNT 100000
+#define WARMUP_FRAMES 50
+#define MEASURED_FRAMES 1000
+
+typedef struct {
+    uint32_t *table;
+    int32_t *keys;
+    int64_t *values;
+    int64_t len;
+    int64_t cap;
+    uint32_t mask;
+} I32I64Map;
+
+typedef struct {
+    uint32_t tag;
+    int64_t val;
+} OptI64;
+
+typedef struct {
+    int32_t *p;
+    int64_t len;
+} I32Slice;
+
+typedef struct {
+    int64_t *p;
+    int64_t len;
+} I64Slice;
+
+typedef struct {
+    uint8_t *base;
+    int64_t cap;
+    int64_t used;
+} Arena;
+
+static inline int64_t align_up(int64_t x, int64_t a) {
+    int64_t rem = x % a;
+    return rem == 0 ? x : x + (a - rem);
+}
+
+static inline uint32_t hash_i32(int32_t k) {
+    return (uint32_t)k * 2654435761u;
+}
+
+static inline uint64_t map_buckets(int64_t n) {
+    if (n <= 0) return 0;
+    uint64_t target = (uint64_t)n * 2u;
+    uint64_t b = 1u;
+    while (b < target) b <<= 1;
+    return b;
+}
+
+static I32I64Map map_alloc(Arena *a, int64_t n) {
+    uint64_t b = map_buckets(n);
+    int64_t t_start = align_up(a->used, 4);
+    int64_t t_end = t_start + (int64_t)b * 4;
+    int64_t k_start = align_up(t_end, (int64_t)_Alignof(int32_t));
+    int64_t k_end = k_start + n * (int64_t)sizeof(int32_t);
+    int64_t v_start = align_up(k_end, (int64_t)_Alignof(int64_t));
+    int64_t v_end = v_start + n * (int64_t)sizeof(int64_t);
+    a->used = v_end;
+    uint32_t *table = (uint32_t *)(a->base + t_start);
+    if (b > 0) memset(table, 0, (size_t)b * sizeof(uint32_t));
+    I32I64Map m;
+    m.table = table;
+    m.keys = (int32_t *)(a->base + k_start);
+    m.values = (int64_t *)(a->base + v_start);
+    m.len = 0;
+    m.cap = n;
+    m.mask = b > 0 ? (uint32_t)(b - 1u) : 0u;
+    return m;
+}
+
+static inline OptI64 map_get(const I32I64Map *m, int32_t k) {
+    OptI64 out;
+    if (m->len == 0) {
+        out.tag = 0;
+        return out;
+    }
+    uint32_t mask = m->mask;
+    uint32_t slot = hash_i32(k) & mask;
+    for (;;) {
+        uint32_t entry = m->table[slot];
+        if (entry == 0) {
+            out.tag = 0;
+            return out;
+        }
+        uint32_t row = entry - 1u;
+        if (m->keys[row] == k) {
+            out.tag = 1;
+            out.val = m->values[row];
+            return out;
+        }
+        slot = (slot + 1u) & mask;
+    }
+}
+
+static inline OptI64 map_put(I32I64Map *m, int32_t k, int64_t v) {
+    OptI64 out;
+    uint32_t mask = m->mask;
+    uint32_t slot = hash_i32(k) & mask;
+    for (;;) {
+        uint32_t entry = m->table[slot];
+        if (entry == 0) {
+            uint32_t row = (uint32_t)m->len;
+            m->keys[row] = k;
+            m->values[row] = v;
+            m->table[slot] = row + 1u;
+            m->len = (int64_t)(row + 1u);
+            out.tag = 0;
+            return out;
+        }
+        uint32_t row = entry - 1u;
+        if (m->keys[row] == k) {
+            out.tag = 1;
+            out.val = m->values[row];
+            m->values[row] = v;
+            return out;
+        }
+        slot = (slot + 1u) & mask;
+    }
+}
+
+static inline OptI64 map_remove(I32I64Map *m, int32_t k) {
+    OptI64 out;
+    if (m->len == 0) {
+        out.tag = 0;
+        return out;
+    }
+    uint32_t mask = m->mask;
+    uint32_t slot = hash_i32(k) & mask;
+    uint32_t row;
+    for (;;) {
+        uint32_t entry = m->table[slot];
+        if (entry == 0) {
+            out.tag = 0;
+            return out;
+        }
+        row = entry - 1u;
+        if (m->keys[row] == k) {
+            break;
+        }
+        slot = (slot + 1u) & mask;
+    }
+    out.tag = 1;
+    out.val = m->values[row];
+
+    uint32_t hole = slot;
+    uint32_t cur = (hole + 1u) & mask;
+    for (;;) {
+        uint32_t entry = m->table[cur];
+        if (entry == 0) break;
+        uint32_t home = hash_i32(m->keys[entry - 1u]) & mask;
+        if (((hole - home) & mask) < ((cur - home) & mask)) {
+            m->table[hole] = entry;
+            hole = cur;
+        }
+        cur = (cur + 1u) & mask;
+    }
+    m->table[hole] = 0;
+
+    uint32_t last = (uint32_t)(m->len - 1);
+    m->len = (int64_t)last;
+    if (row != last) {
+        int32_t moved_key = m->keys[last];
+        m->keys[row] = moved_key;
+        m->values[row] = m->values[last];
+        uint32_t ms = hash_i32(moved_key) & mask;
+        while (m->table[ms] != last + 1u) {
+            ms = (ms + 1u) & mask;
+        }
+        m->table[ms] = row + 1u;
+    }
+    return out;
+}
+
+static I32Slice alloc_zeroed_i32(Arena *a, int64_t n) {
+    int64_t start = align_up(a->used, (int64_t)_Alignof(int32_t));
+    a->used = start + n * (int64_t)sizeof(int32_t);
+    int32_t *p = (int32_t *)(a->base + start);
+    if (n > 0) memset(p, 0, (size_t)n * sizeof(int32_t));
+    I32Slice s = {p, n};
+    return s;
+}
+
+static int64_t lookup_pass(const I32I64Map *m, I32Slice lookup_keys, int64_t frame) {
+    uint64_t acc = 0;
+    int64_t found = 0;
+    int64_t absent = 0;
+    for (int64_t i = 0; i < lookup_keys.len; i++) {
+        OptI64 res = map_get(m, lookup_keys.p[i]);
+        if (res.tag == 1) {
+            acc = acc * 31u + (uint64_t)res.val;
+            found += 1;
+        } else {
+            acc = acc * 31u + (uint64_t)frame;
+            absent += 1;
+        }
+    }
+    return (int64_t)(acc + ((uint64_t)found - (uint64_t)absent));
+}
+
+static int64_t replace_pass(I32I64Map *m, I32Slice live_keys, int64_t offset, int64_t batch, int64_t frame) {
+    uint64_t replaced = 0;
+    int64_t n = live_keys.len;
+    if (n == 0) return 0;
+    for (int64_t k = 0; k < batch; k++) {
+        int64_t pos = (offset + k) % n;
+        int32_t key = live_keys.p[pos];
+        int64_t next_val = (int64_t)((uint64_t)(int64_t)key * 7u + (uint64_t)(frame + k));
+        OptI64 res = map_put(m, key, next_val);
+        if (res.tag == 1) {
+            replaced += (uint64_t)res.val;
+        }
+    }
+    return (int64_t)replaced;
+}
+
+static int64_t churn_pass(I32I64Map *m, I32Slice live_keys, int64_t offset, int64_t batch, int64_t frame) {
+    uint64_t removed_sum = 0;
+    int64_t n = live_keys.len;
+    if (n == 0) return 0;
+    for (int64_t k = 0; k < batch; k++) {
+        int64_t pos = (offset + k) % n;
+        OptI64 res = map_remove(m, live_keys.p[pos]);
+        if (res.tag == 1) {
+            removed_sum += (uint64_t)res.val;
+        }
+    }
+    for (int64_t k = 0; k < batch; k++) {
+        int64_t rev = batch - 1 - k;
+        int64_t pos = (offset + rev) % n;
+        int32_t key = live_keys.p[pos];
+        int64_t val = (int64_t)(removed_sum + ((uint64_t)(int64_t)key * 3u + (uint64_t)(frame + k)));
+        (void)map_put(m, key, val);
+    }
+    return (int64_t)removed_sum;
+}
+
+static int64_t decay_values(I64Slice values, int64_t delta) {
+    uint64_t acc = 0;
+    for (int64_t i = 0; i < values.len; i++) {
+        int64_t v = (int64_t)((uint64_t)values.p[i] + (uint64_t)delta);
+        values.p[i] = v;
+        acc += (uint64_t)v;
+    }
+    return (int64_t)acc;
+}
+
+static void *bench_main(void *arg) {
+    (void)arg;
+    int64_t cap_bytes = COUNT * 36 + 1024;
+    uint8_t *buf = (uint8_t *)malloc((size_t)cap_bytes);
+    if (buf == NULL) _Exit(104);
+    Arena mem = {buf, cap_bytes, 0};
+
+    int64_t times[MEASURED_FRAMES];
+    memset(times, 0, sizeof(times));
+    int64_t checksum = 0;
+
+    I32I64Map m = map_alloc(&mem, COUNT);
+    I32Slice live_keys = alloc_zeroed_i32(&mem, COUNT);
+    I32Slice lookup_keys = alloc_zeroed_i32(&mem, COUNT);
+    int64_t bias = clock_ns() < 0 ? 1 : 0;
+    int32_t key_bias = (int32_t)bias;
+    for (int64_t i = 0; i < COUNT; i++) {
+        uint32_t id = (uint32_t)(int32_t)i + (uint32_t)key_bias;
+        int32_t key = (int32_t)(id * 1664525u + 1013904223u);
+        int64_t val = (i * 17) % 1000 + 1 + bias;
+        (void)map_put(&m, key, val);
+        live_keys.p[i] = key;
+        if (i % 4 == 0) {
+            uint32_t miss_id = (uint32_t)(int32_t)(COUNT + i) + (uint32_t)key_bias;
+            lookup_keys.p[i] = (int32_t)(miss_id * 1664525u + 1013904223u);
+        } else {
+            lookup_keys.p[i] = key;
+        }
+    }
+
+    int64_t rng = 123456789 + bias;
+    int64_t sh = COUNT - 1;
+    while (sh > 0) {
+        rng = (rng * 1103515245 + 12345) % 2147483647;
+        int64_t j = rng % (sh + 1);
+        int32_t tmp = lookup_keys.p[sh];
+        lookup_keys.p[sh] = lookup_keys.p[j];
+        lookup_keys.p[j] = tmp;
+        sh -= 1;
+    }
+    sh = COUNT - 1;
+    while (sh > 0) {
+        rng = (rng * 1103515245 + 12345) % 2147483647;
+        int64_t j = rng % (sh + 1);
+        int32_t tmp = live_keys.p[sh];
+        live_keys.p[sh] = live_keys.p[j];
+        live_keys.p[j] = tmp;
+        sh -= 1;
+    }
+
+    int64_t batch = COUNT >= 10 ? COUNT / 10 : (COUNT > 0 ? 1 : 0);
+    uint64_t frame_acc = 0;
+    for (int64_t frame = 0; frame < WARMUP_FRAMES + MEASURED_FRAMES; frame++) {
+        int64_t offset = 0;
+        int64_t replace_offset = 0;
+        if (COUNT > 0) {
+            offset = (frame * batch) % COUNT;
+            replace_offset = (offset + batch) % COUNT;
+        }
+        int64_t delta = (frame % 5) - 2;
+        int64_t t0 = clock_ns();
+        int64_t a = lookup_pass(&m, lookup_keys, frame);
+        int64_t b = replace_pass(&m, live_keys, replace_offset, batch, frame);
+        int64_t c = churn_pass(&m, live_keys, offset, batch, frame);
+        I64Slice vals = {m.values, m.len};
+        int64_t d = decay_values(vals, delta);
+        frame_acc += ((uint64_t)a + (uint64_t)b) + ((uint64_t)c + (uint64_t)d);
+        int64_t t1 = clock_ns();
+        if (frame >= WARMUP_FRAMES) {
+            times[frame - WARMUP_FRAMES] = t1 - t0;
+        }
+    }
+
+    uint64_t row_digest = 0;
+    for (int64_t i = 0; i < m.len; i++) {
+        int32_t k = m.keys[i];
+        int64_t v = m.values[i];
+        row_digest = row_digest * 131u + (uint64_t)(int64_t)k;
+        row_digest = row_digest * 131u + (uint64_t)v;
+    }
+    checksum = (int64_t)(frame_acc + row_digest);
+
+    free(buf);
+
+    for (int64_t frame = 0; frame < MEASURED_FRAMES; frame++) {
+        printf("%" PRId64 "\n", times[frame]);
+    }
+    printf("%" PRId64 "\n", checksum);
+    return NULL;
+}
+
+int main(void) { return run_on_stack(bench_main); }
