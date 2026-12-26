@@ -1,4 +1,4 @@
-// rule: 31.1
+// rule: 2.10, 31.1
 // expect: compile-error E1009 line 4 column 13
 fn main() {
     let x = 'a
