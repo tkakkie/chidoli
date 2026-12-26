@@ -281,20 +281,29 @@ Iterations are **independent** if all of these hold:
 4. The body reads only the places that 3 names (so of `ps` only the element `i`), `i`, `ps.len`, global constants of a number type or `bool`, and names of a number type, `bool` or a
    vector type that are not parameters with a mode.
 
-Only then may the C for Clang have `#pragma clang loop vectorize(assume_safety)` before the first copy, and then every
-temporary that an iteration writes is declared inside the body in C. The C has no other such claim. The pragma also lets Clang regroup a
-floating-point sum that goes on from one iteration to the next, which 22.1 forbids; 3 rules such a sum out.
+Only then, and only if it has at most 32 parameters, may the C have a **loop function** for the loop: a `static inline __attribute__((always_inline))` function that returns nothing and
+holds the loop of the first copy. The first copy calls it, in one place and only if `s < e`, and has no loop itself.
 
-Accepted, may have the pragma, for `ps: mut soa []P` and `dt: f32`, where `P` has the fields `pos: Vec2` and `vel: Vec2`:
+- Its parameters are the values of `s` and `e`, the values of `ps.len` and of the names of 4 declared outside the loop, other than global constants, as far as the body reads them, and for each column that the body uses (`ps[i]` as a whole uses all of them) the address
+  of its element 0 (21.8), of the type `Cj *restrict`.
+- It reads and writes the elements of `ps` only through the parameters of their columns, field by field where the body uses `ps[i]` as a whole. It has no other way to them.
+- Every temporary that an iteration writes is declared inside the body.
+- It is inlined in every C that has it, so it has no stack report (11.8). A C without the first copy does not have it.
+
+No two columns share a byte (21.2), so what `restrict` says is true in every program. The C has no other `restrict`, and it has no `#pragma` for a loop. It
+claims nothing more about dependencies between accesses.
+
+Accepted, may have a loop function, for `ps: mut soa []P` and `dt: f32`, where `P` has the fields `pos: Vec2` and `vel: Vec2`:
 
 ```text
 for i in 0..n {
+    ps[i].vel.y += dt
     ps[i].pos += ps[i].vel * dt
 }
 ```
 
-With `n` greater than `ps.len` it stops with R0201 at the `[` of the first `ps[i]` evaluated for `i = ps.len`, after changing every element before it.
-Accepted, but never with the pragma: the body `sum += ps[i].pos.x` for a `var sum: f32` declared before the loop (3), and the body
+The second statement reads the `vel.y` that the first one wrote. With `n` greater than `ps.len` it stops with R0201 at the `[` of the first `ps[i]` evaluated for `i = ps.len`, after changing every element before it.
+Accepted, but never with a loop function: the body `sum += ps[i].pos.x` for a `var sum: f32` declared before the loop (3), and the body
 `ps[i].pos = ps[i - 1].pos` (2 and 4).
 
 **21.10** Columns as arguments. If `ps` is a place of a column type whose elements have a field `f: F` other than `len`, `ps.f` names the column of `f`. It is a place rooted where

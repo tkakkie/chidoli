@@ -199,6 +199,7 @@ func TestReplayResultType(t *testing.T) {
 		{"i64", "9223372036854775808"}, {"i64", "18446744073709551615"},
 		{"f32", "0x0000000000000000"}, {"f32", "1000000000"},
 		{"f64", "0x00000000"}, {"f64", "100000000000000000"},
+		{"f64", "0x3f800000 1234567"},
 		{"bool", "0"},
 		{"i64", "true"}, {"i64", "nan"}, {"i64", "0x00000000"},
 		{"u64", "true"}, {"u64", "nan"}, {"u64", "0x0000000000000000"},
@@ -208,6 +209,140 @@ func TestReplayResultType(t *testing.T) {
 			testFile(t, "r", header(src)+"call f = "+tc.value+"\n", 0600)
 			recordRun(t, bin, src, 101, "", "stop[R0601] p.chi:4:11: ", "--replay", "r")
 		})
+	}
+}
+
+// 18.4, 27.4. An extra word after the expected outputs stops at the call.
+func TestReplayExtraResultWord(t *testing.T) {
+	linkDir(t)
+	const src = `resource File
+
+type Count = distinct u8
+
+extern "no_result" fn no_result()
+
+extern "get_bool" fn get_bool() -> bool
+
+extern "get_i8" fn get_i8() -> i8
+
+extern "get_i16" fn get_i16() -> i16
+
+extern "get_i32" fn get_i32() -> i32
+
+extern "get_i64" fn get_i64() -> i64
+
+extern "get_u8" fn get_u8() -> u8
+
+extern "get_u16" fn get_u16() -> u16
+
+extern "get_u32" fn get_u32() -> u32
+
+extern "get_u64" fn get_u64() -> u64
+
+extern "get_f32" fn get_f32() -> f32
+
+extern "get_f64" fn get_f64() -> f64
+
+extern "adjust" fn adjust(count: mut Count)
+
+extern "update" fn update(count: mut Count, byte: mut u8) -> f64
+
+extern "acquire" fn acquire() -> Option[File]
+
+extern "release" fn release(file: move File)
+
+fn probe() {
+    match acquire() {
+        Some(file) {
+            release(move file)
+        }
+        None {}
+    }
+}
+
+fn main() {
+    no_result()
+    let b = get_bool()
+    let s8 = get_i8()
+    let s16 = get_i16()
+    let s32 = get_i32()
+    let s64 = get_i64()
+    let n8 = get_u8()
+    let n16 = get_u16()
+    let n32 = get_u32()
+    let n64 = get_u64()
+    let f = get_f32()
+    let d = get_f64()
+    var count = Count(0)
+    var byte: u8 = 0
+    adjust(mut count)
+    let written = update(mut count, mut byte)
+    probe()
+    probe()
+}
+`
+	cases := []struct {
+		name, call, outputs, at string
+		badOutputs              []string
+	}{
+		{"no_result", "no_result", "", "47:5", []string{"5"}},
+		{"bool", "get_bool", "true", "48:13", []string{"true 5"}},
+		{"i8", "get_i8", "-1", "49:14", []string{"-1 5"}},
+		{"i16", "get_i16", "-1", "50:15", []string{"-1 5"}},
+		{"i32", "get_i32", "-1", "51:15", []string{"-1 5"}},
+		{"i64", "get_i64", "-1", "52:15", []string{"-1 5"}},
+		{"u8", "get_u8", "1", "53:14", []string{"1 5"}},
+		{"u16", "get_u16", "1", "54:15", []string{"1 5"}},
+		{"u32", "get_u32", "1", "55:15", []string{"1 5"}},
+		{"u64", "get_u64", "1", "56:15", []string{"1 5"}},
+		{"f32", "get_f32", "0x3f800000", "57:13", []string{"0x3f800000 5"}},
+		// The two words and their space total 18 characters, the length of one f64 word.
+		{"f64", "get_f64", "0x3ff0000000000000", "58:13", []string{"0x3f800000 1234567"}},
+		{"distinct_mut", "adjust x00", "x01", "61:5", []string{"x01 5"}},
+		{"result_and_mut", "update x01 x00", "0x3ff0000000000000 x02 x03", "62:19", []string{"0x3ff0000000000000 x02 x03 5"}},
+		{"option_none", "acquire", "none", "38:11", []string{"none 5"}},
+		{"option_some", "acquire", "#1", "38:11", []string{"#1 x00", "#1 5", "#1 none", "#1 #2"}},
+		{"resource_argument", "release #1", "", "40:13", []string{"5"}},
+	}
+	lines := make([]string, len(cases))
+	for i, tc := range cases {
+		lines[i] = strings.TrimSuffix("call "+tc.call+" = "+tc.outputs, " ")
+	}
+	record := func() string { return header(src) + strings.Join(lines, "\n") + "\n" }
+	opts := options{
+		command: "build", source: testFile(t, "p.chi", src, 0600), exe: "./program",
+		replay: testFile(t, "r", record(), 0600), noCache: true,
+	}
+	outputs, err := reserveOutputs(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer outputs.cleanup()
+	var stderr bytes.Buffer
+	if code := compileSource(opts, []byte(src), outputs, &stderr, nil); code != 0 {
+		t.Fatalf("build exited %d: %s", code, &stderr)
+	}
+	if out, err := testCommand(t, opts.exe, opts.replay).CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("valid replay: %v, output %q", err, out)
+	}
+	for i, tc := range cases {
+		valid := lines[i]
+		for _, bad := range tc.badOutputs {
+			t.Run(tc.name+"/"+bad, func(t *testing.T) {
+				lines[i] = "call " + tc.call + " = " + bad
+				defer func() { lines[i] = valid }()
+				testFile(t, opts.replay, record(), 0600)
+				if err := copyRecord(opts.replay, "checked"); err != nil {
+					t.Fatalf("validate record: %v", err)
+				}
+				out, err := testCommand(t, opts.exe, "checked").CombinedOutput()
+				checkExit(t, err, 101)
+				want := "stop[R0601] p.chi:" + tc.at + ": call differs from record\n"
+				if string(out) != want {
+					t.Errorf("output %q, want %q", out, want)
+				}
+			})
+		}
 	}
 }
 
