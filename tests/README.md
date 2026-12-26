@@ -59,7 +59,8 @@ build say `--no-cache` themselves.
   `TestCompilerLayoutListVectors` (vectors) when it lists a test of a
   `22/` section; both also run under `CHIDOLI_ALL=1`.
   `TestGameSample` (`game_test.go`) checks the v0.1.0 game sample (Appendices H
-  and I): header, C11/C23, `--sanitize`, replay, `@noalloc`, no-screen and PPM frames.
+  and I): header, C11/C23, `--sanitize`, replay, `@noalloc`, no screen, and the pictures;
+  it runs when a test of a `27/` section is listed.
 - `CHIDOLI_ALL=1 go test ./tests/...` also runs unlisted conformance tests, the
   generated rule 5.6 and 12.6 limit tests, the `chidoli check` tests, the tests of
   records on the compiler, and the formatter tests, skipping any unlisted case that

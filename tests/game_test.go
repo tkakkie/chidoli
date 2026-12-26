@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -56,23 +55,19 @@ func loadGameSample(t *testing.T) (files map[string]string, appHText string) {
 	return files, appHText
 }
 
-func checkPPMFrame(path string, data []byte) error {
-	nl := bytes.IndexByte(data, '\n')
-	if nl < 0 {
-		return fmt.Errorf("%s: missing PPM header newline", path)
+// checkPPMFrame checks a picture of the game: its size is that of draw.open in
+// main.chi, and its last pixel lies in the wall around the room, where no
+// text, enemy or shot is drawn.
+func checkPPMFrame(name string, data []byte) error {
+	pixels, ok := bytes.CutPrefix(data, []byte("P6 160 96 255\n"))
+	if !ok {
+		return fmt.Errorf("%s: wrong header in %q", name, data[:min(len(data), 20)])
 	}
-	fields := strings.Fields(string(data[:nl]))
-	if len(fields) != 4 || fields[0] != "P6" || fields[3] != "255" {
-		return fmt.Errorf("%s: invalid PPM header %q", path, string(data[:nl]))
+	if len(pixels) != 160*96*3 {
+		return fmt.Errorf("%s: %d bytes of pixels, want %d", name, len(pixels), 160*96*3)
 	}
-	w, errW := strconv.Atoi(fields[1])
-	h, errH := strconv.Atoi(fields[2])
-	if errW != nil || errH != nil || w <= 0 || h <= 0 {
-		return fmt.Errorf("%s: invalid PPM dimensions %q", path, string(data[:nl]))
-	}
-	wantSize := (nl + 1) + w*h*3
-	if len(data) != wantSize {
-		return fmt.Errorf("%s: size %d does not match header %dx%d (want %d)", path, len(data), w, h, wantSize)
+	if last := pixels[len(pixels)-3:]; !bytes.Equal(last, []byte{0x60, 0x60, 0x70}) {
+		return fmt.Errorf("%s: last pixel %x, want the wall 606070", name, last)
 	}
 	return nil
 }
@@ -82,7 +77,7 @@ func checkPPMFrame(path string, data []byte) error {
 //   - checks expected output numbers match the Appendix H prose
 //   - builds and runs with --link screen.c, with --sanitize, and records/replays
 //   - checks strict C11 at -O0/-O2/-O3 and C23 compatibility
-//   - checks @noalloc marks and that injecting alloc_list into update fails with E5018
+//   - checks @noalloc marks, and that an arena in a function that update calls is E5018
 //   - checks screen_open returning NULL prints 4 and no screen
 //   - checks CHIDOLI_FRAMES writes every tenth picture as a valid P6 PPM file
 func TestGameSample(t *testing.T) {
@@ -99,12 +94,30 @@ func TestGameSample(t *testing.T) {
 		return dir, "main.chi", "screen.c"
 	}
 
+	recordAndReplay := func(t *testing.T, dir string, want testHeader) {
+		t.Helper()
+		if r.sanitize == sanitizeAddress {
+			return
+		}
+		recRes := r.recordRun(dir, "main.chi", "--link", "screen.c")
+		checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", want))
+		for _, rp := range r.replayersFor(recVer) {
+			repRes := r.replay(rp, dir, "main.chi", recordName)
+			if err := r.checkRuntime(repRes, "main.chi", want); err != nil {
+				checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
+			}
+		}
+	}
+
 	t.Run("appendix_expected_numbers", func(t *testing.T) {
 		t.Parallel()
+		rest := appHText
 		for _, line := range strings.Split(strings.TrimSuffix(gameWantStdout, "\n"), "\n") {
-			if !strings.Contains(appHText, "`"+line+"`") {
-				t.Errorf("Appendix H no longer names expected output %q", line)
+			_, after, ok := strings.Cut(rest, "`"+line+"`")
+			if !ok {
+				t.Fatalf("Appendix H does not name %q after the output before it", line)
 			}
+			rest = after
 		}
 		if !strings.Contains(appHText, "`no screen`") {
 			t.Errorf("Appendix H no longer names %q", "no screen")
@@ -142,16 +155,7 @@ func TestGameSample(t *testing.T) {
 		runSanRes := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock", "--sanitize")
 		checkCHeaderResult(t, r, listed, r.checkRuntime(runSanRes, "main.chi", want))
 
-		if r.sanitize != sanitizeAddress {
-			recRes := r.recordRun(gdir, "main.chi", "--link", "screen.c")
-			checkCHeaderResult(t, r, listed, r.checkRuntime(recRes, "main.chi", want))
-			for _, rp := range r.replayersFor(recVer) {
-				repRes := r.replay(rp, gdir, "main.chi", recordName)
-				if err := r.checkRuntime(repRes, "main.chi", want); err != nil {
-					checkCHeaderResult(t, r, listed, fmt.Errorf("%s --replay: %w", rp.name, err))
-				}
-			}
-		}
+		recordAndReplay(t, gdir, want)
 	})
 
 	t.Run("strict_c11_opt_levels", func(t *testing.T) {
@@ -184,22 +188,28 @@ func TestGameSample(t *testing.T) {
 		okRes := r.execCmd(gdir, r.bin, "check", "main.chi")
 		checkCHeaderResult(t, r, listed, r.checkExecOK(okRes, 0, "check main.chi", nil))
 
+		// An arena in spawn, which has no mark itself: the error stands at the
+		// call in the marked update (29.3).
 		const (
-			oldUpdate = "@noalloc\npub fn update(world: mut World, room: ref level.Room, input: Input, commands: mut List[Command]) {\n    clear(mut commands)\n"
-			newUpdate = "@noalloc\npub fn update(world: mut World, room: ref level.Room, input: Input, commands: mut List[Command]) {\n    clear(mut commands)\n    arena tmp(64) {\n        var extra: List[i64] = alloc_list(mut tmp, 1)\n    }\n"
+			spawnHead = "\nfn spawn(world: mut World, room: ref level.Room, commands: mut List[Command]) {\n"
+			spawnCall = "\n    spawn(mut world, room, mut commands)\n"
 		)
-		mutGame := strings.Replace(files["game.chi"], oldUpdate, newUpdate, 1)
-		if mutGame == files["game.chi"] {
-			t.Fatal("failed to locate update body in game.chi for E5018 mutation")
+		game := files["game.chi"]
+		if strings.Count(game, spawnHead) != 1 || strings.Count(game, spawnCall) != 1 {
+			t.Fatal("game.chi: the function spawn or its call in update is not where the test changes it")
 		}
+		mutGame := strings.Replace(game, spawnHead, spawnHead+"    arena tmp(64) {\n        var extra: List[i64] = alloc_list(mut tmp, 1)\n    }\n", 1)
 		writeCLIFile(t, filepath.Join(gdir, "game.chi"), mutGame)
+		line := strings.Count(mutGame[:strings.Index(mutGame, spawnCall)+1], "\n") + 1
 		badRes := r.execCmd(gdir, r.bin, "check", "main.chi")
-		if err := r.checkExecOK(badRes, 1, "check mutated game.chi", nil); err != nil {
-			checkCHeaderResult(t, r, listed, err)
+		checkCHeaderResult(t, r, listed, r.checkExecOK(badRes, 1, "check of an arena in spawn", nil))
+		if badRes.stdout != "" {
+			checkCHeaderResult(t, r, listed, fmt.Errorf("check of an arena in spawn: stdout %q, want none", badRes.stdout))
 		}
-		if !strings.Contains(badRes.stderr, "E5018") {
-			checkCHeaderResult(t, r, listed, fmt.Errorf("expected E5018 on stderr, got %q", badRes.stderr))
-		}
+		checkCHeaderResult(t, r, listed, checkCompileErrorDiagnostics(badRes.stderr, "main.chi", testHeader{
+			kind:   expectCompileError,
+			errors: []expectedError{{file: "game.chi", code: "E5018", line: line, column: 5}},
+		}))
 	})
 
 	t.Run("no_screen", func(t *testing.T) {
@@ -215,7 +225,9 @@ func TestGameSample(t *testing.T) {
 		gdir, _, _ := stage(t)
 		writeCLIFile(t, filepath.Join(gdir, "screen.c"), mutC)
 		res := r.execCmd(gdir, r.bin, "run", "main.chi", "--link", "screen.c", "--virtual-clock")
-		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", testHeader{kind: expectRun, stdout: gameNoScreen}))
+		wantNone := testHeader{kind: expectRun, stdout: gameNoScreen}
+		checkCHeaderResult(t, r, listed, r.checkRuntime(res, "main.chi", wantNone))
+		recordAndReplay(t, gdir, wantNone)
 	})
 
 	t.Run("frames_ppm", func(t *testing.T) {
@@ -243,6 +255,7 @@ func TestGameSample(t *testing.T) {
 		if len(names) != wantCount {
 			t.Fatalf("got %d frame files, want %d: %v", len(names), wantCount, names)
 		}
+		seen := map[string]string{}
 		for i, name := range names {
 			wantName := fmt.Sprintf("%04d.ppm", i*10)
 			if name != wantName {
@@ -256,6 +269,11 @@ func TestGameSample(t *testing.T) {
 			if err := checkPPMFrame(name, data); err != nil {
 				t.Error(err)
 			}
+			// The score, the player and the shots move, so no two are alike.
+			if other, ok := seen[string(data)]; ok {
+				t.Errorf("%s is the same picture as %s", name, other)
+			}
+			seen[string(data)] = name
 		}
 	})
 }
