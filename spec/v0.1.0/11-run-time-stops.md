@@ -135,15 +135,16 @@ depend on the machine and are outside the agreement of 12.5.
    not is also marked not to be optimized (`optnone` for Clang, `optimize("O0")` for GCC), and has in the C only the second copy of each loop that 21.9 allows twice. If one still does not pass, the build fails. The other functions keep their marks throughout, and
    `--emit-c` writes the C of the first of these three times, whether or not it was compiled. This check covers only what this build makes, not what someone else compiles from that file.
 
-The functions to inline of item 3 are chosen one after the other, from those that call no Chidoli function upward. A function `f` other than `main` is one if all of these hold:
+The functions to inline of item 3 are chosen one after the other, from those that call no Chidoli function upward. Places are counted in the C of this compilation, so in both copies of a loop that is twice in it (21.9). A function `f` other than `main` is one if all of these hold:
 
-- The C calls `f` in exactly one place. Or it does so in exactly two, these come from two different calls in the program and not from one, as in the two copies of a loop that 21.9 allows, and `f` is small: at most 100 tokens in its
-  declaration, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.
+- The C calls `f` in exactly one place. Or it does so in exactly two, these come from two different calls in the program and not from one, as the two copies of a loop do, and `f` is small: at most 100 tokens in its
+  declaration as it is written, from its first token, which may be `@noalloc` or `pub`, to its last `}`, counted without `NL` as in 12.6, and in those of the functions to inline that it calls, once for each place in its C that calls one, with what these add in the same way.
 - Every Chidoli function that the C of `f` calls is itself one to inline. So none is on a cycle of calls.
 - `f` fits into each function `g` whose C calls it. `need(g)` is `cost(g)` and the `need` of each different function to inline chosen so far that the C of `g` calls. With `need(f)` added, `need(g)` is at most 2 × `cost(g)`.
 
-A function is looked at once, when the second of these conditions holds for it: first those whose C calls no Chidoli function, in the order of the bytes of their names in C, then each other one after the function that was the last it waited for,
-several of these in the order of their definitions in the C. This choice changes only how fast a program and its build are, never what the program does.
+The functions wait in a queue, and the first one in it is looked at next. At the start it holds those whose C calls no Chidoli function, in the order of the bytes of their names in C. When a function is chosen, each function whose C calls it and for which
+the second condition now holds goes to the end, several of these in the order of their definitions in the C. That order, and the numbers in the names of 24.9, are left to the compiler; they are the same each time it translates the same program.
+This choice changes only how fast a program and its build are, never what the program does.
 
 A build that fails here exits with code 3, an internal error. That is a compiler bug, never a conforming result for a program within the limits of 12.6. The C of `--link` is no part of this check.
 
