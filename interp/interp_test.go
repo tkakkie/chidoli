@@ -1890,3 +1890,58 @@ func TestUnaryChainStopPosition(t *testing.T) {
 		t.Fatalf("got %+v, want R0101 at 3:12", stop)
 	}
 }
+
+func TestStringPrintReusesBuffer(t *testing.T) {
+	// 12.4: printing a 1 MiB string 16 times reuses one output buffer and
+	// allocates less than 3 MB; a failed write still stops with IsWriteErr.
+	const prints = 16
+	const strLen = 1 << 20
+	payload := strings.Repeat("x", strLen)
+	src := "fn main() {\n    let s = \"" + payload + "\"\n    for i in 0..16 {\n        print(s)\n    }\n}\n"
+	cp := checkProgram(t, src)
+
+	var count int
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	stop := interp.Run(cp, interp.RunOptions{
+		WriteLine: func(b []byte) error {
+			if len(b) != strLen+1 || b[0] != 'x' || b[strLen-1] != 'x' || b[strLen] != '\n' {
+				return errors.New("unexpected print bytes")
+			}
+			count++
+			return nil
+		},
+	})
+	runtime.ReadMemStats(&after)
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	if count != prints {
+		t.Fatalf("got %d prints, want %d", count, prints)
+	}
+	allocDelta := after.TotalAlloc - before.TotalAlloc
+	t.Logf("16 prints of 1 MiB string: Run TotalAlloc delta = %d bytes (%.2f MB)", allocDelta, float64(allocDelta)/1e6)
+	const maxAlloc = 3_000_000
+	if allocDelta >= maxAlloc {
+		t.Fatalf("Run allocated %d bytes (%.2f MB), want < %d bytes (3 MB)", allocDelta, float64(allocDelta)/1e6, maxAlloc)
+	}
+
+	// Failed write keeps IsWriteErr behavior (12.4).
+	var calls int
+	stop = interp.Run(cp, interp.RunOptions{
+		WriteLine: func(b []byte) error {
+			calls++
+			if calls == 3 {
+				return errors.New("broken pipe")
+			}
+			return nil
+		},
+	})
+	if stop == nil || !stop.IsWriteErr {
+		t.Fatalf("got stop=%+v, want IsWriteErr=true", stop)
+	}
+	if calls != 3 {
+		t.Fatalf("WriteLine called %d times, want 3", calls)
+	}
+}

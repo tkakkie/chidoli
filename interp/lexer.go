@@ -48,6 +48,8 @@ const (
 	TokUnion
 	TokExtern
 	TokSoa
+	TokResource
+	TokMove
 	TokImport
 	TokPub
 	TokAtNoalloc
@@ -112,6 +114,7 @@ var keywords = map[string]TokenKind{
 	"ref": TokRef, "mut": TokMut, "arena": TokArena,
 	"match": TokMatch, "type": TokType, "distinct": TokDistinct, "defer": TokDefer,
 	"union": TokUnion, "extern": TokExtern, "soa": TokSoa,
+	"resource": TokResource, "move": TokMove,
 	"import": TokImport, "pub": TokPub,
 }
 
@@ -138,7 +141,7 @@ func insertsNL(k TokenKind) bool {
 		return true
 	case TokEOF, TokNL,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokAnd, TokOr, TokNot,
-		TokRef, TokMut, TokArena, TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokImport, TokPub,
+		TokRef, TokMut, TokArena, TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokEq, TokPlusEq, TokMinusEq, TokStarEq, TokSlashEq, TokPercentEq, TokAmpEq, TokPipeEq, TokCaretEq, TokShlEq, TokShrEq,

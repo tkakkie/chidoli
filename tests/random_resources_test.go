@@ -975,7 +975,7 @@ func TestRandomResources(t *testing.T) {
 	var recVer string
 	if cfg.sanitize != sanitizeAddress {
 		requireImplDir(t, "interpreter", interpDir)
-		runner.interp, recVer = buildImpl(t, interpDir, "interp"), compilerVersion(t)
+		runner.interp, runner.interpRecords, recVer = buildImpl(t, interpDir, "interp"), buildInterpRecords(t), compilerVersion(t)
 	}
 	linkPath := filepath.Join(t.TempDir(), "rand_res.c")
 	rrWriteFile(t, linkPath, randResCSrc)

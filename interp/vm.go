@@ -890,10 +890,15 @@ func (ev *evaluator) execBuiltin(ins instr) {
 			checkRef(TyStr, ref)
 			sv := ref.(*strView)
 			if ev.writeLine != nil {
-				line := make([]byte, sv.length+1)
-				copy(line, sv.mem.buf[sv.off:sv.off+sv.length])
-				line[sv.length] = '\n'
-				if err := ev.writeLine(line); err != nil {
+				need := int(sv.length) + 1
+				if cap(ev.printBuf) < need {
+					ev.printBuf = make([]byte, need)
+				} else {
+					ev.printBuf = ev.printBuf[:need]
+				}
+				copy(ev.printBuf, sv.mem.buf[sv.off:sv.off+sv.length])
+				ev.printBuf[sv.length] = '\n'
+				if err := ev.writeLine(ev.printBuf); err != nil {
 					panic(&StopError{IsWriteErr: true})
 				}
 			}

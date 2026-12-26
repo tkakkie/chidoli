@@ -82,13 +82,14 @@ func unpackHandle(v Value) (poolID, slot, gen uint32) {
 }
 
 func (ev *evaluator) allocPool(ar *arenaObj, n int64, elem *Type, pos Pos) *poolObj {
-	starts := ev.reserveArena(ar, n, "negative pool capacity", pos,
+	starts, newUsed := ev.planArena(ar, n, "negative pool capacity", pos,
 		arenaRange{align: 8, elem: 12},
 		arenaRange{align: 8, elem: elem.Size},
 	)
 	if ev.poolsMade == math.MaxUint32 {
 		stopf("R0507", pos, "no pool id left")
 	}
+	ar.used = newUsed
 	ev.poolsMade++
 	initGen := ev.initialSlotGen
 	if initGen == 0 {

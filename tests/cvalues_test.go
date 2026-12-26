@@ -1774,10 +1774,11 @@ func TestCValues(t *testing.T) {
 	recVer := compilerRecordVersion(allTests, required)
 	compBin := buildImpl(t, cmdDir, "chidoli")
 	interpBin := buildInterp(t)
+	interpRecordsBin := buildInterpRecords(t)
 	cFile := testdataLinkPath(t, "cvalues.c")
 
-	rPlain := testRunner{kind: implCompiler, bin: compBin, interp: interpBin, timeout: processTimeout}
-	rSan := testRunner{kind: implCompiler, bin: compBin, interp: interpBin, timeout: processTimeout, sanitize: sanitizeUBSan}
+	rPlain := testRunner{kind: implCompiler, bin: compBin, interp: interpBin, interpRecords: interpRecordsBin, timeout: processTimeout}
+	rSan := testRunner{kind: implCompiler, bin: compBin, interp: interpBin, interpRecords: interpRecordsBin, timeout: processTimeout, sanitize: sanitizeUBSan}
 
 	for _, p := range cvaluePrograms() {
 		p := p
