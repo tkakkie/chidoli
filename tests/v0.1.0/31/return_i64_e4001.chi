@@ -1,0 +1,9 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 4 column 12
+fn f() -> i64 {
+    return '0'
+}
+
+fn main() {
+    print(f())
+}

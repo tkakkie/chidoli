@@ -32,6 +32,10 @@ fn main() {}
 		name, setup, expr, low, high string
 	}{
 		{"literal", "", "18446744073709551615", "18446744073709551615", "18446744073709551615"},
+		{"byte literal", "", "'A'", "65", "65"},
+		{"escaped byte literal", "", "'\\n'", "10", "10"},
+		{"byte sum", "", "'a' + 1", "98", "98"},
+		{"byte counter", "for i in 'a'..'z' {\n", "i", "97", "121"},
 		{"folded sign", "", "-9223372036854775808", "-9223372036854775808", "-9223372036854775808"},
 		{"global distinct", "", "global", "-7", "-7"},
 		{"global named len", "", "len", "3", "3"},

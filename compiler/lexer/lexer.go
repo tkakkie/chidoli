@@ -23,6 +23,7 @@ const (
 	Integer    Kind = "integer"
 	Float      Kind = "float"
 	String     Kind = "string"
+	Byte       Kind = "byte"
 	NL         Kind = "NL"
 	EOF        Kind = "EOF"
 )
@@ -48,7 +49,7 @@ type Token struct {
 	Kind Kind
 	Text string
 	Position
-	Value []byte // Decoded UTF-8 for String tokens.
+	Value []byte // Decoded contents of String and Byte tokens.
 }
 
 type Diagnostic struct {
@@ -205,6 +206,9 @@ func (s *scanner) scanToken() *Diagnostic {
 	case c == '"':
 		kind = String
 		width, value = s.stringLiteral(text)
+	case c == '\'':
+		kind = Byte
+		width, value = s.byteLiteral(text)
 	default:
 		kind = s.symbol(text)
 		width = len(kind)
@@ -253,7 +257,7 @@ func (s *scanner) endLine() {
 
 func operandEnd(kind Kind) bool {
 	switch kind {
-	case Identifier, Integer, Float, String, "true", "false", ")", "]", "}", "?":
+	case Identifier, Integer, Float, String, Byte, "true", "false", ")", "]", "}", "?":
 		return true
 	default:
 		return false

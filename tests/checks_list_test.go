@@ -535,4 +535,89 @@ func TestCompilerChecksList(t *testing.T) {
 			t.Fatalf("stderr = %q, want none", res.stderr)
 		}
 	})
+
+	// Rule 30.1, 30.2, 31.3: ranges of byte literals.
+	// Skipped while compiler/conformance.txt does not list v0.1.0/31/all_bytes_run.chi.
+	t.Run("rule_30_1/byte_literals", func(t *testing.T) {
+		all, err := discoverTests(suiteVersions...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		listed, err := loadConformanceListMode("../compiler/conformance.txt", all, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !listed["v0.1.0/31/all_bytes_run.chi"] {
+			t.Skip("compiler/conformance.txt does not list v0.1.0/31/all_bytes_run.chi")
+		}
+		byteCases := []struct {
+			name string
+			src  string
+			want string
+		}{
+			{
+				name: "index_proved",
+				src: "fn main() {\n" +
+					"    let a: [66]i64 = zeroed()\n" +
+					"    print(a['A'])\n" +
+					"}\n",
+				want: "",
+			},
+			{
+				name: "add_proved",
+				src: "fn main() {\n" +
+					"    print('z' + 133)\n" +
+					"}\n",
+				want: "",
+			},
+			{
+				name: "sub_proved",
+				src: "fn main() {\n" +
+					"    print('0' - 48)\n" +
+					"}\n",
+				want: "",
+			},
+			{
+				name: "shl_proved",
+				src: "fn main() {\n" +
+					"    let x: u16 = 1\n" +
+					"    print(x << '\\t')\n" +
+					"}\n",
+				want: "",
+			},
+			{
+				name: "index_listed",
+				src: "fn main() {\n" +
+					"    let a: [65]i64 = zeroed()\n" +
+					"    print(a['A'])\n" +
+					"}\n",
+				want: "a.chi:3:12: bounds check\n",
+			},
+			{
+				name: "add_listed",
+				src: "fn main() {\n" +
+					"    print('z' + 134)\n" +
+					"}\n",
+				want: "a.chi:2:15: overflow check\n",
+			},
+		}
+		for _, tc := range byteCases {
+			tc := tc
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				writeCLIFile(t, filepath.Join(dir, "a.chi"), tc.src)
+				res := runner.execCmd(dir, runner.bin, "check", "--checks", "a.chi")
+				if err := runner.checkExecOK(res, 0, "check --checks", nil); err != nil {
+					t.Fatal(err)
+				}
+				if res.stdout != tc.want {
+					t.Fatalf("stdout =\n%q\nwant:\n%q", res.stdout, tc.want)
+				}
+				if res.stderr != "" {
+					t.Fatalf("stderr = %q, want none", res.stderr)
+				}
+			})
+		}
+	})
 }

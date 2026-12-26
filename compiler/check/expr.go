@@ -164,6 +164,8 @@ func (c *checker) exprType(e ast.Expr, want *checkedType) expression {
 		}
 	case *ast.Literal:
 		switch n.Token.Kind {
+		case lexer.Byte:
+			result = c.scalarLiteral(n, primitives["u8"], uint64(n.Token.Value[0]))
 		case lexer.String:
 			if c.constantContext() {
 				return c.forbidden(n.Position())

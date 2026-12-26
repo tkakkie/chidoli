@@ -45,6 +45,10 @@ var helpPartialCodes = map[string]bool{
 // used instead. Grouped by trigger. Paths without a version prefix apply to
 // every version in suiteVersions; version-prefixed paths override them for one.
 var helpDueEntries = map[string]bool{
+	// E1001: non-ASCII character (other than BOM) in a closed byte literal (31.4)
+	"31/char_and_non_ascii_e1001.chi":         true,
+	"31/closed_non_ascii_e1001.chi":           true,
+	"31/wrong_escape_and_non_ascii_e1001.chi": true,
 	// E4005: a column that is no whole argument for a slice (21.7)
 	"21/column_arg_generic_mut_t_e4005.chi":       true,
 	"21/column_arg_generic_ref_t_e4005.chi":       true,
@@ -532,6 +536,26 @@ var helpNotDueEntries = map[string]bool{
 	"03/union_text_after_close_brace.chi":          true,
 	"03/union_two_cases_one_line.chi":              true,
 
+	// E1001: byte order mark, ASCII or invalid UTF-8 in a byte literal (no row in 31.4)
+	"31/closed_bom_e1001.chi":          true,
+	"31/closed_control_e1001.chi":      true,
+	"31/closed_invalid_utf8_e1001.chi": true,
+	"31/closed_tab_e1001.chi":          true,
+	// E4001: byte literal where another type is expected (31.2: no row in 31.4)
+	"31/add_i64_left_e4001.chi":        true,
+	"31/alloc_zeroed_count_e4001.chi":  true,
+	"31/arg_i64_e4001.chi":             true,
+	"31/arena_capacity_e4001.chi":      true,
+	"31/array_elem_i64_e4001.chi":      true,
+	"31/assign_i64_e4001.chi":          true,
+	"31/distinct_init_e4001.chi":       true,
+	"31/eq_str_e4001.chi":              true,
+	"31/field_i64_e4001.chi":           true,
+	"31/let_i64_e4001.chi":             true,
+	"31/let_i64_literal_add_e4001.chi": true,
+	"31/return_i64_e4001.chi":          true,
+	// E4002: unary minus on byte literal (31.2: no row in 31.4)
+	"31/negate_e4002.chi": true,
 	// E4001: integer literal where a non-float type is expected
 	"24/body_literal_for_type_param_e4001.chi":              true,
 	"24/call_number_for_slice_e4001.chi":                    true,
@@ -1582,6 +1606,10 @@ func TestHelpDueMissingFails(t *testing.T) {
 		{"question_question", "02/op_question_question_e1003.chi", 0},
 		{"unary_amp", "02/disallowed_unary_amp.chi", 0},
 		{"byte_not_closed", "31/not_closed_e1009.chi", 0},
+		{"byte_empty", "31/empty_e1009.chi", 0},
+		{"byte_multi", "31/two_chars_e1009.chi", 0},
+		{"byte_wrong_escape", "31/wrong_escape_quote_e1009.chi", 0},
+		{"byte_non_ascii", "31/closed_non_ascii_e1001.chi", 0},
 		{"at_sign", "02/disallowed_at.chi", 0},
 		// E2001
 		{"ternary", "03/disallowed_ternary.chi", 0},
@@ -1807,6 +1835,10 @@ var helpContentCases = []helpContentCase{
 	{"13.5", "unary_amp", "E1003", "02/disallowed_unary_amp.chi", "", []string{"mut"}, nil, nil, nil},
 	{"13.5", "is_utf8_str", "E4001", "10/is_utf8_str_arg.chi", "", []string{"u8"}, nil, nil, nil},
 	{"31.4", "byte_not_closed", "E1009", "31/not_closed_e1009.chi", "", []string{`'\''`}, nil, nil, nil},
+	{"31.4", "byte_empty", "E1009", "31/empty_e1009.chi", "", []string{`""`}, nil, nil, nil},
+	{"31.4", "byte_multi", "E1009", "31/two_chars_e1009.chi", "", []string{`"..."`}, nil, nil, nil},
+	{"31.4", "byte_wrong_escape", "E1009", "31/wrong_escape_quote_e1009.chi", "", []string{`\n`, `\t`, `\\`, `\'`, `'"'`}, nil, nil, nil},
+	{"31.4", "byte_non_ascii", "E1001", "31/closed_non_ascii_e1001.chi", "", []string{`"é"`}, nil, nil, nil},
 	{"13.5", "invalid_escape", "E1008", "02/string_invalid_escape.chi", "", []string{`\n`, `\t`, `\\`, `\"`, `\u{`}, nil, nil, nil},
 	{"13.5", "semicolon", "E1005", "02/semicolon_rejected.chi", "", []string{";", "for"}, nil, nil, nil},
 	{"13.5", "block_comment", "E1006", "02/block_comment.chi", "", []string{"//"}, nil, nil, nil},

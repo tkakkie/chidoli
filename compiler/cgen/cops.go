@@ -40,7 +40,7 @@ func (g *generator) operand(e ast.Expr, inlineLiteral bool) string {
 	if inlineLiteral {
 		if n, ok := e.(*ast.Literal); ok {
 			switch n.Token.Kind {
-			case lexer.Integer, lexer.Float:
+			case lexer.Integer, lexer.Float, lexer.Byte:
 				info := g.body.Expression(n)
 				return g.scalar(info.Type, info.Number)
 			case "true", "false":
@@ -197,7 +197,7 @@ func (g *generator) literal(at lexer.Position, t checker.Type, token lexer.Token
 	switch token.Kind {
 	case "true", "false":
 		return g.storage(at, t, token.Text)
-	case lexer.Integer, lexer.Float:
+	case lexer.Integer, lexer.Float, lexer.Byte:
 		return g.storage(at, t, g.scalar(t, bits))
 	case lexer.String:
 		data := "0"

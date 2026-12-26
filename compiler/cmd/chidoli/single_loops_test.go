@@ -178,7 +178,7 @@ func TestThirdAttemptPasses(t *testing.T) {
 
 // Rule 11.8. Except for the loops, a second translation is the first one.
 func TestSecondTranslationIsTheSame(t *testing.T) {
-	paths, err := filepath.Glob("../../../tests/v0.0.7/2[18]/*.chi")
+	paths, err := filepath.Glob("../../../tests/v0.1.0/2[18]/*.chi")
 	if err != nil || len(paths) == 0 {
 		t.Fatalf("no programs: %v", err)
 	}

@@ -1,0 +1,6 @@
+// rule: 31.2, 6.2
+// expect: compile-error E4001 line 5 column 16
+fn main() {
+    let b: u8 = '#'
+    print(b == "#")
+}
