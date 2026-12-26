@@ -1126,7 +1126,9 @@ func TestMapsChecksumNoticesFaults(t *testing.T) {
 	if err := writeCommonHeader(dir); err != nil {
 		t.Fatal(err)
 	}
-	base := readPatchedWorkloadC(t, "maps_checked.c", 64, 2, 5)
+	// Ten frames: the deltas of decay_values add up to zero in every five, so a
+	// plain sum over the frames would hide a wrong result of its own.
+	base := readPatchedWorkloadC(t, "maps_checked.c", 64, 5, 5)
 	origSum := runCChecksum(t, dir, "maps_orig", base, 5)
 	for _, tc := range []struct {
 		name     string
@@ -1166,6 +1168,11 @@ func TestMapsChecksumNoticesFaults(t *testing.T) {
 			"skip_decay_values",
 			"        int64_t d = decay_values(vals, delta);",
 			"        int64_t d = 0;",
+		},
+		{
+			"decay_sums_old_values",
+			"        acc += (uint64_t)v;",
+			"        acc += (uint64_t)v - (uint64_t)delta;",
 		},
 		{
 			"reverse_row_order",

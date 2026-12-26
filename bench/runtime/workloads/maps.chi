@@ -145,7 +145,8 @@ fn main() {
             let b = replace_pass(mut m, live_keys, replace_offset, batch, frame)
             let c = churn_pass(mut m, live_keys, offset, batch, frame)
             let d = decay_values(mut m.values, delta)
-            frame_acc = wrapping_add(frame_acc, wrapping_add(wrapping_add(a, b), wrapping_add(c, d)))
+            // The order counts, so faults of several frames do not cancel out.
+            frame_acc = wrapping_add(wrapping_mul(frame_acc, 31), wrapping_add(wrapping_add(a, b), wrapping_add(c, d)))
             let t1 = clock_ns()
             if frame >= warmup_frames {
                 times[frame - warmup_frames] = t1 - t0
