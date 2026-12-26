@@ -1495,6 +1495,8 @@ func TestClassifyHelpEdgeCases(t *testing.T) {
 		{"resource_uninit_e4022", "resource File\nfn f() {\n    var file: File\n}\n", expectedError{code: "E4022", line: 3, column: 9}, helpUnclassified},
 		{"move_overlap_e5009", "resource File\nfn f(file: move File) {\n    rename(file, move file)\n}\n", expectedError{code: "E5009", line: 3, column: 18}, helpDue},
 		{"map_loop_e5011", "fn f(m: mut Map[u8, i64]) {\n    for i in 0..m.keys.len {\n        clear(mut m)\n    }\n}\n", expectedError{code: "E5011", line: 3, column: 15}, helpUnclassified},
+		{"byte_literal_e1001", "fn main() {\n    let b = 'é'\n}\n", expectedError{code: "E1001", line: 2, column: 14}, helpUnclassified},
+		{"non_ascii_code_e1001", "fn main() {\n    let b = 3 × 4\n}\n", expectedError{code: "E1001", line: 2, column: 15}, helpNotDue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -1801,7 +1803,7 @@ func checkExclusiveRange(help string) error {
 
 // helpContentCases checks the definite tokens (program names, functions, types,
 // files, operators or keywords) required by the help tables of rules 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8 and 27.7 without fixing the wording.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7 and 31.4 without fixing the wording.
 // Rows for which no such definite token follows from the specification are
 // omitted.
 var helpContentCases = []helpContentCase{
@@ -2027,7 +2029,7 @@ func inOlderSuite(path string) bool {
 }
 
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
-// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
+// helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 31.4)
 // has the expected error code and names the definite tokens required by the
 // specification.
 func TestCompilerHelpContent(t *testing.T) {

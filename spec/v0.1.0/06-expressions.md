@@ -62,7 +62,7 @@ Rejected (E4001): `let x: f32 = 1` (write `1.0`), `1 + 2.0`.
 | `filled(v)`, `alloc_filled(mut a, n, v)` | `v` gets the element or lane type of the expected type |
 | `append(mut l, v)` | `v` gets the element type of `l` |
 | Capacity of an `arena` statement, `n` in `alloc_zeroed`, `alloc_filled`, `alloc_list`, `alloc_pool`, `alloc_map` | Expect `i64` |
-| Array length `N` in `[N]T` | No expected type (a number is `i64`) |
+| Array length `N` in `[N]T` | No expected type (6.1) |
 | `and` `or` `not`, `if` and `for` conditions, `assert` | Expect `bool` |
 
 Within a pair, the operand that is not a literal expression is typed first
