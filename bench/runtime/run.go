@@ -31,6 +31,7 @@ type workloadSpec struct {
 	measured        int
 	targetChecked   float64
 	targetUnchecked float64
+	linkFile        string
 }
 
 var defaultWorkloads = []workloadSpec{
@@ -45,6 +46,7 @@ var defaultWorkloads = []workloadSpec{
 	{name: "frame_arena", count: 400000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50},
 	{name: "particles_columns", count: 1000000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
 	{name: "particles_lanes", count: 500003, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.10},
+	{name: "sprites", count: 64000, warmup: 50, measured: 1000, targetChecked: 1.05, targetUnchecked: 1.50, linkFile: "sprites_draw.c"},
 }
 
 type versionStats struct {
@@ -118,9 +120,46 @@ func buildWorkload(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlace
 	return bins, nil
 }
 
+func prepareLinkFile(cc, tmpDir, linkFile string) (string, string, error) {
+	if linkFile == "" {
+		return "", "", nil
+	}
+	data, err := workloadFS.ReadFile("workloads/" + linkFile)
+	if err != nil {
+		return "", "", err
+	}
+	linkPath := filepath.Join(tmpDir, linkFile)
+	if err := os.WriteFile(linkPath, data, 0o644); err != nil {
+		return "", "", err
+	}
+	linkObj := filepath.Join(tmpDir, strings.TrimSuffix(linkFile, ".c")+".o")
+	args := make([]string, 0, len(cFlags)+4)
+	for _, f := range cFlags {
+		if f == "-lm" {
+			continue
+		}
+		args = append(args, f)
+	}
+	args = append(args, "-c", linkPath, "-o", linkObj)
+	cmd := exec.Command(cc, args...)
+	cmd.Dir = tmpDir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return "", "", fmt.Errorf("compile %s: %v\n%s", linkFile, err, out)
+	}
+	return linkPath, linkObj, nil
+}
+
 func buildWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3][numPlaces]string, error) {
 	var bins [3][numPlaces]string
-	af, err := prepareAlignFiles(tmpDir, cc)
+	linkPath, linkObj, err := prepareLinkFile(cc, tmpDir, w.linkFile)
+	if err != nil {
+		return bins, err
+	}
+	var skipFiles []string
+	if linkPath != "" {
+		skipFiles = []string{linkPath}
+	}
+	af, err := prepareAlignFiles(tmpDir, cc, skipFiles...)
 	if err != nil {
 		return bins, err
 	}
@@ -153,9 +192,16 @@ func buildWorkloadUnchecked(compilerBin, cc, tmpDir string, w workloadSpec) ([3]
 			if f.isC {
 				args := append([]string{"-I", tmpDir, "-include", af.padHeaders[p]}, cFlags...)
 				args = append(args, "-o", outPath, srcPath)
+				if linkObj != "" {
+					args = append(args, linkObj)
+				}
 				cmd = exec.Command(cc, args...)
 			} else {
-				cmd = exec.Command(compilerBin, chidoliBuildArgs(srcPath, outPath)...)
+				args := chidoliBuildArgs(srcPath, outPath)
+				if linkPath != "" {
+					args = append(args, "--link", linkPath)
+				}
+				cmd = exec.Command(compilerBin, args...)
 				cmd.Env = withEnv(os.Environ(), "CC", af.ccWrappers[p])
 			}
 			cmd.Dir = tmpDir
