@@ -300,7 +300,7 @@ func (p *checksPredictor) scanConstCopies(e interp.Expr) {
 		for _, a := range x.Args {
 			p.scanConstCopies(a)
 		}
-	case *interp.IntLitExpr, *interp.FloatLitExpr, *interp.BoolLitExpr, *interp.StringLitExpr, *interp.IdentExpr:
+	case *interp.IntLitExpr, *interp.FloatLitExpr, *interp.BoolLitExpr, *interp.StringLitExpr, *interp.ByteLitExpr, *interp.IdentExpr:
 	default:
 		p.unknown(e)
 	}
@@ -330,6 +330,8 @@ func (p *checksPredictor) evalConstInt(e interp.Expr) (*big.Int, bool) {
 	case *interp.IntLitExpr:
 		v, err := parseIntLitBig(x)
 		return v, err == nil
+	case *interp.ByteLitExpr:
+		return big.NewInt(int64(x.Val)), true
 	case *interp.IdentExpr:
 		if x.IsGlobal {
 			return p.evalGlobalInt(x.Name)
@@ -864,6 +866,12 @@ func (p *checksPredictor) walkExpr(e interp.Expr) (intRange, bool) {
 		if err != nil || !isInt {
 			return tyRng, isInt
 		}
+		return cutRange(intRange{lo: v, hi: v}, tyRng), true
+	case *interp.ByteLitExpr:
+		if !isInt {
+			return tyRng, isInt
+		}
+		v := big.NewInt(int64(x.Val))
 		return cutRange(intRange{lo: v, hi: v}, tyRng), true
 	case *interp.IdentExpr:
 		if !isInt {
@@ -1716,5 +1724,36 @@ fn main() {
 `
 	if _, err := predictChecks(src, "gen.chi"); err == nil {
 		t.Fatal("predictChecks accepted a program with a generic function, want error")
+	}
+}
+
+func TestChecksModelByteLiterals(t *testing.T) {
+	t.Parallel()
+	src := `let base = 'A'
+let g_arr: [2]u8 = ['0', '1']
+let g_copy: [2]u8 = copy(g_arr)
+
+fn main() {
+    let ok_arr: ['A' + 1]u8 = zeroed()
+    let short_arr: ['A']u8 = zeroed()
+    print(ok_arr[base])
+    print(ok_arr['A'])
+    print(short_arr['A'])
+    print('z' + 133)
+    print('z' + 134)
+    print(g_copy[0])
+}
+`
+	got, err := predictChecks(src, "b.chi")
+	if err != nil {
+		t.Fatalf("predictChecks: %v", err)
+	}
+	want := []string{
+		"b.chi:3:21: copy of 2 bytes",
+		"b.chi:10:20: bounds check",
+		"b.chi:12:15: overflow check",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("predictChecks =\n%v\nwant:\n%v", got, want)
 	}
 }
