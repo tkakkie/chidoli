@@ -11,11 +11,11 @@ error **E1001**:
 - outside comments: a byte order mark (including at the start of the file
   and in a string literal);
 - outside comments and string literals: any other non-ASCII character;
-- in a string literal: a tab (write `\t`).
+- in a string or byte literal: a tab (write `\t`).
 
 Spaces and tabs are whitespace, and LF and CRLF end a line (2.12). Every
-other ASCII character outside comments and string literals begins a token of
-2.3–2.9 or 2.14 or is covered by 2.3 (`_`), 2.10 or 2.11, so no further case
+other ASCII character outside comments, string and byte literals begins a token of
+2.3–2.9, 2.14 or 31.1 or is covered by 2.3 (`_`), 2.10 or 2.11, so no further case
 is needed. Where 2.7 or 2.8 give a more specific
 code for the same characters (a `_` inside a number, as in `1_`), that code
 is reported instead of E1001.
@@ -24,8 +24,8 @@ Accepted: `let a = 3 * 4  // 3 × 4`, `print("3 × 4")`.
 Rejected: `let a = 3 × 4` (E1001).
 
 **2.2** Comments start with `//` and run to the end of the line. There are no
-block comments: `/*` outside comments and string literals is error
-**E1006**. Inside a string literal `//` starts no comment. Inside a comment
+block comments: `/*` outside comments, string and byte literals is error
+**E1006**. Inside a string or byte literal `//` starts no comment. Inside a comment
 only the checks of 2.1 that say "anywhere" apply; nothing else is recognized,
 so `// /* ; && mut` is an ordinary comment. A comment is not a token and never
 changes where statements end (2.12).
@@ -134,8 +134,8 @@ Rejected: `let d = a--b` (E1003).
 
 **2.10** These character sequences are error **E1003**, with the help text
 from section 13.5 where one is listed: `&&`, `||`, `!` (not followed by `=`), `++`, `--`, `:=`,
-`..=`, `?.`, `??`, `@` (except in the mark `@noalloc`, 29.1), `$`, `#`, `'`, `` ` ``, and `\` outside a string literal. Inside a
-string literal none of them is an error of this rule. A `&` is also error **E1003**
+`..=`, `?.`, `??`, `@` (except in the mark `@noalloc`, 29.1), `$`, `#`, `` ` ``, and `\` outside a string or byte literal. Inside a
+string or byte literal (31.1) none of them is an error of this rule. A `&` is also error **E1003**
 when the token before it (counting the `NL` of 2.12) is not an identifier, a
 literal, `true`, `false`, `)`, `]`, `}` or `?`, or when there is no token before it — that is, when it cannot be the binary
 operator, as in `f(&x)` or `f(&mut x)`. This is a lexical error, so it is
@@ -146,7 +146,7 @@ Accepted: `if a != b and not c {`, `let m = x & 0xFF`,
 Rejected: `if a && b {` (E1003), `f(&x)` (E1003), `let n = find(a)?.len` (E1003
 at the `?.`; give the value a name first).
 
-**2.11** `;` is error **E1005**, wherever it appears outside a comment or string literal.
+**2.11** `;` is error **E1005**, wherever it appears outside a comment, string or byte literal.
 Statements are separated by newlines only; there is no optional semicolon.
 
 Accepted: `let x = 1  // a ; in a comment is allowed`.
@@ -154,7 +154,7 @@ Rejected: `let x = 1;` (E1005).
 
 **2.12** Automatic terminators. When the lexer reaches a newline or the end
 of the file, it inserts a terminator token `NL` if the last token on the
-line is one of: an identifier, an integer, float or string literal, `true`, `false`,
+line is one of: an identifier, an integer, float, string or byte literal, `true`, `false`,
 `break`, `continue`, `return`, `)`, `]`, `}`, `?`, `@noalloc`. A comment at the end of a line
 is ignored: the last token before it decides. Lines that are blank or contain
 only a comment insert nothing. The file need not end with a newline.

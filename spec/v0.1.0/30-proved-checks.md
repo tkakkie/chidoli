@@ -6,7 +6,7 @@ The **range of the type** goes from its smallest value to its largest. A distinc
 
 | Expression | Range |
 | --- | --- |
-| An integer literal, with its folded sign (6.3), or the name of a global constant | From its value to its value |
+| An integer literal, with its folded sign (6.3), a byte literal (31), or the name of a global constant | From its value to its value |
 | The name of a `let` local whose declaration has an initializer | That of the initializer |
 | The loop variable `i` of `for i in a..b` | `[al, bh - 1]` |
 | `x.len`, if it is a number of elements or bytes (6.11, 20.1, 21.3, 25.2) and no field of a struct | `[N, N]` for an array type or column array type of the length `N`, otherwise `[0, 9223372036854775807]` |
