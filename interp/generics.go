@@ -1153,7 +1153,7 @@ func cloneExpr(e Expr) Expr {
 	case *BoolLitExpr:
 		return &BoolLitExpr{Val: x.Val, Pos: x.Pos}
 	case *StringLitExpr:
-		return &StringLitExpr{Val: append([]byte(nil), x.Val...), Pos: x.Pos}
+		return &StringLitExpr{Val: x.Val, Pos: x.Pos}
 	case *ByteLitExpr:
 		return &ByteLitExpr{Val: x.Val, Pos: x.Pos}
 	case *IdentExpr:
@@ -1195,7 +1195,23 @@ func cloneExpr(e Expr) Expr {
 	case *UnaryExpr:
 		return &UnaryExpr{Op: x.Op, OpPos: x.OpPos, Operand: cloneExpr(x.Operand)}
 	case *BinaryExpr:
-		return &BinaryExpr{Op: x.Op, OpPos: x.OpPos, Left: cloneExpr(x.Left), Right: cloneExpr(x.Right)}
+		var buf [8]*BinaryExpr
+		chain := buf[:0]
+		cur := e
+		for {
+			b, ok := cur.(*BinaryExpr)
+			if !ok {
+				break
+			}
+			chain = append(chain, b)
+			cur = b.Left
+		}
+		res := cloneExpr(cur)
+		for i := len(chain) - 1; i >= 0; i-- {
+			b := chain[i]
+			res = &BinaryExpr{Op: b.Op, OpPos: b.OpPos, Left: res, Right: cloneExpr(b.Right)}
+		}
+		return res
 	case *CallExpr:
 		return cloneCallExpr(x)
 	case *StructLitExpr:

@@ -3,6 +3,7 @@ package interp
 import (
 	"fmt"
 	"reflect"
+	"runtime"
 	"testing"
 )
 
@@ -221,6 +222,14 @@ func assertClonedStruct(t *testing.T, path string, orig, cloned reflect.Value) {
 				}
 				continue
 			}
+			if key == "StringLitExpr.Val" {
+				// String literal bytes are immutable and intentionally shared across clones.
+				of, cf := orig.Field(i), cloned.Field(i)
+				if of.Len() != cf.Len() || (of.Len() > 0 && of.Pointer() != cf.Pointer()) {
+					t.Fatalf("%s: expected shared slice backing array", fpath)
+				}
+				continue
+			}
 			assertClonedStruct(t, fpath, orig.Field(i), cloned.Field(i))
 		}
 	default:
@@ -301,5 +310,59 @@ func TestCloneASTReflection(t *testing.T) {
 		got := cloneExpr(e)
 		name := reflect.TypeOf(e).Elem().Name()
 		assertClonedStruct(t, name, reflect.ValueOf(e), reflect.ValueOf(got))
+	}
+}
+
+func TestCloneBinaryChain50000(t *testing.T) {
+	// 24.4: cloning a deep left-leaning chain of 50,000 binary operators must
+	// iterate along the left spine instead of recursing 50,000 frames deep.
+	const n = 50_000
+	var root Expr = &IntLitExpr{Text: "0", Pos: Pos{Line: 1, Col: 1}}
+	for i := 1; i <= n; i++ {
+		root = &BinaryExpr{
+			Op:    TokPlus,
+			OpPos: Pos{Line: 1, Col: i + 1},
+			Left:  root,
+			Right: &IntLitExpr{Text: "1", Pos: Pos{Line: 1, Col: i + 1}},
+		}
+	}
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	cloned := cloneExpr(root)
+	runtime.ReadMemStats(&after)
+
+	// One frame for each operator took 16 MiB of stack.
+	if grown := int64(after.StackInuse) - int64(before.StackInuse); grown >= 4<<20 {
+		t.Fatalf("cloning a chain of %d operators took %d bytes of stack", n, grown)
+	}
+
+	origCur := root
+	cloneCur := cloned
+	for i := n; i >= 1; i-- {
+		ob, ok1 := origCur.(*BinaryExpr)
+		cb, ok2 := cloneCur.(*BinaryExpr)
+		if !ok1 || !ok2 {
+			t.Fatalf("at step %d: orig=%T clone=%T, want *BinaryExpr", i, origCur, cloneCur)
+		}
+		if ob == cb {
+			t.Fatalf("at step %d: BinaryExpr pointer shared", i)
+		}
+		if ob.Op != cb.Op || ob.OpPos != cb.OpPos {
+			t.Fatalf("at step %d: op/pos mismatch: got (%v, %v), want (%v, %v)", i, cb.Op, cb.OpPos, ob.Op, ob.OpPos)
+		}
+		or, ok1 := ob.Right.(*IntLitExpr)
+		cr, ok2 := cb.Right.(*IntLitExpr)
+		if !ok1 || !ok2 || or == cr || or.Text != cr.Text {
+			t.Fatalf("at step %d: right mismatch", i)
+		}
+		origCur = ob.Left
+		cloneCur = cb.Left
+	}
+	ol, ok1 := origCur.(*IntLitExpr)
+	cl, ok2 := cloneCur.(*IntLitExpr)
+	if !ok1 || !ok2 || ol == cl || ol.Text != cl.Text {
+		t.Fatalf("leaf mismatch: orig=%#v clone=%#v", origCur, cloneCur)
 	}
 }

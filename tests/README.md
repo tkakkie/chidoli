@@ -25,9 +25,9 @@ When the suite of a new version is added beside an older one:
   same. `-run` for such a program needs its path in the current version.
 - The compiler accepts only records of its own version (18.2), and the runner has
   the interpreter replay what the compiler wrote. So while two versions stand
-  side by side, the interpreter takes records of one version in each run: of the
-  current one (`v0.1.0`) by default, and of the older one with
-  `--record-version v0.0.7`, which the runner passes for records of `v0.0.7`.
+  side by side, `interp` accepts only records of the current version (`v0.1.0`),
+  and the runner uses `interp-records` (taking the record version as its first
+  argument, e.g. `interp-records v0.0.7`) to replay records of the older version.
 
 ## Running
 

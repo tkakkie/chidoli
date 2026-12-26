@@ -1532,10 +1532,11 @@ func TestResources(t *testing.T) {
 	recVer := compilerRecordVersion(allTests, required)
 	link := testdataLinkPath(t, "resources.c")
 	r := testRunner{
-		kind:    implCompiler,
-		bin:     buildImpl(t, cmdDir, "chidoli"),
-		interp:  buildInterp(t),
-		timeout: processTimeout,
+		kind:          implCompiler,
+		bin:           buildImpl(t, cmdDir, "chidoli"),
+		interp:        buildInterp(t),
+		interpRecords: buildInterpRecords(t),
+		timeout:       processTimeout,
 	}
 
 	for _, tc := range resourceCases() {

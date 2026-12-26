@@ -367,11 +367,12 @@ func setupCHeaderTest(t *testing.T) (r testRunner, listed bool, recVer string) {
 		t.Skipf("no test of a 27/ section listed in %s; set CHIDOLI_ALL=1 to run", listFile)
 	}
 	r = testRunner{
-		kind:     implCompiler,
-		bin:      buildImpl(t, cmdDir, "chidoli"),
-		interp:   buildInterp(t),
-		timeout:  processTimeout,
-		sanitize: sanitize,
+		kind:          implCompiler,
+		bin:           buildImpl(t, cmdDir, "chidoli"),
+		interp:        buildInterp(t),
+		interpRecords: buildInterpRecords(t),
+		timeout:       processTimeout,
+		sanitize:      sanitize,
 	}
 	return r, listed, compilerRecordVersion(allTests, required)
 }

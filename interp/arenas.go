@@ -65,15 +65,14 @@ type arenaRange struct {
 	extra uint64
 }
 
-// reserveArena reserves one or more aligned ranges in ar for n elements,
-// checking the arena state, n >= 0 (R0501), and arena capacity (R0503), then
-// advancing ar.used. It returns the starting offset of each range.
-func (ev *evaluator) reserveArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) [3]int64 {
+// planArena checks the arena state, n >= 0 (R0501), and arena capacity (R0503),
+// returning the starting offset of each range and the resulting ar.used without
+// modifying ar.
+func (ev *evaluator) planArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) (starts [3]int64, newUsed int64) {
 	checkArenaObj(ar)
 	if n < 0 {
 		stopf("R0501", pos, negMsg)
 	}
-	var starts [3]int64
 	cur := ar.used
 	for i, r := range ranges {
 		start := roundUp(cur, r.align)
@@ -88,7 +87,15 @@ func (ev *evaluator) reserveArena(ar *arenaObj, n int64, negMsg string, pos Pos,
 		starts[i] = start
 		cur = start + int64(lo+r.extra)
 	}
-	ar.used = cur
+	return starts, cur
+}
+
+// reserveArena reserves one or more aligned ranges in ar for n elements,
+// checking the arena state, n >= 0 (R0501), and arena capacity (R0503), then
+// advancing ar.used. It returns the starting offset of each range.
+func (ev *evaluator) reserveArena(ar *arenaObj, n int64, negMsg string, pos Pos, ranges ...arenaRange) [3]int64 {
+	starts, newUsed := ev.planArena(ar, n, negMsg, pos, ranges...)
+	ar.used = newUsed
 	return starts
 }
 

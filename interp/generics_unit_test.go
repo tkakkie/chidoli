@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -616,5 +617,65 @@ func TestGenericFormalTypeNoCacheOnCycleOrError(t *testing.T) {
 	}
 	if _, stored := c.arrayLens[negLen]; stored {
 		t.Fatalf("errored array length was cached")
+	}
+}
+
+func TestGenericStringLitShared(t *testing.T) {
+	// 24.4: instantiating a generic function 64 times with a 512 KiB string literal
+	// must share the literal bytes rather than copying 32 MiB.
+	const uses = 64
+	const litSize = 512 * 1024
+
+	var b strings.Builder
+	for i := range uses {
+		fmt.Fprintf(&b, "type T%d = distinct i64\n", i)
+	}
+	b.WriteString("fn show[T](x: T) -> i64 {\n    let s = \"")
+	b.WriteString(strings.Repeat("a", litSize))
+	b.WriteString("\"\n    return s.len\n}\n\nfn main() {\n    var total: i64 = 0\n")
+	for i := range uses {
+		fmt.Fprintf(&b, "    let v%d: T%d = T%d(0)\n    total += show(v%d)\n", i, i, i, i)
+	}
+	b.WriteString("    print(total)\n}\n")
+
+	toks, err := Lex([]byte(b.String()))
+	if err != nil {
+		t.Fatalf("Lex: %v", err)
+	}
+	prog, err := Parse(toks)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	runtime.GC()
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	cp, err := Check(prog)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+
+	allocDelta := after.TotalAlloc - before.TotalAlloc
+	t.Logf("64 uses of 512 KiB string literal: Check TotalAlloc delta = %d bytes (%.2f MiB)", allocDelta, float64(allocDelta)/(1024*1024))
+
+	const maxAlloc = 4 * 1024 * 1024
+	if allocDelta >= maxAlloc {
+		t.Fatalf("Check allocated %d bytes (%.2f MiB), want < %d bytes", allocDelta, float64(allocDelta)/(1024*1024), maxAlloc)
+	}
+
+	var out bytes.Buffer
+	stop := Run(cp, RunOptions{
+		WriteLine: func(line []byte) error {
+			out.Write(line)
+			return nil
+		},
+	})
+	if stop != nil {
+		t.Fatalf("unexpected stop: %+v", stop)
+	}
+	want := fmt.Sprintf("%d\n", uses*litSize)
+	if out.String() != want {
+		t.Fatalf("stdout = %q, want %q", out.String(), want)
 	}
 }
