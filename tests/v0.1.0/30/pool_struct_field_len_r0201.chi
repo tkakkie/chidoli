@@ -1,0 +1,19 @@
+// rule: 30.2, 20.1, 6.12
+// expect: stop R0201 line 16 column 31
+// stdout:
+// 7
+// end
+struct World {
+    cells: Pool[i64]
+    len: i64
+}
+
+fn main() {
+    arena mem(256) {
+        var w = World{cells: alloc_pool(mut mem, 4), len: 2}
+        let h = insert(mut w.cells, 7)
+        for i in 0..w.len {
+            print(w.cells.rows[i])
+        }
+    }
+}

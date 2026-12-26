@@ -1,0 +1,21 @@
+// rule: 24.2, 24.3
+// expect: run
+// stdout:
+// 0
+// end
+fn make[T](v: ref T) -> i64 {
+    var r: Result[i64, Handle[T]] = zeroed()
+    match r {
+        Ok(n) {
+            return n
+        }
+        Err(h) {
+            return 1
+        }
+    }
+}
+
+fn main() {
+    let x: i32 = 5
+    print(make(x))
+}

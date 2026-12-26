@@ -1,0 +1,28 @@
+// rule: 7.8, 10.6
+// expect: run
+// stdout:
+// 10
+// 20
+// 30
+// 40
+// end
+fn main() {
+    arena outer(256) {
+        var xs: []i64 = alloc_zeroed(mut outer, 4)
+        xs[0] = 10
+        xs[1] = 20
+        xs[2] = 30
+        xs[3] = 40
+        arena inner1(128) {
+            var a: []i64 = alloc_filled(mut inner1, 4, 111)
+            assert(a[0] == 111)
+        }
+        arena inner2(128) {
+            var b: []i64 = alloc_filled(mut inner2, 4, 222)
+            assert(b[3] == 222)
+        }
+        for i in 0..xs.len {
+            print(xs[i])
+        }
+    }
+}

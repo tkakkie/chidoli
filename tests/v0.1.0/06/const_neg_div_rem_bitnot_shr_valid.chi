@@ -1,0 +1,35 @@
+// rule: 6.5, 6.6, 6.9
+// expect: run
+// stdout:
+// -3
+// 3
+// -1
+// -1
+// 0
+// 4
+// -4
+// -2
+// end
+let neg7: i64 = -7
+let neg8: i64 = -8
+let neg1: i64 = -1
+let neg5: i64 = -5
+let c_div_pos: i64 = neg7 / 2
+let c_div_neg: i64 = neg7 / -2
+let c_rem_pos: i64 = neg7 % 2
+let c_rem_neg: i64 = neg7 % -2
+let c_not_m1: i64 = ~neg1
+let c_not_m5: i64 = ~neg5
+let c_shr_m7: i64 = neg7 >> 1
+let c_shr_m8: i64 = neg8 >> 2
+
+fn main() {
+    print(c_div_pos)
+    print(c_div_neg)
+    print(c_rem_pos)
+    print(c_rem_neg)
+    print(c_not_m1)
+    print(c_not_m5)
+    print(c_shr_m7)
+    print(c_shr_m8)
+}

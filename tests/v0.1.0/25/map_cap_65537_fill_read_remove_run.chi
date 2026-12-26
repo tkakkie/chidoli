@@ -1,0 +1,75 @@
+// rule: 25.3, 25.4
+// expect: run
+// stdout:
+// 65537
+// 2147516416
+// 35537
+// 0
+// 1697531416
+// end
+fn main() {
+    arena mem(2000000) {
+        var m: Map[i32, i32] = alloc_map(mut mem, 65537)
+        for i in 0..65537 {
+            let k = i32(i)
+            let old = put(mut m, k, k)
+            match old {
+                Some(v) {
+                    assert(false)
+                }
+                None {}
+            }
+        }
+        print(m.keys.len)
+        var sum_all: i64 = 0
+        for i in 0..65537 {
+            let k = i32(i)
+            match get(m, k) {
+                Some(v) {
+                    assert(v == k)
+                    sum_all += i64(v)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        print(sum_all)
+        for i in 0..30000 {
+            let k = i32(i)
+            match remove(mut m, k) {
+                Some(v) {
+                    assert(v == k)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        print(m.keys.len)
+        var found_removed: i64 = 0
+        for i in 0..30000 {
+            match get(m, i32(i)) {
+                Some(v) {
+                    found_removed += 1
+                }
+                None {}
+            }
+        }
+        print(found_removed)
+        var sum_rem: i64 = 0
+        for i in 30000..65537 {
+            let k = i32(i)
+            match get(m, k) {
+                Some(v) {
+                    assert(v == k)
+                    sum_rem += i64(v)
+                }
+                None {
+                    assert(false)
+                }
+            }
+        }
+        print(sum_rem)
+    }
+}

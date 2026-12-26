@@ -1,0 +1,14 @@
+// rule: 17.1, 13.3, 24.6
+// expect: compile-error E3001 line 4 column 8
+struct Bad {
+    x: Missing
+}
+
+union G[T] {
+    A(Bad)
+    B([2]T)
+}
+
+fn use_g(g: ref G[[16777215]u8]) {}
+
+fn main() {}

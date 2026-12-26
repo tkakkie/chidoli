@@ -1,0 +1,21 @@
+// rule: 28.2, 22.1, 6.9
+// expect: run
+// stdout:
+// true
+// true
+// 16777216
+// 16777216
+// end
+let big: f32x4 = filled(16777216.0)
+let one: f32x4 = filled(1.0)
+let step1: f32x4 = filled(16777216.0) + filled(1.0)
+let step2: f32x4 = step1 + one
+let eq1: boolx4 = step1 == big
+let eq2: boolx4 = step2 == big
+
+fn main() {
+    print(eq1[0])
+    print(eq2[0])
+    print(step1[0])
+    print(step2[0])
+}
