@@ -32,13 +32,15 @@ static void chd_part(void) {
         if (chd_next() != chd_text[i]) chd_bad_call();
     chd_len = 0;
 }
-// Only complete lines have been validated. Require LF before decoding.
+// Only complete lines have been validated. Read one result word, leaving a space
+// for any following mut outputs. Otherwise require LF before decoding.
 static const char *chd_value(void) {
     if (chd_next() != ' ') chd_bad_call();
     for (size_t i = 0; i <= 20; ++i) {
         int c = chd_next();
         if (c == EOF) chd_bad_call();
-/* CHD_MORE_RESULTS */if (c == '\n') { chd_text[i] = 0; return chd_text; }
+/* CHD_MORE_RESULTS */if (c == ' ') chd_bad_call();
+        if (c == '\n') { chd_text[i] = 0; return chd_text; }
         chd_text[i] = (char)c;
     }
     chd_bad_call();
