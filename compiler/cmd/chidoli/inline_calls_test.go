@@ -52,6 +52,13 @@ fn leaf(x: i64) -> i64 {
 }
 
 `
+	const columnLoop = `fn f(ps: mut soa []P, n: i64) {
+    for i in 0..n {
+        ps[i].x = leaf(i)
+    }
+}
+
+`
 	for _, tc := range []struct{ name, source, want string }{
 		{"one-call", "fn leaf() {}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
 		{"no-call", "fn leaf() {}\n\nfn main() {}\n", ""},
@@ -81,9 +88,31 @@ fn leaf(x: i64) -> i64 {
 		{"defer-at-one-exit", "fn leaf() {}\n\nfn main() {\n    defer leaf()\n    print(1)\n}\n", "chdu_leaf"},
 		{"defer-at-shared-exits", "fn leaf() {}\n\nfn f(x: Option[i64]) -> i64 {\n    defer leaf()\n    match x {\n        Some(v) {\n            return v\n        }\n        None {\n            return 0\n        }\n    }\n}\n\nfn main() {}\n", "chdu_leaf"},
 		{"loop-once", columns + "fn main() {\n    var s = 0\n    for i in 0..3 {\n        s = leaf(s)\n    }\n    print(s)\n}\n", "chdu_leaf"},
-		{"loop-twice", columns + "fn f(ps: mut soa []P, n: i64) {\n    for i in 0..n {\n        ps[i].x = leaf(i)\n    }\n}\n\nfn main() {}\n", "chdu_leaf"},
+		{"loop-twice", columns + columnLoop + "fn main() {}\n", ""},
+		{"loop-twice-and-another-call", columns + columnLoop + "fn main() {\n    print(leaf(0))\n}\n", ""},
 		{"generic-uses", "fn one[T](x: T) {}\n\nfn two[T](x: T) {}\n\nfn main() {\n    var room: [256]i32 = zeroed()\n    one(true)\n    one(1)\n    two(1)\n    two(2)\n}\n", "chdg_1_chdu_one chdg_2_chdu_one chdg_3_chdu_two"},
+		{"generic-uses-with-a-doubled-call", `struct P {
+    x: bool
+}
+
+fn leaf[T](x: T) -> T {
+    return copy(x)
+}
+
+fn f(ps: mut soa []P, n: i64) {
+    for i in 0..n {
+        ps[i].x = leaf(true)
+    }
+}
+
+fn main() {
+    var room: [256]i32 = zeroed()
+    print(leaf(1))
+    print(leaf(2))
+}
+`, "chdg_2_chdu_leaf"},
 		{"generic-caller", "fn leaf() {}\n\nfn f[T](x: T) {\n    leaf()\n}\n\nfn main() {\n    f(true)\n}\n", "chdu_leaf"},
+		{"generic-caller-with-two-uses", "fn leaf() {}\n\nfn f[T](x: T) {\n    leaf()\n}\n\nfn main() {\n    f(true)\n    f(1)\n}\n", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, frames := translateStackSource(t, tc.source)

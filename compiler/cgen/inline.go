@@ -3,6 +3,8 @@ package cgen
 import (
 	"maps"
 	"slices"
+
+	"github.com/tkakkie/chidoli/compiler/ast"
 )
 
 // Rule 11.8, item 3. Only a small function can be marked at multiple call sites.
@@ -18,6 +20,8 @@ type inlineFunction struct {
 	cost, need int64
 	tokens     int
 	places     int
+	firstCall  *ast.Call
+	distinct   bool
 	unmarked   int // Distinct callees that have yet to earn the mark.
 	callers    []inlineCaller
 }
@@ -25,6 +29,11 @@ type inlineFunction struct {
 type inlineCaller struct {
 	fn     *inlineFunction
 	places int
+}
+
+type inlineCall struct {
+	symbol string
+	source *ast.Call
 }
 
 func (graph inlineGraph) function(name string) *inlineFunction {
@@ -36,11 +45,16 @@ func (graph inlineGraph) function(name string) *inlineFunction {
 	return fn
 }
 
-func (graph inlineGraph) add(name string, tokens int, cost int64, calls []string) {
+func (graph inlineGraph) add(name string, tokens int, cost int64, calls []inlineCall) {
 	fn := graph.function(name)
 	fn.cost, fn.need, fn.tokens = cost, cost, min(tokens, inlineMaxTokens+1)
-	for _, name := range calls {
-		callee := graph.function(name)
+	for _, call := range calls {
+		callee := graph.function(call.symbol)
+		if callee.places == 0 {
+			callee.firstCall = call.source
+		} else if callee.places == 1 {
+			callee.distinct = callee.firstCall != call.source
+		}
 		callee.places++
 		n := len(callee.callers)
 		if n != 0 && callee.callers[n-1].fn == fn {
@@ -64,8 +78,9 @@ func (graph inlineGraph) mark(marked map[string]bool) {
 	}
 	for i := 0; i < len(ready); i++ {
 		fn := ready[i]
+		// Marking both copies of one call in a doubled loop slowed particles_columns.
 		if fn.name == mainSymbol || fn.places > inlineMaxPlaces ||
-			(fn.places > 1 && fn.tokens > inlineMaxTokens) {
+			(fn.places > 1 && (!fn.distinct || fn.tokens > inlineMaxTokens)) {
 			continue
 		}
 		if slices.ContainsFunc(fn.callers, func(caller inlineCaller) bool {

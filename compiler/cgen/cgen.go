@@ -260,7 +260,7 @@ type bodyState struct {
 	code                     *bufio.Writer
 	next                     int
 	calls, userCalls         int
-	callees                  []string // One for each place in the C that calls a Chidoli function.
+	callees                  []inlineCall // One for each place in the C that calls a Chidoli function.
 	live, peak               placeSlots
 	vectorUpdates            [5]string
 	laneFloats, laneBits     int
