@@ -138,6 +138,11 @@ func try(r *report, g *goCommand, o options, update func()) error {
 			return fmt.Errorf("the tests without a fault: %s%w", detail, orFailed(err))
 		}
 	}
+	if name, err := g.untested([]string{"compiler", "interp", "tests"}); err != nil {
+		return err
+	} else if name != "" {
+		return fmt.Errorf("without a fault no test of %s ran and passed", name)
+	}
 	shuffle(faults, o.seed)
 	for _, f := range faults {
 		if o.count > 0 && len(r.Results) == o.count {
@@ -155,7 +160,7 @@ func try(r *report, g *goCommand, o options, update func()) error {
 			outcome, by, err = g.test(stage)
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			return nil // This fault was not tried to the end, so it does not count.
+			break // This fault was not tried to the end, so it does not count.
 		}
 		if err != nil {
 			return fmt.Errorf("%s: %w", f, err)
@@ -171,6 +176,9 @@ func try(r *report, g *goCommand, o options, update func()) error {
 		if err := o.save(r); err != nil {
 			return err
 		}
+	}
+	if len(r.Results) == 0 {
+		return errors.New("no fault was tried to the end")
 	}
 	return nil
 }
