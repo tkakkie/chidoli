@@ -19,6 +19,10 @@ fn value_or[T](option: Option[T], other: T) -> T {
     }
 }
 
+fn comma() -> u8 {
+    return ','
+}
+
 fn main() {
     let b: u8 = 57
     print(b - '0')
@@ -47,6 +51,7 @@ fn main() {
         print(separator)
     }
     print(select(true, '"', 0))
+    print(comma())
     print('\n')
     print('\t')
     print('\\')
@@ -57,7 +62,7 @@ fn main() {
     }
 }
 `
-	const output = "9\n57\n9\n48\n158\n119\n121\n65\n65\n1\n35\n123\n127\n59\n34\n10\n9\n92\n118\n"
+	const output = "9\n57\n9\n48\n158\n119\n121\n65\n65\n1\n35\n123\n127\n59\n34\n44\n10\n9\n92\n118\n"
 	runProgram(t, source, output, "", "--sanitize")
 }
 
