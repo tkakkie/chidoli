@@ -19,7 +19,7 @@ const (
 )
 
 // helpAlwaysDue lists the codes of which every trigger has a row in 13.5,
-// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7 or 29.6.
+// 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 28.7, 29.6 or 31.4.
 var helpAlwaysDue = map[string]bool{
 	"E1005": true, "E1006": true, "E1009": true,
 	"E2002": true, "E2003": true, "E2007": true, "E2008": true, "E2009": true, "E2010": true,
@@ -1101,6 +1101,12 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 		}
 	}
 	switch want.code {
+	case "E1001":
+		// 31.4 has a row only for a character that is not ASCII in a byte
+		// literal: a program with a `'` before the place needs an entry.
+		if !strings.Contains(strings.TrimSuffix(lineText, rest), "'") {
+			return helpNotDue
+		}
 	case "E1003":
 		for _, p := range []string{"&&", "||", "!", "++", "--", ":=", "..=", "?.", "??", "&", "'", "@"} {
 			if strings.HasPrefix(rest, p) {
@@ -1112,8 +1118,6 @@ func classifyHelpWithMaps(relPath string, src []byte, want expectedError, multiE
 				return helpNotDue
 			}
 		}
-	case "E1009":
-		return helpDue
 	case "E1004":
 		switch leadingIdent(rest) {
 		case "while", "loop", "do", "const", "static":
@@ -1306,6 +1310,7 @@ func TestHelpClassificationComplete(t *testing.T) {
 		{"27-c-functions.md", "**27.7**"},
 		{"28-lanes.md", "**28.7**"},
 		{"29-noalloc.md", "**29.6**"},
+		{"31-byte-literals.md", "**31.4**"},
 	}
 	specCodes := make(map[string]bool)
 	for _, tbl := range tables {
@@ -1776,7 +1781,7 @@ func TestHelpDueMissingFails(t *testing.T) {
 }
 
 type helpContentCase struct {
-	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
+	rule     string             // spec rule (13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7, 31.4)
 	trigger  string             // short name of the table row
 	code     string             // expected compile error code (13.4, 13.5)
 	path     string             // path under tests/<currentVersion>/; mutually exclusive with src
@@ -2019,6 +2024,16 @@ func TestCheckHelpContent(t *testing.T) {
 	checkErrSubstr(t, missingErr, "has no help line")
 }
 
+// inOlderSuite says whether a suite before the current one has the program.
+func inOlderSuite(path string) bool {
+	for _, v := range suiteVersions[:len(suiteVersions)-1] {
+		if _, err := os.Stat(filepath.FromSlash(v + "/" + path)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // TestCompilerHelpContent checks that the compiler's help: line for each row in
 // helpContentCases (rules 13.5, 21.7, 22.7, 23.13, 24.10, 25.7, 26.8, 27.7)
 // has the expected error code and names the definite tokens required by the
@@ -2029,6 +2044,14 @@ func TestCompilerHelpContent(t *testing.T) {
 		cmdDir: "../compiler/cmd/chidoli", binName: "chidoli",
 	})
 	cur := currentVersion()
+	all, err := discoverTests(suiteVersions...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := loadConformanceListMode("../compiler/conformance.txt", all, true)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, tc := range helpContentCases {
 		tc := tc
@@ -2041,6 +2064,11 @@ func TestCompilerHelpContent(t *testing.T) {
 			var baseName string
 			if tc.path != "" {
 				relPath := cur + "/" + tc.path
+				// The compiler may still implement an older version: a program
+				// that only the current one has waits until the compiler lists it.
+				if !listed[relPath] && !inOlderSuite(tc.path) {
+					t.Skipf("the compiler does not list %s, which no older suite has", relPath)
+				}
 				raw, err := os.ReadFile(filepath.FromSlash(relPath))
 				if err != nil {
 					t.Fatalf("reading %s: %v", relPath, err)

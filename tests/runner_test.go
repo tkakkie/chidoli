@@ -349,10 +349,8 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 
 	orSrc := []byte("// rule: 2.10, 13.5\n// expect: compile-error E1003 line 6 column 10\nfn main() {}\n")
 	orHdr, _ := parseTestHeader(orSrc)
-	hashSrc := []byte("// rule: 2.10\n// expect: compile-error E1003 line 4 column 13\nfn main() {}\n")
-	hashHdr, _ := parseTestHeader(hashSrc)
-	atSrc := []byte("// rule: 2.10\n// expect: compile-error E1003 line 4 column 13\nfn main() {}\n")
-	atHdr, _ := parseTestHeader(atSrc)
+	symbolSrc := []byte("// rule: 2.10\n// expect: compile-error E1003 line 4 column 13\nfn main() {}\n")
+	symbolHdr, _ := parseTestHeader(symbolSrc)
 
 	cases := []struct {
 		name    string
@@ -382,19 +380,19 @@ func TestRunnerHelpDueByPath(t *testing.T) {
 		},
 		{
 			"other_e1003_without_help",
-			"v0.0.7/02/disallowed_hash.chi", hashSrc, hashHdr,
+			"v0.0.7/02/disallowed_hash.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_hash.chi:4:13: disallowed symbol\n",
 			"",
 		},
 		{
 			"at_without_help_from_v007",
-			"v0.0.7/02/disallowed_at.chi", atSrc, atHdr,
+			"v0.0.7/02/disallowed_at.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
 		{
 			"at_without_help_from_v010",
-			"v0.1.0/02/disallowed_at.chi", atSrc, atHdr,
+			"v0.1.0/02/disallowed_at.chi", symbolSrc, symbolHdr,
 			"error[E1003] disallowed_at.chi:4:13: disallowed symbol\n",
 			"missing required help line",
 		},
