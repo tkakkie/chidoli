@@ -523,7 +523,19 @@ func TestCheckedCCosts(t *testing.T) {
 		"particles_lanes":   {"main", "advance_axis", "bounce_lanes"},
 		"handles":           {"main", "lookup_pass"},
 		"slices":            {"main", "axpy", "smooth3"},
+		"sprites":           {"main", "run", "update_sprites", "draw_sprites", "is_wall"},
 	} {
+		var linkFile string
+		for _, w := range defaultWorkloads {
+			if w.name == name {
+				linkFile = w.linkFile
+				break
+			}
+		}
+		linkPath, linkObj, err := prepareLinkFile(benchutil.CCompiler(), dir, linkFile)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 		raw, err := workloadFS.ReadFile("workloads/" + name + ".chi")
 		if err != nil {
 			t.Fatal(err)
@@ -537,6 +549,9 @@ func TestCheckedCCosts(t *testing.T) {
 			t.Fatal(err)
 		}
 		args := append(chidoliBuildArgs(path, filepath.Join(dir, name)), "--emit-c", cPath)
+		if linkPath != "" {
+			args = append(args, "--link", linkPath)
+		}
 		if out, err := exec.Command(bin, args...).CombinedOutput(); err != nil {
 			t.Fatalf("build %s: %v\n%s", name, err, out)
 		}
@@ -552,7 +567,20 @@ func TestCheckedCCosts(t *testing.T) {
 			}
 			checked = fmt.Appendf(checked, "_Static_assert(COST_%s == %s, \"cost of %s\");\n", strings.ToUpper(f), m[1], f)
 		}
-		compileC(t, dir, name+"_costs", checked)
+		if linkObj != "" {
+			srcPath := filepath.Join(dir, name+"_costs.c")
+			binPath := filepath.Join(dir, name+"_costs")
+			if err := os.WriteFile(srcPath, checked, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			cArgs := append([]string{"-I", dir}, cFlags...)
+			cArgs = append(cArgs, "-o", binPath, srcPath, linkObj)
+			if out, err := exec.Command(benchutil.CCompiler(), cArgs...).CombinedOutput(); err != nil {
+				t.Fatalf("compile %s_costs: %v\n%s", name, err, out)
+			}
+		} else {
+			compileC(t, dir, name+"_costs", checked)
+		}
 	}
 }
 

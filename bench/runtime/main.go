@@ -33,13 +33,26 @@ func main() {
 		}
 		os.Exit(code)
 	}
-	if err := runAll(cfg.runs, cfg.ratiosOut, cfg.offset); err != nil {
+	if err := runAll(cfg.runs, cfg.ratiosOut, cfg.offset, cfg.only); err != nil {
 		fmt.Fprintf(os.Stderr, "runtime: %v\n", err)
 		os.Exit(2)
 	}
 }
 
-func runAll(runs int, ratiosOut string, offset int) error {
+func runAll(runs int, ratiosOut string, offset int, only string) error {
+	workloads := defaultWorkloads
+	if only != "" {
+		var matched []workloadSpec
+		for _, w := range defaultWorkloads {
+			if w.name == only {
+				matched = append(matched, w)
+			}
+		}
+		if len(matched) == 0 {
+			return fmt.Errorf("unknown workload %q", only)
+		}
+		workloads = matched
+	}
 	repoRoot, err := benchutil.FindRepoRoot()
 	if err != nil {
 		return err
@@ -59,8 +72,8 @@ func runAll(runs int, ratiosOut string, offset int) error {
 	}
 	cc := benchutil.CCompiler()
 
-	results := make([]workloadResult, 0, len(defaultWorkloads))
-	for _, w := range defaultWorkloads {
+	results := make([]workloadResult, 0, len(workloads))
+	for _, w := range workloads {
 		bins, err := buildWorkload(compilerBin, cc, tmpDir, w)
 		if err != nil {
 			return err
@@ -95,7 +108,7 @@ func writeMachineInfo(w io.Writer, cc string, runs int) {
 	fmt.Fprintf(w, "- C flags: `%s`\n", strings.Join(cFlags, " "))
 	fmt.Fprintf(w, "- Repetitions per place: %d (%d code places: +0, +16, +32, +48 bytes; %d runs per version, the first rotating across places)\n",
 		runs, numPlaces, runs*numPlaces)
-	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, and particles_lanes use arenas (strings are not yet measured)\n")
+	fmt.Fprintf(w, "- Allocations: workloads kept from v0.0.1 use the stack only; slices, handles, spawn, large_structs, frame_arena, particles_columns, particles_lanes, and sprites use arenas (strings are not yet measured)\n")
 }
 
 func printReport(w io.Writer, cc string, runs int, results []workloadResult) {

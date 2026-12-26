@@ -20,7 +20,7 @@ Chidoli v0.0.7. Targets:
   `runtime_test.go` (skipped with `-short`), `accept_test.go`, `order_test.go`,
   `align_test.go`.
 - `bench/runtime/workloads`: Standalone `.chi`, `_checked.c`, `_unchecked.c`,
-  and `common.h`.
+  linked C (`sprites_draw.c`), and `common.h`.
 
 Item 1 runs the compiler's `BenchmarkFrontEnd` as a black box via
 `go test -run '^$' -bench FrontEnd -benchmem -count 1 ./compiler`.
