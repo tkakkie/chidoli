@@ -214,6 +214,44 @@ fn main() {
 `, "1\n"+strings.Repeat("20.5\n", 19)+"13.5\n", "", "--no-cache")
 }
 
+// Columns after a narrower one start at a padded address (14.3, 21.3).
+func TestColumnLoopPaddedColumns(t *testing.T) {
+	for _, tc := range []struct{ name, fields, initial, others string }{
+		{"one padding", "    a: u8\n    b: f32\n", "a: 1, b: 2.0", "ps[i].a == 1"},
+		{"two paddings", "    a: u8\n    c: i64\n    d: u8\n    b: f32\n", "a: 1, c: 9, d: 4, b: 2.0",
+			"ps[i].a == 1 and ps[i].c == 9 and ps[i].d == 4"},
+	} {
+		for _, args := range [][]string{{"--no-cache"}, {"--sanitize"}} {
+			t.Run(tc.name+args[0], func(t *testing.T) {
+				var source strings.Builder
+				fmt.Fprintf(&source, `struct P {
+%s}
+
+fn step(ps: mut soa []P, n: i64) {
+    for i in 0..n {
+        ps[i].b += 1.0
+    }
+}
+
+fn check(ps: ref soa []P) {
+    for i in 0..ps.len {
+        assert(ps[i].b == 3.0 and %s)
+    }
+}
+
+fn main() {
+`, tc.fields, tc.others)
+				for _, size := range []int{1, 2, 3, 5} {
+					fmt.Fprintf(&source, "    var p%d: soa [%d]P = filled(P{%s})\n    step(mut p%d, %d)\n    check(p%d)\n",
+						size, size, tc.initial, size, size, size)
+				}
+				source.WriteString("}\n")
+				runProgram(t, source.String(), "", "", args...)
+			})
+		}
+	}
+}
+
 func TestColumnLoopOptimizedUpdates(t *testing.T) {
 	for _, tc := range []struct {
 		name, fields, initial, body, want string

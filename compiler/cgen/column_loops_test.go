@@ -381,6 +381,32 @@ fn main() {}
 	}
 }
 
+// Two bounds, one column and the captured names count towards 32 (21.9).
+func TestColumnLoopFunctionCaptureLimit(t *testing.T) {
+	for captures, want := range map[int]int{29: 1, 30: 0} {
+		var parameters, sum []string
+		for i := range captures {
+			parameters = append(parameters, fmt.Sprintf("c%d: f32", i))
+			sum = append(sum, fmt.Sprintf("c%d", i))
+		}
+		code := translateConstantData(t, fmt.Sprintf(`struct Row {
+    x: f32
+}
+
+fn step(ps: mut soa []Row, n: i64, %s) {
+    for i in 0..n {
+        ps[i].x = %s
+    }
+}
+
+fn main() {}
+`, strings.Join(parameters, ", "), strings.Join(sum, " + ")))
+		if names := loopFunctionNames(code, "step"); len(names) != want {
+			t.Errorf("%d captured names: got the loop functions %v, want %d", captures, names, want)
+		}
+	}
+}
+
 // The C of a program must not change from one build to the next.
 func TestColumnLoopFunctionColumnOrder(t *testing.T) {
 	const source = `struct Row {
