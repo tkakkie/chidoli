@@ -201,17 +201,18 @@ func (c *checker) inferBorrow(arg ast.Argument, param *checkedType, mutable bool
 		return invalid()
 	}
 	node := arg.Value
-	rows := param.kind == sliceKind && !param.columns
+	sliceArg := sliceArgumentFor(param)
+	rows := sliceArg == plainSliceArgument
 	var e expression
 	if mutable {
-		e = c.mutArgumentPlace(node, nil, rows, param)
+		e = c.mutArgumentPlace(node, nil, sliceArg)
 		if !c.mutableArgument(node, e) {
 			return invalid()
 		}
 	} else if literal, ok := ungroup(node).(*ast.ArrayLiteral); ok && param.kind == sliceKind && param.columns {
 		return c.expr(literal, param)
 	} else {
-		e = c.recordBodyExpr(ungroup(node), c.accessBase(node, nil, rows, param))
+		e = c.recordBodyExpr(ungroup(node), c.accessBase(node, nil, sliceArg))
 	}
 	c.recordBorrow(arg)
 	if !e.known() {

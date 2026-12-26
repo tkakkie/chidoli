@@ -61,9 +61,7 @@ fn probe(b: mut Pool[i64], view: mut []i64) {
 			tree := parse(t, src)
 			var codes []string
 			c := newChecker(tree, func(d lexer.Diagnostic) { codes = append(codes, d.Code) })
-			c.declare(tree)
-			c.sizeDeclarations(tree)
-			c.checkBodies(tree)
+			c.checkTypes(tree, nil)
 			if !slices.Equal(codes, tc.codes) {
 				t.Fatalf("got %v, want %v", codes, tc.codes)
 			}
@@ -112,9 +110,9 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 		{"read_slice([])", ""},
 		{"read_slice(alloc_zeroed(mut frame, 2))", ""},
 		{"read_slice(alloc_filled(mut frame, 2, 1))", ""},
-		{"read_slice(copy(row))", "E4001"},
-		{"read_slice(wide_slice)", "E4001"},
-		{"read_points(offsets)", "E4001"},
+		{"read_slice(@copy(row))", "E4001"},
+		{"read_slice(@wide_slice)", "E4001"},
+		{"read_points(@offsets)", "E4001"},
 		{"write_slice(mut xs)", ""},
 		{"write_slice(mut local_slice)", ""},
 		{"write_slice(mut row)", ""},
@@ -122,21 +120,21 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 		{"write_slice(mut grid[0])", ""},
 		{"write_slice(mut ls)", ""},
 		{"write_slice(mut local_list)", ""},
-		{"write_slice(mut wide_slice)", "E4001"},
+		{"write_slice(mut @wide_slice)", "E4001"},
 		{"write_list(mut ls)", ""},
 		{"write_list(mut local_list)", ""},
-		{"write_list(mut local_slice)", "E4001"},
-		{"write_list(mut row)", "E4001"},
-		{"write_list(mut wide_list)", "E4001"},
+		{"write_list(mut @local_slice)", "E4001"},
+		{"write_list(mut @row)", "E4001"},
+		{"write_list(mut @wide_list)", "E4001"},
 		{"read_array(row)", ""},
 		{"read_list(ls)", ""},
-		{"read_list(wide_list)", "E4001"},
+		{"read_list(@wide_list)", "E4001"},
 		{"print(s)", ""},
 		{"write_number(mut box.len)", ""},
-		{"write_number(mut row.len)", "E5008"},
-		{"write_number(mut xs.len)", "E5008"},
-		{"write_number(mut ls.len)", "E5008"},
-		{"write_number(mut s.len[missing])", "E5008"},
+		{"write_number(mut @row.len)", "E5008"},
+		{"write_number(mut @xs.len)", "E5008"},
+		{"write_number(mut @ls.len)", "E5008"},
+		{"write_number(mut @s.len[missing])", "E5008"},
 	} {
 		t.Run(tt.call, func(t *testing.T) {
 			checkCallDiagnostics(t, declarations+tt.call+"\n}\nfn main() {}", tt.code)
@@ -146,28 +144,28 @@ fn probe(frame: mut Arena, xs: mut []i32, ls: mut List[i32], box: mut Box) {
 
 func TestCallShapeDependencies(t *testing.T) {
 	for _, tt := range []struct{ body, code string }{
-		{"arena frame(64) {\n    let x = alloc_filled(mut frame, 1, zeroed())\n}", "E4009"},
-		{"arena frame(64) {\n    let x: List[i32] = alloc_filled(mut frame, 1, 0)\n}", "E4001"},
-		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, missing, 0)\n}", "E3001"},
-		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1, missing)\n}", "E3001"},
-		{"arena frame(64) {\n    let x: List[i32] = alloc_list(mut frame)\n}", "E4007"},
-		{"arena frame(64) {\n    let x: List[i32] = alloc_list(mut frame, missing)\n}", "E3001"},
-		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1)\n}", "E4007"},
-		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut no_arena, 1, 0)\n}", "E3001"},
-		{"var x = 1\nlet y: i32 = filled(mut x)", "E4001"},
-		{"var x = 1\nlet y = bool(mut x)", "E4021"},
-		{"let y: str = select(true, \"a\", \"b\")", "E4001"},
-		{"let y = select(true, missing, 0)", "E3001"},
-		{"print(0, 1)", "E4007"},
-		{"print(missing)", "E3001"},
-		{"sink(0, 1)", "E4007"},
-		{"sink(missing)", "E3001"},
-		{"let row: [1]i32 = zeroed()\nsink(mut row)", "E4021"},
-		{"arena frame(64) {\n    let x: []i32 = alloc_zeroed(zeroed(), 1)\n}", "E4021"},
-		{"arena frame(64) {\n    let ls: List[i32] = alloc_list(mut frame, 1)\n    append(mut ls, zeroed())\n}", "E5003"},
-		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    let x = append(mut ls, 0)\n}", "E4017"},
-		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    append(mut ls, missing)\n}", "E3001"},
-		{"arena frame(64) {\n    alloc_filled(missing)\n}", "E4017"},
+		{"arena frame(64) {\n    let x = @alloc_filled(mut frame, 1, zeroed())\n}", "E4009"},
+		{"arena frame(64) {\n    let x: List[i32] = @alloc_filled(mut frame, 1, 0)\n}", "E4001"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, @missing, 0)\n}", "E3001"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut frame, 1, @missing)\n}", "E3001"},
+		{"arena frame(64) {\n    let x: List[i32] = @alloc_list(mut frame)\n}", "E4007"},
+		{"arena frame(64) {\n    let x: List[i32] = alloc_list(mut frame, @missing)\n}", "E3001"},
+		{"arena frame(64) {\n    let x: []i32 = @alloc_filled(mut frame, 1)\n}", "E4007"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_filled(mut @no_arena, 1, 0)\n}", "E3001"},
+		{"var x = 1\nlet y: i32 = @filled(mut x)", "E4001"},
+		{"var x = 1\nlet y = bool(@mut x)", "E4021"},
+		{"let y: str = @select(true, \"a\", \"b\")", "E4001"},
+		{"let y = select(true, @missing, 0)", "E3001"},
+		{"@print(0, 1)", "E4007"},
+		{"print(@missing)", "E3001"},
+		{"@sink(0, 1)", "E4007"},
+		{"sink(@missing)", "E3001"},
+		{"let row: [1]i32 = zeroed()\nsink(@mut row)", "E4021"},
+		{"arena frame(64) {\n    let x: []i32 = alloc_zeroed(@zeroed(), 1)\n}", "E4021"},
+		{"arena frame(64) {\n    let ls: List[i32] = alloc_list(mut frame, 1)\n    append(mut @ls, zeroed())\n}", "E5003"},
+		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    let x = @append(mut ls, 0)\n}", "E4017"},
+		{"arena frame(64) {\n    var ls: List[i32] = alloc_list(mut frame, 1)\n    append(mut ls, @missing)\n}", "E3001"},
+		{"arena frame(64) {\n    @alloc_filled(missing)\n}", "E4017"},
 	} {
 		t.Run(tt.body, func(t *testing.T) {
 			checkCallDiagnostics(t, inMain(tt.body), tt.code)
@@ -176,18 +174,23 @@ func TestCallShapeDependencies(t *testing.T) {
 }
 
 func TestMutArgumentInConstantContext(t *testing.T) {
-	checkCallDiagnostics(t, "let number = 1\nlet bad = i32(mut number)\nfn main() {}", "E4021")
-	checkCallDiagnostics(t, "let row: [1]i32 = zeroed()\nlet bad = i32(row.len)\nfn main() {}", "E7002")
+	checkCallDiagnostics(t, "let number = 1\nlet bad = i32(@mut number)\nfn main() {}", "E4021")
+	checkCallDiagnostics(t, "let row: [1]i32 = zeroed()\nlet bad = i32(row@.len)\nfn main() {}", "E7002")
 }
 
 func checkCallDiagnostics(t *testing.T, source, expected string) {
 	t.Helper()
+	// Mark the diagnostic anchor specified by rule 13.3.
+	var at lexer.Position
+	if expected != "" {
+		source, at = marked(t, source)
+	}
 	got := Check(parse(t, source))
 	if expected == "" {
 		if got != nil {
 			t.Fatal(got.Format("test.chi"))
 		}
-	} else if got == nil || got.Code != expected {
-		t.Fatalf("got %v, want %s", got, expected)
+	} else if got == nil || got.Code != expected || got.Position != at {
+		t.Fatalf("got %+v, want %s at %v", got, expected, at)
 	}
 }

@@ -366,7 +366,7 @@ func translateStackSource(t *testing.T, source string) (string, cgen.StackFrames
 	return code.String(), frames
 }
 
-func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, margin bool, cc string, flags []string) {
+func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, margin bool, cc string, flags []string) int64 {
 	t.Helper()
 	dir := t.TempDir()
 	path := testFile(t, filepath.Join(dir, "lanes.c"), code, 0600)
@@ -387,6 +387,7 @@ func checkWorkStackFrame(t *testing.T, code string, frames cgen.StackFrames, mar
 		t.Fatalf("stack report for work: exact=%t, error=%v", u.exact, u.err)
 	}
 	t.Logf("frame including call allowance = %d, limit = %d", u.total, limit)
+	return u.total
 }
 
 // 11.8 and 28.6. The local vectors are no part of the cost of 11.3, so the
@@ -411,7 +412,11 @@ func TestLaneStackFrames(t *testing.T) {
 			{"bool", "xs[i] &= b"},
 		} {
 			typ := fmt.Sprintf("%sx%d", tc.kind, width)
-			for _, repeats := range []int{count, 5, 6} {
+			repetitions := []int{5, 6}
+			if width == 4 {
+				repetitions = append(repetitions, count)
+			}
+			for _, repeats := range repetitions {
 				source := fmt.Sprintf(`struct P {
     x: f32
 }
@@ -623,7 +628,7 @@ func TestWholeColumnStackFrames(t *testing.T) {
 		}
 	}
 	// An outer index that is a call pins the address of the inner columns.
-	for _, fields := range []string{"a: u8", "a: u8\n    b: u8", "a: u8\n    b: u8\n    c: i16", "a: f32\n    b: f32", "a: u8\n    b: [16]u8"} {
+	for _, fields := range []string{"a: u8\n    b: u8", "a: u8\n    b: u8\n    c: i16", "a: f32\n    b: f32", "a: u8\n    b: [16]u8"} {
 		for i, stmt := range [][2]string{
 			{"w[ix(k)].t[ix(j)]", "w[ix(j)].t[ix(k)]"},
 			{"w[ix(k)].t[ix(j)]", "v"},

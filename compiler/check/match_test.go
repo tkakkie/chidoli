@@ -76,11 +76,7 @@ func checkAllDeclarationErrors(t *testing.T, source string) (*checker, []string)
 
 func checkDeclarations(p *ast.Program, report func(lexer.Diagnostic)) *checker {
 	c := newChecker(p, report)
-	c.declare(p)
-	order := c.cycles(p.Decls)
-	c.prepare(order)
-	c.sizeDeclarations(p)
-	c.checkBodies(p)
+	c.checkTypes(p, nil)
 	return c
 }
 
