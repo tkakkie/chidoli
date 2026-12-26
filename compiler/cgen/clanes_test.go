@@ -115,11 +115,11 @@ func TestLaneCRepeatedExpressions(t *testing.T) {
 }
 
 // 21.9 items 1, 2 and 4 exclude lanes fields, calls producing lanes and
-// reads of lanes parameters from loops with the pragma.
+// reads of lanes parameters from loop functions.
 func TestLaneColumnLoop(t *testing.T) {
 	for _, tc := range []struct {
 		typ, rhs, field string
-		pragma          bool
+		loopFunction    bool
 	}{
 		{"f32x4", "(v + w)[0]", "f32", false},
 		{"f32", "(make_lanes(v) + make_lanes(w))[0]", "f32", false},
@@ -146,8 +146,8 @@ fn step(ps: mut soa []P, n: i64, v: %[1]s, w: %[1]s) {
 fn main() {}
 `, tc.typ, tc.rhs, tc.field))
 			body := generatedFunction(t, code, "step")
-			if strings.Count(body, "for (int64_t chdu_i = ") != 2 || strings.Contains(body, columnPragma) != tc.pragma {
-				t.Fatalf("want two loops with pragma = %t:\n%s", tc.pragma, body)
+			if strings.Count(code, "for (int64_t chdu_i = ") != 2 || (len(loopFunctionNames(code, "step")) != 0) != tc.loopFunction {
+				t.Fatalf("want two loop copies with loop function = %t:\n%s", tc.loopFunction, body)
 			}
 		})
 	}

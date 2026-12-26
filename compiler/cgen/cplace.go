@@ -12,6 +12,7 @@ type cPlace struct {
 	designator string
 	sequence   check.Type
 	index      string
+	loopColumn bool   // A column loop function accesses each column by its parameter.
 	rowMember  string // Empty for pool rows.
 	wrapper    string // The by-value wrapper type of a native C array.
 }

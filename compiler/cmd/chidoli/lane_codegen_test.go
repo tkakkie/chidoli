@@ -335,15 +335,15 @@ fn main() {
 	}
 }
 
-func checkLaneStackFrame(t *testing.T, source string, loops int, pragma, margin bool) {
+func checkLaneStackFrame(t *testing.T, source string, loops int, loopFunction, margin bool) {
 	t.Helper()
 	code, frames := translateStackSource(t, source)
 	loopCounter := regexp.MustCompile(`for \(u?int(8|16|32|64)_t chdu_i = `)
 	if got := len(loopCounter.FindAllStringIndex(code, -1)); got != loops {
 		t.Errorf("got %d loop copies, want %d", got, loops)
 	}
-	if pragma && !strings.Contains(code, "#pragma clang loop vectorize(assume_safety)") {
-		t.Error("missing vectorization pragma")
+	if loopFunction && !strings.Contains(code, "static inline __attribute__((always_inline)) void chdg_") {
+		t.Error("missing loop function")
 	}
 	checkWorkStackFrame(t, code, frames, margin, compilerName(), cCompilerFlags(false, unknownCompiler, runtime.GOARCH))
 }
@@ -500,7 +500,7 @@ func TestPaddedColumnStackFrames(t *testing.T) {
 		name, field, params, prefix, stmt string
 		counts                            []int
 		doubleThrough                     int // Largest tested N with two copies, or -1 without a range loop.
-		pragma, nested                    bool
+		loopFunction, nested              bool
 	}{
 		{"Vec4/u8", "p: Vec4", ", n: u8", "", "ps[i].p *= 2.0", []int{16, 40, 70, 100}, 16, true, false},
 		{"Vec4/i64", "p: Vec4", ", n: i64", "", "ps[i].p *= 2.0", []int{8, 16, 40, 100}, 100, true, false},
@@ -546,7 +546,7 @@ func TestPaddedColumnStackFrames(t *testing.T) {
 					source.WriteString("        break\n    }\n")
 				}
 				source.WriteString("}\n\nfn main() {}\n")
-				checkLaneStackFrame(t, source.String(), loops, tc.pragma && loops == 2, true)
+				checkLaneStackFrame(t, source.String(), loops, tc.loopFunction && loops == 2, true)
 			})
 		}
 	}

@@ -100,9 +100,11 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	}
 	for fn, body := range checked.FunctionUses() {
 		add(fn, body)
+		g.lastLoopNumber = max(g.lastLoopNumber, body.UseNumber())
 	}
 	for t := range checked.GenericUses() {
 		g.cType(t)
+		g.lastLoopNumber = max(g.lastLoopNumber, t.UseNumber())
 	}
 	// Register composite types constructed in function bodies in
 	// construction order so their typedefs precede all function bodies.
@@ -164,6 +166,9 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		// leaving the same starting position for either body pass.
 		pass = g.functionBody(fn, buffered, pass, nil)
 		overflow := buffered.Flush() != nil
+		if pass.loopNumber != g.lastLoopNumber {
+			g.sourceLine = 0
+		}
 		g.emitColumnHelpers(frames.Columns)
 		g.emit(fn.Position(), "%s {", g.signature(fn, g.body.Resolve(fn.Result), names, false))
 		g.endLine()
@@ -205,6 +210,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		g.sourceLine = pass.sourceLine
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
+		g.lastLoopNumber = pass.loopNumber
 		body.Reset()
 	}
 	if err := g.code.Flush(); err != nil {
@@ -221,6 +227,7 @@ type generator struct {
 	body    *check.Body
 	Recording
 	bodyState
+	lastLoopNumber int
 	singleLoops    bool // The loops of the current function over column slices are not doubled.
 	abi            cABI
 	fragment       [cLineLimit]byte
@@ -273,7 +280,9 @@ type bodyState struct {
 	destination, returnValue string
 	loopDepth                int
 	uncheckedIndices         map[lexer.Position]bool
-	vectorizingLoop          bool
+	loopSlice                lexer.Position
+	loopDefinitions          *bufio.Writer
+	loopNumber               int
 
 	stackCounterAlias bool
 }
@@ -1088,6 +1097,12 @@ func (g *generator) functionBody(fn *ast.Function, code *bufio.Writer, prev body
 		code: code, sourceFile: fn.Position().File, sourceLine: fn.Position().Line + 1, next: g.tempBase,
 		paramAccess: prev.paramAccess, callSlots: prev.callSlots, blocks: prev.blocks[:0],
 		matches: prev.matches[:0], matchExits: matchExits, callees: prev.callees[:0],
+		loopNumber: g.lastLoopNumber,
+	}
+	if code != program.code {
+		// Helpers precede their enclosing function and are emitted only
+		// while buffering its body, even if that body must be streamed later.
+		g.loopDefinitions = program.code
 	}
 	if len(fn.Params) != 0 {
 		g.copyParams(fn)
@@ -1206,7 +1221,7 @@ func (g *generator) blockCode(block *ast.Block, mark string) {
 					// The snapshot is live only after the RHS is evaluated
 					// and each component needs only its own old value.
 					update := fmt.Sprintf("chd_vec_update%d", width)
-					if g.vectorizingLoop {
+					if g.loopSlice.Line != 0 {
 						update = g.storage(n.Op.Position, t, "")
 					} else {
 						g.vectorUpdates[width] = g.cType(t)
@@ -1334,28 +1349,17 @@ func (g *generator) columnRangeCode(n *ast.For, t check.Type, plan check.ColumnL
 	}
 	// Each loop is one substatement, keeping the C brace depth within 14.5.
 	g.emit(at, ")")
-	if plan.Pragma {
-		g.endLine()
-		// Keep the pragma adjacent to the loop and its line mapped to the
-		// source header. A very early loop needs the directive after #endif.
-		if at.Line > 3 {
-			fmt.Fprintf(g.code, "#line %d\n", at.Line-3)
-		}
-		g.code.WriteString("#ifdef __clang__\n#pragma clang loop vectorize(assume_safety)\n#endif\n")
-		if at.Line <= 3 {
-			fmt.Fprintf(g.code, "#line %d\n", at.Line)
-		}
-		fmt.Fprintln(g.code, header)
-		g.sourceLine = at.Line + 1
+	if plan.Function != nil {
+		g.callLoopFunction(n, t, plan, start, end)
 	} else {
 		g.emit(at, "%s", header)
+		g.uncheckedIndices = plan.Indices
+		calls, userCalls := g.calls, g.userCalls
+		g.loopBody(n)
+		// Both copies use the same source call count to select parameter slots.
+		g.calls, g.userCalls = calls, userCalls
+		g.uncheckedIndices = nil
 	}
-	g.uncheckedIndices, g.vectorizingLoop = plan.Indices, plan.Pragma
-	calls, userCalls := g.calls, g.userCalls
-	g.loopBody(n)
-	// Both copies use the same source call count to select parameter slots.
-	g.calls, g.userCalls = calls, userCalls
-	g.uncheckedIndices, g.vectorizingLoop = nil, false
 	g.emit(n.Body.Close, "else")
 	g.emit(at, "%s", header)
 	g.loopBody(n)

@@ -9,11 +9,25 @@ import (
 	"text/scanner"
 )
 
-const columnPragma = "#ifdef __clang__\n#pragma clang loop vectorize(assume_safety)\n#endif\n"
+const loopDefinition = `static inline __attribute__\(\(always_inline\)\) void `
+
+func loopFunctionNames(code, owner string) []string {
+	pattern := regexp.MustCompile(`(?m)^` + loopDefinition + `(chdg_[0-9]+_chdu_` + owner + `)\(`)
+	var names []string
+	for _, match := range pattern.FindAllStringSubmatch(code, -1) {
+		names = append(names, match[1])
+	}
+	return names
+}
 
 func generatedFunction(t *testing.T, code, name string) string {
 	t.Helper()
-	pattern := regexp.MustCompile(`(?m)^static .* chdu_` + name + `\([^\n]*\) \{\n`)
+	return generatedSymbol(t, code, "chdu_"+name)
+}
+
+func generatedSymbol(t *testing.T, code, name string) string {
+	t.Helper()
+	pattern := regexp.MustCompile(`(?m)^static .* ` + name + `\([^\n]*\) \{\n`)
 	loc := pattern.FindStringIndex(code)
 	if loc == nil {
 		t.Fatalf("missing definition of %s", name)
@@ -43,25 +57,31 @@ func TestColumnLoopWorkloadShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := generatedFunction(t, translateConstantData(t, string(source)), "step_columns")
+	code := translateConstantData(t, string(source))
+	body := generatedFunction(t, code, "step_columns")
+	names := loopFunctionNames(code, "step_columns")
+	if len(names) != 2 {
+		t.Fatalf("expected two loop functions, got %v", names)
+	}
+	for _, name := range names {
+		helper := generatedSymbol(t, code, name)
+		if strings.Count(body, name+"(") != 1 || strings.Count(helper, "for (int64_t chdu_i = ") != 1 ||
+			strings.Contains(helper, "CHD_INDEX(") || strings.Contains(helper, "chd_vec_update") {
+			t.Errorf("unexpected first copy in %s:\n%s", name, helper)
+		}
+	}
 	copies := strings.Split(body, "for (int64_t chdu_i = ")
-	if len(copies) != 7 || strings.Count(body, ">= 0 &&") != 3 ||
+	if len(copies) != 5 || strings.Count(body, ">= 0 &&") != 3 ||
 		strings.Count(body, "<= (int64_t)chdu_ps.len") != 3 {
 		t.Fatalf("expected three guarded pairs of loops:\n%s", body)
 	}
-	for i := range 6 {
-		first := i%2 == 0
+	for i := range 4 {
+		first := i == 2
 		copy := copies[i+1]
 		if got := strings.Count(copy, "CHD_INDEX("); (first && got != 0) || (!first && got != 2) {
 			t.Errorf("copy %d has %d index checks", i, got)
 		}
-		if got := strings.HasSuffix(copies[i], columnPragma); got != (first && i < 4) {
-			t.Errorf("copy %d has adjacent Clang pragma = %t", i, got)
-		}
-		if first && i < 4 && strings.Contains(copy, "chd_vec_update") {
-			t.Errorf("copy %d uses a function-scope vector temporary", i)
-		}
-		if got := strings.Count(copy, "chd_used += chd_cost_step_one;"); got != i/4 {
+		if got := strings.Count(copy, "chd_used += chd_cost_step_one;"); got != i/2 {
 			t.Errorf("copy %d has %d step_one charges", i, got)
 		}
 	}
@@ -80,9 +100,9 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
     var sum: f32 = 0.0
 `
 	for _, tc := range []struct {
-		name, body string
-		copies     int
-		pragma     bool
+		name, body   string
+		copies       int
+		loopFunction bool
 	}{
 		{"independent", "ps[(i)].pos += 1.0", 2, true},
 		{"local assignment and safe conversions", "var v = f32(i)\n        v += f32(ps.len)\n        ps[i].pos = v", 2, true},
@@ -179,12 +199,17 @@ fn step(ps: mut soa []Row, other: ref soa []Row, a: ref soa [2]Row, n: i64, scal
 			case "field of a vector constant":
 				source += "\nlet direction = Vec2{x: 1.0, y: 2.0}\n"
 			}
-			body := generatedFunction(t, translateConstantData(t, source), "step")
+			code := translateConstantData(t, source)
+			body := generatedFunction(t, code, "step")
+			names := loopFunctionNames(code, "step")
+			for _, name := range names {
+				body += generatedSymbol(t, code, name)
+			}
 			if got := strings.Count(body, "for (int64_t chdu_i = "); got != tc.copies {
 				t.Errorf("got %d copies, want %d:\n%s", got, tc.copies, body)
 			}
-			if got := strings.Contains(body, columnPragma); got != tc.pragma {
-				t.Errorf("Clang pragma = %t, want %t:\n%s", got, tc.pragma, body)
+			if got := len(names) != 0; got != tc.loopFunction {
+				t.Errorf("loop function = %t, want %t:\n%s", got, tc.loopFunction, body)
 			}
 			if tc.name == "two slices" && !strings.Contains(body, "<= (int64_t)chdu_ps.len &&") {
 				t.Errorf("missing guard for ps:\n%s", body)
@@ -213,7 +238,6 @@ func TestColumnLoopSourceLines(t *testing.T) {
 
 fn main() {}
 `
-	// The directive before the pragma differs for a loop on the first lines.
 	for before := range 4 {
 		var headers, stores int
 		moved := strings.Repeat("\n", before) + source
@@ -237,7 +261,7 @@ fn main() {}
 	}
 }
 
-func TestColumnLoopPropagationRefusesPragma(t *testing.T) {
+func TestColumnLoopPropagationRefusesLoopFunction(t *testing.T) {
 	const source = `fn step(ps: mut soa []Vec2, n: i64, value: Option[f32]) -> Option[f32] {
     for i in 0..n {
         ps[i].x = value?
@@ -247,9 +271,10 @@ func TestColumnLoopPropagationRefusesPragma(t *testing.T) {
 
 fn main() {}
 `
-	body := generatedFunction(t, translateConstantData(t, source), "step")
-	if strings.Contains(body, columnPragma) || strings.Count(body, "for (int64_t chdu_i = ") != 2 {
-		t.Errorf("expected two copies without a pragma:\n%s", body)
+	code := translateConstantData(t, source)
+	body := generatedFunction(t, code, "step")
+	if len(loopFunctionNames(code, "step")) != 0 || strings.Count(body, "for (int64_t chdu_i = ") != 2 {
+		t.Errorf("expected two copies without a loop function:\n%s", body)
 	}
 }
 
@@ -273,5 +298,104 @@ fn main() {}
 	if len(copies) != 3 || !declaration.MatchString(copies[0]) ||
 		!declaration.MatchString(copies[1]) || !declaration.MatchString(copies[2]) {
 		t.Errorf("expected a shared slot and two loop-local slots:\n%s", body)
+	}
+}
+
+func TestColumnLoopFunctionParameterLimit(t *testing.T) {
+	for _, fields := range []int{29, 30} {
+		t.Run(fmt.Sprint(fields+3), func(t *testing.T) {
+			var source strings.Builder
+			source.WriteString("struct Row {\n")
+			for i := range fields {
+				fmt.Fprintf(&source, "    f%d: f32\n", i)
+			}
+			source.WriteString(`}
+
+fn step(ps: mut soa []Row, n: i64) {
+    for i in 0..n {
+        var old = ps[i]
+        old.f0 += f32(ps.len)
+        ps[i] = old
+    }
+}
+
+fn main() {}
+`)
+			code := translateConstantData(t, source.String())
+			names := loopFunctionNames(code, "step")
+			if fields == 30 {
+				body := generatedFunction(t, code, "step")
+				if len(names) != 0 || strings.Count(body, "for (int64_t chdu_i = ") != 2 {
+					t.Fatal("33 parameters should leave both copies in step")
+				}
+			} else if len(names) != 1 || strings.Count(code, "*restrict ") != fields {
+				t.Fatalf("expected one loop function with %d column parameters, got %v", fields, names)
+			}
+		})
+	}
+}
+
+func TestColumnLoopFunctionCapturesAndRetry(t *testing.T) {
+	const source = `let scale: f32 = 2.0
+
+struct Inner {
+    p: Vec2
+}
+
+struct Row {
+    inner: Inner
+    extra: f32
+}
+
+fn step(ps: mut soa []Row, n: i64, delta: Vec2) {
+    let by = delta.y
+    for i in 1..(n - 1) {
+        ps[i].inner.p.x += delta.x * scale + by + f32(ps.len)
+    }
+}
+
+fn main() {}
+`
+	translate := func(retry map[string]bool) string {
+		var out strings.Builder
+		frames, diagnostic, err := (Recording{}).Translate(parse(t, source), "loop.chi", false, retry, &out)
+		if diagnostic != nil || err != nil {
+			t.Fatalf("translate: %v, %v", diagnostic, err)
+		}
+		for _, name := range loopFunctionNames(out.String(), "step") {
+			if _, ok := frames.Costs[name]; ok || frames.Columns[name] || frames.Runtime[name] || frames.Inline[name] {
+				t.Errorf("loop function %s appears in stack accounting", name)
+			}
+		}
+		return out.String()
+	}
+	code := translate(nil)
+	names := loopFunctionNames(code, "step")
+	if len(names) != 1 {
+		t.Fatalf("expected one loop function, got %v", names)
+	}
+	symbol := names[0]
+	body := generatedFunction(t, code, "step")
+	helper := generatedSymbol(t, code, symbol)
+	signature := symbol + "(int64_t chd_s, int64_t chd_e, int64_t chd_len, chd_vec2 chd_capture0, float chd_capture1, chdu_Inner *restrict chd_col0)"
+	// The bound expression is checked in the caller, before the guarded call.
+	call := regexp.MustCompile(`if \([^)]* < (chdt_[0-9a-z]+)\) ` + symbol + `\([^,]*, (chdt_[0-9a-z]+), chdu_ps.len,`)
+	match := call.FindStringSubmatch(body)
+	if !strings.Contains(code, signature) || !strings.Contains(helper, "chdu_scale") ||
+		!strings.Contains(helper, ".chdu_p.x") ||
+		strings.Contains(helper, "chdu_ps") || strings.Contains(helper, "chd_args") ||
+		len(match) == 0 || match[1] != match[2] || strings.Count(body, "CHD_SUB(") != 1 {
+		t.Fatalf("unexpected captures or bounds:\n%s\n%s", body, helper)
+	}
+	if regexp.MustCompile(`(?m)^#pragma[^\n]*\bloop\b`).MatchString(code) || strings.Contains(code, "-Wpass-failed") {
+		t.Error("unexpected loop pragma or warning suppression in generated C")
+	}
+	retry := translate(map[string]bool{"chdu_step": true})
+	if strings.Contains(retry, "restrict") || len(loopFunctionNames(retry, "step")) != 0 ||
+		strings.Count(generatedFunction(t, retry, "step"), "CHD_INDEX(") != 1 {
+		t.Fatal("stack retry should emit only the checked loop")
+	}
+	if strings.Count(code, "restrict") != 1 {
+		t.Fatal("only the used column should have a restrict parameter")
 	}
 }
