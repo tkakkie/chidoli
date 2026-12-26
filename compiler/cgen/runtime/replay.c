@@ -32,7 +32,8 @@ static void chd_part(void) {
         if (chd_next() != chd_text[i]) chd_bad_call();
     chd_len = 0;
 }
-// Read one result word, leaving a space for any following mut outputs.
+// Only complete lines have been validated. Read one result word, leaving a space
+// for any following mut outputs. Otherwise require LF before decoding.
 static const char *chd_value(void) {
     if (chd_next() != ' ') chd_bad_call();
     for (size_t i = 0; i <= 20; ++i) {
