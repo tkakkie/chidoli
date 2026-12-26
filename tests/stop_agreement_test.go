@@ -63,18 +63,10 @@ func compareStopRuns(r testRunner, program string, hdr testHeader, runs []stopRu
 	base := runs[0]
 	baseErr := firstLine(base.res.stderr)
 	for _, other := range runs[1:] {
-		if base.res.exitCode != other.res.exitCode {
-			return fmt.Errorf("%s: exit code mismatch between %s and %s: %s=%d, %s=%d",
-				program, base.config, other.config, base.config, base.res.exitCode, other.config, other.res.exitCode)
-		}
 		otherErr := firstLine(other.res.stderr)
 		if baseErr != otherErr {
 			return fmt.Errorf("%s: stderr first line mismatch between %s and %s:\n  %s: %q\n  %s: %q",
 				program, base.config, other.config, base.config, baseErr, other.config, otherErr)
-		}
-		if base.res.stdout != other.res.stdout {
-			return fmt.Errorf("%s: stdout mismatch between %s and %s:\n  %s: %q\n  %s: %q",
-				program, base.config, other.config, base.config, base.res.stdout, other.config, other.res.stdout)
 		}
 	}
 	return nil

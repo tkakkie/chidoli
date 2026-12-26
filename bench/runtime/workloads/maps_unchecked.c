@@ -323,7 +323,7 @@ static void *bench_main(void *arg) {
         int64_t c = churn_pass(&m, live_keys, offset, batch, frame);
         I64Slice vals = {m.values, m.len};
         int64_t d = decay_values(vals, delta);
-        frame_acc += ((uint64_t)a + (uint64_t)b) + ((uint64_t)c + (uint64_t)d);
+        frame_acc = frame_acc * 31u + (((uint64_t)a + (uint64_t)b) + ((uint64_t)c + (uint64_t)d));
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[frame - WARMUP_FRAMES] = t1 - t0;

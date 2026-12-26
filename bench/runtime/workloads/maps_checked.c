@@ -5,8 +5,8 @@
 #define MEASURED_FRAMES 1000
 
 #define CHD_BUDGET ((int64_t)67108864)
-/* Rule 11.3: main = 256 base + (328 + 8*MEASURED_FRAMES) locals/arena + (1756 + 8*MEASURED_FRAMES) exprs/mode-args = 2340 + 16*MEASURED_FRAMES */
-#define COST_MAIN ((int64_t)(2340 + 16 * MEASURED_FRAMES))
+/* Rule 11.3: main = 256 base + (328 + 8*MEASURED_FRAMES) locals/arena + (1772 + 8*MEASURED_FRAMES) exprs/mode-args = 2356 + 16*MEASURED_FRAMES */
+#define COST_MAIN ((int64_t)(2356 + 16 * MEASURED_FRAMES))
 /* Rule 11.3: lookup_pass = 256 base + 40 params + 8 result + 40 locals/payload + 220 exprs/mode-args = 564 */
 #define COST_LOOKUP_PASS ((int64_t)564)
 /* Rule 11.3: replace_pass = 256 base + 56 params + 8 result + 52 locals/payload + 245 exprs/mode-args = 617 */
@@ -373,7 +373,7 @@ static void *bench_main(void *arg) {
         int64_t d = decay_values(vals, delta);
         chd_used -= COST_DECAY_VALUES;
 
-        frame_acc += ((uint64_t)a + (uint64_t)b) + ((uint64_t)c + (uint64_t)d);
+        frame_acc = frame_acc * 31u + (((uint64_t)a + (uint64_t)b) + ((uint64_t)c + (uint64_t)d));
         int64_t t1 = clock_ns();
         if (frame >= WARMUP_FRAMES) {
             times[chk_idx(frame - WARMUP_FRAMES, MEASURED_FRAMES)] = chk_sub_i64(t1, t0);

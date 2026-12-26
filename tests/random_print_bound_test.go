@@ -61,8 +61,20 @@ func scanPrintBlocks(src string) printBlockStat {
 			}
 		}
 
-		opens := strings.Count(t, "{")
-		closes := strings.Count(t, "}")
+		opens, closes := 0, 0
+		for j := 0; j < len(t); {
+			if next, ok := skipChidoliLiteralOrComment([]byte(t), j); ok {
+				j = next
+				continue
+			}
+			switch t[j] {
+			case '{':
+				opens++
+			case '}':
+				closes++
+			}
+			j++
+		}
 		if strings.HasPrefix(t, "}") && closes > 0 {
 			closes--
 			if len(stack) > 0 {
@@ -150,6 +162,11 @@ func TestScanPrintBlocks(t *testing.T) {
 	}
 	if st.maxFuncPrints != 6 {
 		t.Fatalf("split print run: got maxFuncPrints=%d, want 6", st.maxFuncPrints)
+	}
+
+	st = scanPrintBlocks("fn main() {\n    print('}')\n    print(\"}{\") // }\n    print('{')\n    print(4)\n}\n")
+	if st.maxFuncPrints != 4 || st.maxDirectPrintRun != 4 {
+		t.Fatalf("quoted braces: got maxFuncPrints=%d maxDirectPrintRun=%d, want 4 and 4", st.maxFuncPrints, st.maxDirectPrintRun)
 	}
 }
 
