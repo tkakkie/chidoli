@@ -30,8 +30,8 @@ Rejected: `let b = ''` and `let b = 'ab'` (E1009 at the first `'`), `let b = 'a`
 `let b = '\u{41}'` (E1009 at the `\`), `let b = 'é'` (E1001 at the `é`).
 
 **31.2** A byte literal has the type `u8`, whatever its expected type. It is not a number literal (2.7, 2.8). So it is part of no
-literal expression (6.1), no `-` folds into it (6.3), it has a type of its own where 6.2 and 6.14 speak of numbers, and nothing converts it. In a
-pair it is a typed partner, from which a number gets its type, and where another type is required it is **E4001**, at the literal, as any other
+literal expression (6.1), no `-` folds into it (6.3), it has a type of its own where 6.2 and 6.14 speak of numbers, and only a
+conversion that is written converts it. In a pair it is a typed partner, from which a number gets its type, and where another type is required it is **E4001**, at the literal, as any other
 value of the type `u8` (6.2). In a call of a generic function it is an argument that is not open (24.4).
 
 With `b: u8` and `type Key = distinct u8`, accepted: `b - '0'`, `'0' + 9` (the `9` is a `u8`), `i64(b - '0')`, `i64('0')`, `~'a'` (158), `Key('w')`,
