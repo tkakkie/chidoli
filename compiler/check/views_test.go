@@ -67,19 +67,19 @@ fn main() {
 
 func TestViewBodyTypes(t *testing.T) {
 	for _, tt := range []struct{ name, source, code string }{
-		{"unknown arena local", inMain("var x: Arena = zeroed()\nx = \"a\""), "E4020"},
-		{"unknown nested view", inMain("var x: [][]i32 = filled(zeroed())\nprint(x.len)"), "E4020"},
-		{"uninitialized view keeps its type", inMain("var x: str\nlet n: i64 = x.len\nlet b: u8 = x[0]\nprint(x)"), "E4022"},
-		{"unknown illegal parameter", "fn f(x: mut str) {\n    x[0] = true\n}\nfn main() {}", "E4020"},
-		{"ref scalar", "fn f(x: ref i32) {\n    x = true\n}\nfn main() {}", "E5003"},
-		{"ref list element", "fn f(x: ref List[i32]) {\n    x[0] += 1\n}\nfn main() {}", "E5003"},
+		{"unknown arena local", inMain("var x: @Arena = zeroed()\nx = \"a\""), "E4020"},
+		{"unknown nested view", inMain("var x: []@[]i32 = filled(zeroed())\nprint(x.len)"), "E4020"},
+		{"uninitialized view keeps its type", inMain("var @x: str\nlet n: i64 = x.len\nlet b: u8 = x[0]\nprint(x)"), "E4022"},
+		{"unknown illegal parameter", "fn f(x: mut @str) {\n    x[0] = true\n}\nfn main() {}", "E4020"},
+		{"ref scalar", "fn f(x: ref i32) {\n    @x = true\n}\nfn main() {}", "E5003"},
+		{"ref list element", "fn f(x: ref List[i32]) {\n    @x[0] += 1\n}\nfn main() {}", "E5003"},
 		{"mut scalar", "fn f(x: mut i32) {\n    x += 1\n}\nfn main() {}", ""},
 		{"mut slice element", "fn f(x: mut []i32) {\n    x[0] = 1\n}\nfn main() {}", ""},
-		{"mut slice as a whole", "fn f(x: mut []i32) {\n    x = zeroed()\n}\nfn main() {}", "E5003"},
-		{"mut arena as a whole", "fn f(x: mut Arena) {\n    x = zeroed()\n}\nfn main() {}", "E5003"},
-		{"view array element", "fn f(x: ref []i32) {\n    let y = [x, zeroed(), true]\n}\nfn main() {}", "E4020"},
-		{"filled with a view expectation", inMain("var x: []i32 = filled(zeroed())"), "E4001"},
-		{"select with a view expectation", inMain("let x: str = select(0, zeroed(), filled(0))"), "E4001"},
+		{"mut slice as a whole", "fn f(x: mut []i32) {\n    @x = zeroed()\n}\nfn main() {}", "E5003"},
+		{"mut arena as a whole", "fn f(x: mut Arena) {\n    @x = zeroed()\n}\nfn main() {}", "E5003"},
+		{"view array element", "fn f(x: ref []i32) {\n    let y = @[x, zeroed(), true]\n}\nfn main() {}", "E4020"},
+		{"filled with a view expectation", inMain("var x: []i32 = @filled(zeroed())"), "E4001"},
+		{"select with a view expectation", inMain("let x: str = @select(0, zeroed(), filled(0))"), "E4001"},
 		{"string access", inMain("let x: u8 = \"a\"[0]\nlet n: i64 = \"a\".len"), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

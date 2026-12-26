@@ -33,6 +33,12 @@ var cRecord string
 //go:embed runtime/replay.c
 var cReplay string
 
+//go:embed runtime/replay_more.c
+var cReplayMore string
+
+//go:embed runtime/resource_replay_decls.c
+var cResourceReplayDecls string
+
 //go:embed runtime/resource_record.c
 var cResourceRecord string
 
@@ -98,14 +104,9 @@ func (g *generator) runtime() (string, string) {
 		trace = fillRuntimePlaceholder(cTrace, "CHD_RECORD_HEADER", cString(header), 1)
 		main = cTraceMain
 		if g.Replay {
-			more := ""
+			more := "        "
 			if g.traceResources {
-				more = `if (chd_more && c == ' ') {
-            if (ungetc(c, chd_record) == EOF) _Exit(103);
-            chd_text[i] = 0;
-            return chd_text;
-        }
-        `
+				more = cReplayMore + more
 			}
 			mode, begin = fillRuntimePlaceholder(cReplay, "/* CHD_MORE_RESULTS */", more, 1), cReplayBegin
 			at := g.program.Main().Name.Position
@@ -172,13 +173,7 @@ func (g *generator) runtime() (string, string) {
 			layouts = strings.ReplaceAll(mode[start:end], "size_t", "uint64_t")
 			mode = mode[:start] + mode[end:]
 			if g.Replay {
-				layouts += `static bool chd_more;
-static inline uint64_t chd_opened(void);
-static void chd_put_resource(uint64_t, bool);
-static void chd_save_outputs(void);
-static void chd_rewind_outputs(void);
-static void chd_read_value(void *, const chd_value_layout *, bool);
-`
+				layouts += cResourceReplayDecls
 			} else {
 				layouts += "static void chd_opened(const void *);\nstatic void chd_put_resource(const void *, bool);\n"
 			}
