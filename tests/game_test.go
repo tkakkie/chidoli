@@ -56,8 +56,8 @@ func loadGameSample(t *testing.T) (files map[string]string, appHText string) {
 }
 
 // checkPPMFrame checks a picture of the game: its size is that of draw.open in
-// main.chi, and its last pixel lies in the wall around the room, where no
-// text, enemy or shot is drawn.
+// main.chi, and its last pixel is the outer corner of the wall, which nothing
+// covers: the text is at the top, and a shot in a wall is gone before it is drawn.
 func checkPPMFrame(name string, data []byte) error {
 	pixels, ok := bytes.CutPrefix(data, []byte("P6 160 96 255\n"))
 	if !ok {
@@ -269,7 +269,7 @@ func TestGameSample(t *testing.T) {
 			if err := checkPPMFrame(name, data); err != nil {
 				t.Error(err)
 			}
-			// The score, the player and the shots move, so no two are alike.
+			// Every run is the same, and no two of its saved pictures are alike.
 			if other, ok := seen[string(data)]; ok {
 				t.Errorf("%s is the same picture as %s", name, other)
 			}
