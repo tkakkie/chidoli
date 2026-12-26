@@ -261,7 +261,7 @@ static uint16_t glyph(uint8_t c) {
     }
 }
 void screen_text(struct draw_Screen *s, const uint8_t *t, int64_t n, int32_t x, int32_t y) {
-    for (int64_t i = 0; i < n; i++)
+    for (int64_t i = 0; i < n && x + i * 4 < s->width; i++)
         for (int b = 0; b < 15; b++)
             if (glyph(t[i]) >> (14 - b) & 1) put(s, x + i * 4 + b % 3, (int64_t)y + b / 3, 0xffffff);
 }
