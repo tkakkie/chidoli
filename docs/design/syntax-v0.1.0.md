@@ -3,7 +3,8 @@
 v0.1.0 brings a top-down 2D action game that spawns, deletes, updates and draws
 ([`roadmap.md`](roadmap.md)). Features come only from code that real samples
 repeat (D14), so the game was written first, in v0.0.7. This page says what that
-showed and proposes **one new form, the byte literal**. The game does not need it. Error codes belong to the
+showed and brings **one new form, the byte literal**, as confirmed in
+[#925](https://github.com/tkakkie/chidoli/pull/925). The game does not need it. Error codes belong to the
 specification.
 
 ## What the trial showed
@@ -27,8 +28,7 @@ D14 asks two things of a new form: that code repeats, and that the form replaces
 an old one or takes away what is repeated. Only the second shape gets a form
 here. What repeats there is the way from a character to its number and
 back, for whoever writes, reads or checks the line. It does not
-replace numbers, though, so whether this is enough for D14 is the maintainer's
-decision. Why the other two shapes get none is said [below](#not-in-v010).
+replace numbers, though; the maintainer decided that this is enough for D14. Why the other two shapes get none is said [below](#not-in-v010).
 
 ## The byte literal in one program
 
@@ -164,9 +164,9 @@ taken.
   places in one sample are few, and a function such as `is_root` gives the question a name.
 - **A global constant of the type `str`.** The trial wanted one, for the room. It
   is written as an argument instead.
-- **Bytes from values** ([`roadmap.md`](roadmap.md) says "around v0.1.0"), such as
-  for a saved game. The game saves nothing. It comes with the first
-  sample that does; its layout, and what a later version of the program may read,
+- **Bytes from values**, such as
+  for a saved game. The game saves nothing. They come with the first
+  sample that does; their layout, and what a later version of the program may read,
   have to be designed then.
 - **`bool` in a struct that C writes.** The input uses `i32` instead: C could
   write a value that is neither `true` nor `false`.
