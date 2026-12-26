@@ -14,7 +14,6 @@ v0.0.6/02/disallowed_hash.chi
 v0.0.6/02/disallowed_inc.chi
 v0.0.6/02/disallowed_inclusive_range.chi
 v0.0.6/02/disallowed_or_or.chi
-v0.0.6/02/disallowed_single_quote.chi
 v0.0.6/02/disallowed_unary_amp.chi
 v0.0.6/02/disallowed_unary_amp_mut.chi
 v0.0.6/02/disallowed_walrus.chi
@@ -3098,7 +3097,6 @@ v0.0.7/02/disallowed_hash.chi
 v0.0.7/02/disallowed_inc.chi
 v0.0.7/02/disallowed_inclusive_range.chi
 v0.0.7/02/disallowed_or_or.chi
-v0.0.7/02/disallowed_single_quote.chi
 v0.0.7/02/disallowed_unary_amp.chi
 v0.0.7/02/disallowed_unary_amp_mut.chi
 v0.0.7/02/disallowed_walrus.chi

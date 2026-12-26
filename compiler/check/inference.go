@@ -1,6 +1,9 @@
 package check
 
-import "github.com/tkakkie/chidoli/compiler/ast"
+import (
+	"github.com/tkakkie/chidoli/compiler/ast"
+	"github.com/tkakkie/chidoli/compiler/lexer"
+)
 
 // inferenceOrder implements the three stable passes in 24.4. Only
 // delimiters can nest open expressions, so the lexer bounds this walk.
@@ -10,7 +13,16 @@ func (c *checker) inferenceOrder(node ast.Expr) int {
 	}
 	switch n := ungroup(node).(type) {
 	case *ast.Literal:
-		return 1
+		switch n.Token.Kind {
+		case "true", "false", lexer.String:
+			return 1
+		case lexer.Byte:
+			return 0
+		case lexer.Integer, lexer.Float:
+			panic("numeric literal already classified")
+		default:
+			panic("unexpected literal token")
+		}
 	case *ast.Name:
 		if n.Ref.Unqualified() == "None" {
 			return 2

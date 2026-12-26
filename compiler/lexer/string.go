@@ -8,27 +8,35 @@ import (
 const helpEscape = "The escapes are `\\n`, `\\t`, `\\\\`, `\\\"` and `\\u{...}`. Write `\\\\` for a backslash."
 
 func (s *scanner) stringLiteral(text string) (width int, value []byte) {
+	end, closed := literalEnd(text, '"')
+	if !closed {
+		s.fail("E1008", "unclosed string literal", "")
+		return end, nil
+	}
+	if s.first == nil {
+		value = s.decodeString(text[:end])
+	}
+	return end + 1, value
+}
+
+func literalEnd(text string, quote byte) (end int, closed bool) {
 	// Find the boundary first. An unclosed literal has its error at the
 	// opening quote, and even malformed contents count as just one token.
-	end := 1
+	end = 1
 	for end < len(text) {
 		c := text[end]
 		if c == '\n' || c == '\r' && end+1 < len(text) && text[end+1] == '\n' {
 			break
 		}
-		if c == '"' {
-			if s.first == nil {
-				value = s.decodeString(text[:end])
-			}
-			return end + 1, value
+		if c == quote {
+			return end, true
 		}
-		if c == '\\' && end+1 < len(text) && (text[end+1] == '\\' || text[end+1] == '"') {
+		if c == '\\' && end+1 < len(text) && (text[end+1] == '\\' || text[end+1] == quote) {
 			end++
 		}
 		end++
 	}
-	s.fail("E1008", "unclosed string literal", "")
-	return end, nil
+	return end, false
 }
 
 // text includes the opening quote. Its indexes are offsets from the token start.
