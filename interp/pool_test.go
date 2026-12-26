@@ -112,6 +112,29 @@ func TestPoolAllocCheckOrderBeforeR0507(t *testing.T) {
 	if stop == nil || stop.Code != "R0501" || stop.Pos.Line != 4 || stop.Pos.Col != 28 {
 		t.Fatalf("got stop %v, want R0501 at 4:28", stop)
 	}
+
+	// 10.10: when R0507 fires, arena.used must not have advanced.
+	ar := &arenaObj{capacity: 128, used: 7, mem: &memObj{buf: make([]byte, 128)}}
+	ev := &evaluator{poolsMade: math.MaxUint32}
+	var gotStop *StopError
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				if se, ok := r.(*StopError); ok {
+					gotStop = se
+					return
+				}
+				panic(r)
+			}
+		}()
+		ev.allocPool(ar, 2, TypeI64, Pos{Line: 1, Col: 1})
+	}()
+	if gotStop == nil || gotStop.Code != "R0507" {
+		t.Fatalf("got stop %v, want R0507", gotStop)
+	}
+	if ar.used != 7 {
+		t.Fatalf("ar.used advanced to %d on R0507, want 7", ar.used)
+	}
 }
 
 func TestPoolRetiredSlotSingleCapacity(t *testing.T) {

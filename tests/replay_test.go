@@ -653,11 +653,12 @@ func TestInterpReplay(t *testing.T) {
 		name: "interpreter", kind: implInterp,
 		cmdDir: "../interp/cmd/interp", binName: "interp",
 	})
+	interpRecords := buildInterpRecords(t)
 	for _, v := range suiteVersions {
 		v := v
 		t.Run(v, func(t *testing.T) {
 			t.Parallel()
-			impl := testRunner{interp: runner.bin}.replayersFor(v)[1]
+			impl := testRunner{interp: runner.bin, interpRecords: interpRecords}.replayersFor(v)[1]
 			runReplaySuite(t, replaySuite{
 				runner:        runner,
 				impl:          impl,
@@ -949,6 +950,7 @@ func TestCompilerRecord(t *testing.T) {
 	s := setupCompilerReplay(t)
 	r := s.runner
 	r.interp = buildInterp(t)
+	r.interpRecords = buildInterpRecords(t)
 
 	// The whole file is what 18.2 gives, so the records of runReplaySuite are
 	// changes of records that the compiler wrote.
@@ -1263,6 +1265,7 @@ func TestModuleRecordChangeAndReplay(t *testing.T) {
 	s := setupCompilerReplay(t)
 	r := s.runner
 	r.interp = buildInterp(t)
+	r.interpRecords = buildInterpRecords(t)
 
 	const (
 		mainOrig = "import helper\n\nfn main() {\n    print(helper.run(-3))\n}\n"

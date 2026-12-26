@@ -120,13 +120,8 @@ func (p *parser) parseProgram() *Program {
 			gl := p.parseLetDecl(false)
 			gl.IsGlobal = true
 			prog.Globals = append(prog.Globals, gl)
-		case TokIdent:
-			if p.peek().Text == "resource" {
-				prog.Resources = append(prog.Resources, p.parseResourceDecl())
-			} else {
-				tok := p.peek()
-				failf("syntax error at %d:%d: unexpected top-level token %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
-			}
+		case TokResource:
+			prog.Resources = append(prog.Resources, p.parseResourceDecl())
 		default:
 			tok := p.peek()
 			failf("syntax error at %d:%d: unexpected top-level token %q", tok.Pos.Line, tok.Pos.Col, tok.Text)
@@ -198,9 +193,8 @@ func (p *parser) parseParams() []Param {
 		} else if p.peek().Kind == TokMut {
 			p.next()
 			mode = ModeMut
-		} else if p.peek().Kind == TokIdent && p.peek().Text == "move" {
+		} else if p.peek().Kind == TokMove {
 			p.next()
-			p.skipNL()
 			mode = ModeMove
 		}
 		params = append(params, Param{Name: pName.Text, Pos: pName.Pos, Mode: mode, Type: p.parseType()})
@@ -268,8 +262,7 @@ func (p *parser) parseDistinctDecl() *DistinctDecl {
 }
 
 func (p *parser) parseResourceDecl() *ResourceDecl {
-	p.next() // resource
-	p.skipNL()
+	p.expect(TokResource)
 	nameTok := p.expect(TokIdent)
 	return &ResourceDecl{Name: nameTok.Text, Pos: nameTok.Pos}
 }
@@ -344,17 +337,7 @@ func (p *parser) parseType() TypeExpr {
 	if p.imports[tok.Text] && p.peek().Kind == TokDot {
 		p.next()
 		nameTok := p.expect(TokIdent)
-		var typeArgs []TypeExpr
-		if p.peek().Kind == TokLBracket {
-			p.next()
-			typeArgs = append(typeArgs, p.parseType())
-			for p.peek().Kind == TokComma {
-				p.next()
-				typeArgs = append(typeArgs, p.parseType())
-			}
-			p.expect(TokRBracket)
-		}
-		return &NamedTypeExpr{Module: tok.Text, Name: nameTok.Text, TypeArgs: typeArgs, Pos: nameTok.Pos}
+		return &NamedTypeExpr{Module: tok.Text, Name: nameTok.Text, TypeArgs: p.parseTypeArgs(), Pos: nameTok.Pos}
 	}
 	switch tok.Text {
 	case "List", "Option", "Pool", "Handle":
@@ -388,17 +371,22 @@ func (p *parser) parseType() TypeExpr {
 			return &MapTypeExpr{Key: key, Val: val, Pos: tok.Pos}
 		}
 	}
+	return &NamedTypeExpr{Name: tok.Text, TypeArgs: p.parseTypeArgs(), Pos: tok.Pos}
+}
+
+func (p *parser) parseTypeArgs() []TypeExpr {
+	if p.peek().Kind != TokLBracket {
+		return nil
+	}
+	p.next()
 	var typeArgs []TypeExpr
-	if p.peek().Kind == TokLBracket {
+	typeArgs = append(typeArgs, p.parseType())
+	for p.peek().Kind == TokComma {
 		p.next()
 		typeArgs = append(typeArgs, p.parseType())
-		for p.peek().Kind == TokComma {
-			p.next()
-			typeArgs = append(typeArgs, p.parseType())
-		}
-		p.expect(TokRBracket)
 	}
-	return &NamedTypeExpr{Name: tok.Text, TypeArgs: typeArgs, Pos: tok.Pos}
+	p.expect(TokRBracket)
+	return typeArgs
 }
 
 func (p *parser) parseBlock() *Block {
@@ -603,7 +591,7 @@ func isAssignOp(k TokenKind) bool {
 	case TokEOF, TokNL, TokIdent, TokInt, TokFloat, TokString, TokByte,
 		TokFn, TokStruct, TokLet, TokVar, TokIf, TokElse, TokFor, TokIn, TokBreak, TokContinue, TokReturn,
 		TokAnd, TokOr, TokNot, TokTrue, TokFalse, TokRef, TokMut, TokArena,
-		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokImport, TokPub, TokAtNoalloc,
+		TokMatch, TokType, TokDistinct, TokDefer, TokUnion, TokExtern, TokSoa, TokResource, TokMove, TokImport, TokPub, TokAtNoalloc,
 		TokPlus, TokMinus, TokStar, TokSlash, TokPercent, TokAmp, TokPipe, TokCaret, TokTilde, TokShl, TokShr,
 		TokEqEq, TokNotEq, TokLt, TokLtEq, TokGt, TokGtEq,
 		TokLParen, TokRParen, TokLBracket, TokRBracket, TokLBrace, TokRBrace, TokComma, TokColon, TokDot, TokDotDot, TokArrow,
@@ -772,17 +760,12 @@ func (p *parser) parsePrimary() Expr {
 		}
 		p.expect(TokRBracket)
 		return &ArrayLitExpr{Pos: tok.Pos, Elems: elems}
+	case TokMove:
+		p.next()
+		nameTok := p.expect(TokIdent)
+		return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
 	case TokIdent:
 		p.next()
-		if tok.Text == "move" {
-			if p.peek().Kind == TokNL && p.peekAt(1).Kind == TokIdent {
-				p.next()
-			}
-			if p.peek().Kind == TokIdent {
-				nameTok := p.next()
-				return &MoveExpr{Name: nameTok.Text, Pos: tok.Pos, NamePos: nameTok.Pos}
-			}
-		}
 		if p.imports[tok.Text] && p.peek().Kind == TokDot {
 			mod := tok.Text
 			p.next()
@@ -803,19 +786,7 @@ func (p *parser) parsePrimary() Expr {
 				return &CallExpr{Module: mod, Name: nameTok.Text, NamePos: nameTok.Pos, Args: args, ArgMut: argMut, ArgMutPos: argMutPos}
 			}
 			if !p.noStructLit && isUpper(nameTok.Text) && p.peek().Kind == TokLBrace {
-				p.next()
-				var fields []FieldInit
-				for p.peek().Kind != TokRBrace {
-					fName := p.expect(TokIdent)
-					p.expect(TokColon)
-					fields = append(fields, FieldInit{Name: fName.Text, Pos: fName.Pos, Value: p.parseExprAllowStructLit()})
-					if p.peek().Kind != TokComma {
-						break
-					}
-					p.next()
-				}
-				p.expect(TokRBrace)
-				return &StructLitExpr{Module: mod, Name: nameTok.Text, Pos: nameTok.Pos, Fields: fields}
+				return p.parseStructLit(mod, nameTok.Text, nameTok.Pos)
 			}
 			return &IdentExpr{Module: mod, Name: nameTok.Text, Pos: nameTok.Pos}
 		}
@@ -844,23 +815,27 @@ func (p *parser) parsePrimary() Expr {
 			return &CallExpr{Name: tok.Text, NamePos: tok.Pos, Args: args, ArgMut: argMut, ArgMutPos: argMutPos}
 		}
 		if !p.noStructLit && isUpper(tok.Text) && p.peek().Kind == TokLBrace {
-			p.next()
-			var fields []FieldInit
-			for p.peek().Kind != TokRBrace {
-				fName := p.expect(TokIdent)
-				p.expect(TokColon)
-				fields = append(fields, FieldInit{Name: fName.Text, Pos: fName.Pos, Value: p.parseExprAllowStructLit()})
-				if p.peek().Kind != TokComma {
-					break
-				}
-				p.next()
-			}
-			p.expect(TokRBrace)
-			return &StructLitExpr{Name: tok.Text, Pos: tok.Pos, Fields: fields}
+			return p.parseStructLit("", tok.Text, tok.Pos)
 		}
 		return &IdentExpr{Name: tok.Text, Pos: tok.Pos}
 	default:
 		failf("syntax error at %d:%d: unexpected token %q in expression", tok.Pos.Line, tok.Pos.Col, tok.Text)
 		return nil
 	}
+}
+
+func (p *parser) parseStructLit(mod, name string, pos Pos) *StructLitExpr {
+	p.expect(TokLBrace)
+	var fields []FieldInit
+	for p.peek().Kind != TokRBrace {
+		fName := p.expect(TokIdent)
+		p.expect(TokColon)
+		fields = append(fields, FieldInit{Name: fName.Text, Pos: fName.Pos, Value: p.parseExprAllowStructLit()})
+		if p.peek().Kind != TokComma {
+			break
+		}
+		p.next()
+	}
+	p.expect(TokRBrace)
+	return &StructLitExpr{Module: mod, Name: name, Pos: pos, Fields: fields}
 }

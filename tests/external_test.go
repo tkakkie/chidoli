@@ -30,20 +30,20 @@ type replayer struct {
 }
 
 // replayersFor gives the implementations that r replays records of recordVersion
-// with: the compiler and, if there is one, the interpreter (passed
-// --record-version when recordVersion is not the current version).
+// with: the compiler and, if there is one, the interpreter (or interp-records
+// with recordVersion as its first argument when recordVersion is not the current version).
 func (r testRunner) replayersFor(recordVersion string) []replayer {
 	comp := replayer{name: "compiler", bin: r.bin, args: []string{"run"}}
 	if r.sanitize == sanitizeUBSan {
 		comp.args = append(comp.args, "--sanitize")
 	}
 	all := []replayer{comp}
-	if r.interp != "" {
-		var args []string
-		if recordVersion != "" && recordVersion != currentVersion() {
-			args = []string{"--record-version", recordVersion}
+	if recordVersion != "" && recordVersion != currentVersion() {
+		if r.interpRecords != "" {
+			all = append(all, replayer{name: "interpreter", bin: r.interpRecords, args: []string{recordVersion}})
 		}
-		all = append(all, replayer{name: "interpreter", bin: r.interp, args: args})
+	} else if r.interp != "" {
+		all = append(all, replayer{name: "interpreter", bin: r.interp})
 	}
 	return all
 }
@@ -597,19 +597,30 @@ func TestExternHelperProcess(t *testing.T) {
 	rest = strings.TrimPrefix(rest, "run --sanitize ")
 	rest = strings.TrimPrefix(rest, "run ")
 	// Records are of the current version, but with this fault of the version before
-	// it. Of that the runner tells the interpreter, and only the interpreter.
+	// it. For that the runner uses interp-records with the version as its first
+	// argument, and only for the interpreter.
 	head := recordHead(source)
-	option := ""
-	if is("record_version_before") {
-		before := versionBefore(currentVersion())
+	before := ""
+	if strings.HasPrefix(fault, "record_version_before") {
+		before = versionBefore(currentVersion())
 		head = strings.Replace(head, currentVersion(), before, 1)
-		option = "--record-version " + before + " "
 	}
 	replays := strings.Contains(rest, " --replay ")
-	if after, ok := strings.CutPrefix(rest, option); replays && impl == "interpreter" && ok {
+	if strings.Contains(rest, "--record-version") {
+		end(2, "", fmt.Sprintf("usage error: %s received unknown option --record-version in %q\n", impl, rest))
+	}
+	if impl == "interp-records" {
+		if !replays || before == "" {
+			end(2, "", fmt.Sprintf("usage error: unexpected interp-records with %q\n", rest))
+		}
+		after, ok := strings.CutPrefix(rest, before+" ")
+		if !ok {
+			end(2, "", fmt.Sprintf("usage error: interp-records with %q, want version %q\n", rest, before))
+		}
 		rest = after
-	} else if replays && impl == "interpreter" || strings.Contains(rest, "--record-version") {
-		end(2, "", fmt.Sprintf("usage error: %s with %q, want the option %q\n", impl, rest, option))
+		impl = "interpreter"
+	} else if replays && impl == "interpreter" && before != "" {
+		end(2, "", fmt.Sprintf("usage error: interpreter replayed %s instead of interp-records\n", before))
 	}
 	switch rest {
 	case "sample.chi --virtual-clock --record run.rec":
@@ -641,7 +652,7 @@ func TestExternHelperProcess(t *testing.T) {
 		}
 		end(0, fullOut, "")
 	case "sample.chi --replay run.rec":
-		if is(impl + "_replay_stdout") {
+		if is(impl+"_replay_stdout") || is("record_version_before_replay_stdout") && impl == "interpreter" {
 			end(0, "0\n", "")
 		}
 		if is(impl + "_replay_stops") {
@@ -922,18 +933,21 @@ func TestRunnerExternalLaterVersion(t *testing.T) {
 			"CHIDOLI_FAKE_FAULT=",
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
 		}
-		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpRecords: makeExternFake(t, "interp-records"), env: env, firstCalls: fakeFirstCalls}
 		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "does not begin with")
 	}
-	// It takes one of its own version, which the interpreter is told, but not the compiler.
-	{
+	// It takes one of its own version, which the runner replays with interp-records, not the compiler.
+	for _, tc := range []struct{ fault, wantErr string }{
+		{"record_version_before", ""},
+		{"record_version_before_replay_stdout", "interpreter with --replay"},
+	} {
 		env := []string{
 			"CHIDOLI_FAKE_HELPER=extern",
-			"CHIDOLI_FAKE_FAULT=record_version_before",
+			"CHIDOLI_FAKE_FAULT=" + tc.fault,
 			"CHIDOLI_FAKE_LATER_VERSION=" + laterVersionDir,
 		}
-		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, env: env, firstCalls: fakeFirstCalls}
-		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), "")
+		r := testRunner{kind: implCompiler, bin: compiler, interp: interpreter, interpRecords: makeExternFake(t, "interp-records"), env: env, firstCalls: fakeFirstCalls}
+		checkErrSubstr(t, r.runTest(t.TempDir(), prev+"/10/sample.chi", []byte(fakeCallSource), hdr), tc.wantErr)
 	}
 	// The interpreter alone accepts the end at the first external call only there,
 	// and only with the output before it.
