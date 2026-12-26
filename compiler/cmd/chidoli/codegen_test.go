@@ -311,32 +311,62 @@ func TestConversionCodegenLimits(t *testing.T) {
 	}
 }
 
+// 6.14, 30.2. An array element has the full range of its type, so the
+// conversion guard runs even when the stored value fits exactly.
 func TestIntegerConversionCodegenLimits(t *testing.T) {
 	for _, bits := range []int{8, 16, 32, 64} {
 		signed, unsigned := fmt.Sprintf("i%d", bits), fmt.Sprintf("u%d", bits)
 		maxSigned := uint64(1)<<(bits-1) - 1
 		minSigned := "-" + strconv.FormatUint(maxSigned+1, 10)
 		maxUnsigned := maxSigned<<1 | 1
-		type conversionCase struct{ label, expression, stop string }
+		type conversionCase struct{ label, from, to, value, stop string }
 		cases := []conversionCase{
-			{"signed_above_max", fmt.Sprintf("print(%s(u64(%d) + 1))", signed, maxSigned), "R0104"},
-			{"signed_at_max", fmt.Sprintf("assert(%s(u64(%d)) == %d)", signed, maxSigned, maxSigned), ""},
-			{"unsigned_below_zero", fmt.Sprintf("print(%s(-1))", unsigned), "R0104"},
+			{"signed_above_max", "u64", signed, strconv.FormatUint(maxSigned+1, 10), "R0104"},
+			{"signed_at_max", "u64", signed, strconv.FormatUint(maxSigned, 10), ""},
+			{"unsigned_below_zero", "i64", unsigned, "-1", "R0104"},
+			{"unsigned_at_zero", "i64", unsigned, "0", ""},
 		}
 		if bits < 64 {
 			cases = append(cases,
-				conversionCase{"signed_at_min", fmt.Sprintf("assert(%s(%s) == %s)", signed, minSigned, minSigned), ""},
-				conversionCase{"signed_below_min", fmt.Sprintf("print(%s(-%d))", signed, maxSigned+2), "R0104"},
-				conversionCase{"unsigned_at_max", fmt.Sprintf("assert(%s(%d) == %d)", unsigned, maxUnsigned, maxUnsigned), ""},
-				conversionCase{"unsigned_above_max", fmt.Sprintf("print(%s(%d))", unsigned, maxUnsigned+1), "R0104"})
+				conversionCase{"signed_at_min", "i64", signed, minSigned, ""},
+				conversionCase{"signed_below_min", "i64", signed, fmt.Sprintf("-%d", maxSigned+2), "R0104"},
+				conversionCase{"unsigned_at_max", "u64", unsigned, strconv.FormatUint(maxUnsigned, 10), ""},
+				conversionCase{"unsigned_above_max", "u64", unsigned, strconv.FormatUint(maxUnsigned+1, 10), "R0104"})
 		}
 		for _, tc := range cases {
 			t.Run(fmt.Sprintf("%d/%s", bits, tc.label), func(t *testing.T) {
 				t.Parallel()
-				runProgram(t, "fn main() {\n    "+tc.expression+"\n}\n", "", tc.stop)
+				path := filepath.Join(t.TempDir(), "program.c")
+				source := fmt.Sprintf("fn main() {\n    var values: [1]%s = [%s]\n    print(%s(values[0]))\n}\n", tc.from, tc.value, tc.to)
+				want := ""
+				if tc.stop == "" {
+					want = tc.value + "\n"
+				}
+				runProgram(t, source, want, tc.stop, "--emit-c", path)
+				code, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Contains(code, []byte(`chd_stop("R0104"`)) {
+					t.Fatal("generated C omitted conversion check")
+				}
 			})
 		}
 	}
+}
+
+// 6.5, 6.6, 30.2. The run-time guards accept these representable results.
+func TestIntegerArithmeticCodegenLimits(t *testing.T) {
+	const source = `fn main() {
+    var signed: [2]i64 = [-9223372036854775807, -1]
+    var shift: [1]u32 = [63]
+    var unsigned: [1]u64 = [1]
+    print(signed[0] / signed[1])
+    print(signed[1] << shift[0])
+    print(unsigned[0] << shift[0])
+}
+`
+	runProgram(t, source, "9223372036854775807\n-9223372036854775808\n9223372036854775808\n", "", "--sanitize")
 }
 
 func TestNestedCompositeConstants(t *testing.T) {

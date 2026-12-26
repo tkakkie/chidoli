@@ -355,6 +355,26 @@ func TestGenericLayoutBudget(t *testing.T) {
 	}
 }
 
+// 13.3. A field or payload of unknown size prevents a size diagnostic
+// for the specialization, regardless of member order.
+func TestGenericLayoutUnknownSize(t *testing.T) {
+	for _, tc := range []struct{ kind, unknown, large string }{
+		{"struct", "a: Bad", "b: [2]T"},
+		{"union", "A(Bad)", "B([2]T)"},
+	} {
+		for i, members := range [][2]string{{tc.unknown, tc.large}, {tc.large, tc.unknown}} {
+			t.Run(fmt.Sprintf("%s/%d", tc.kind, i), func(t *testing.T) {
+				source := fmt.Sprintf("struct Bad {\n    x: Missing\n}\n\n%s G[T] {\n    %s\n    %s\n}\n\n"+
+					"fn f(g: ref G[[16777215]u8]) {}\n\nfn main() {}\n", tc.kind, members[0], members[1])
+				_, ds := analyzeAll(parse(t, source))
+				if ds == nil || ds.Code != "E3001" || len(ds.Rest) != 0 {
+					t.Fatalf("want only E3001, got %+v", ds)
+				}
+			})
+		}
+	}
+}
+
 func TestGenericLayoutStopsOnStorageError(t *testing.T) {
 	source := branchingTypes(16) + "struct Top[T] {\n    bad: [2]T\n    other: S0[T]\n}\n\n" +
 		"fn f(x: ref Top[[9000000]u8]) {}\n\nfn main() {}\n"
@@ -656,5 +676,32 @@ fn main() {}
 	if ds == nil || ds.Code != "E4001" || ds.Line != 1 ||
 		len(ds.Rest) != 1 || ds.Rest[0].Code != "E4001" || ds.Rest[0].Line != 8 {
 		t.Fatalf("want errors on the initializer and the wrong array shape, got %+v", ds)
+	}
+}
+
+// 24.4. A shape mismatch in any comparison discards the argument's
+// provisional bindings.
+func TestGenericOverlayShapeComparisons(t *testing.T) {
+	param := &checkedType{kind: parameterKind, open: true}
+	value := primitives["u8"]
+	for _, tc := range []struct {
+		name           string
+		formal, actual checkedType
+	}{
+		{"kind", checkedType{kind: arrayKind, elem: param}, checkedType{kind: optionKind, elem: value}},
+		{"struct", checkedType{kind: structKind, record: new(ast.Struct), elem: param}, checkedType{kind: structKind, record: new(ast.Struct), elem: value}},
+		{"union", checkedType{kind: unionKind, union: new(ast.Union), elem: param}, checkedType{kind: unionKind, union: new(ast.Union), elem: value}},
+		{"array length", checkedType{kind: arrayKind, length: 1, elem: param}, checkedType{kind: arrayKind, length: 2, elem: value}},
+		{"columns", checkedType{kind: arrayKind, length: 1, columns: true, elem: param}, checkedType{kind: arrayKind, length: 1, elem: value}},
+		{"arity", checkedType{kind: resultKind, elem: param}, checkedType{kind: resultKind, elem: value, errType: value}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.formal.open = true
+			var c checker
+			got := c.overlay(&tc.formal, &tc.actual, []*checkedType{nil})
+			if got.code != "E4001" || got.inferred != nil {
+				t.Fatalf("overlay = %+v, want E4001 with no bindings", got)
+			}
+		})
 	}
 }

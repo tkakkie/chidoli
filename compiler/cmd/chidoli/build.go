@@ -674,8 +674,40 @@ func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, ar
 			if err := os.MkdirAll(subdir, 0700); err != nil {
 				return nil, 0, err
 			}
-			object := filepath.Join(subdir, strconv.Itoa(i)+".o")
-			code, err := signals.invokeCC(cc, dir, stderr, append(args, "-c", path, "-o", object))
+			// Avoid shadowing user includes from the source resolved through the alias.
+			stem := filepath.Join(subdir, "__chidoli_link_"+strconv.Itoa(i))
+			object := stem + ".o"
+			compileArgs := args
+			if strings.HasPrefix(filepath.Base(path), "@") {
+				// Clang can forward the basename to its compile step,
+				// where a leading @ introduces a response file.
+				if !filepath.IsAbs(path) {
+					cwd, err := os.Getwd()
+					if err != nil {
+						return nil, 0, err
+					}
+					path = cwd + "/" + path // Preserve symlinks followed by "..".
+				}
+				include := "\"" + path + "\""
+				// Header names are literal. Quotes can use the angle
+				// form, and names that fit neither form need an alias.
+				if strings.ContainsAny(path, "\r\n") || strings.Contains(path, "??") ||
+					strings.Contains(path, "\"") && strings.Contains(path, ">") {
+					if err := os.Symlink(path, stem+"-input.c"); err != nil {
+						return nil, 0, err
+					}
+					include = "\"" + filepath.Base(stem) + "-input.c\""
+					parent, _ := filepath.Split(path)
+					compileArgs = append(compileArgs[:len(compileArgs):len(compileArgs)], "-iquote", parent)
+				} else if strings.Contains(path, "\"") {
+					include = "<" + path + ">"
+				}
+				path = stem + ".c"
+				if err := os.WriteFile(path, []byte("#include "+include+"\n"), 0600); err != nil {
+					return nil, 0, err
+				}
+			}
+			code, err := signals.invokeCC(cc, dir, stderr, append(compileArgs, "-c", path, "-o", object))
 			if code != 0 || err != nil {
 				return nil, code, err
 			}
