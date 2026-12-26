@@ -71,6 +71,69 @@ fn leaf(x: i64) -> i64 {
 			strings.ReplaceAll(twice, "leaf()", "mid()"), "chdu_leaf"},
 		{"two-callers", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {\n    leaf()\n    other()\n}\n", "chdu_leaf"},
 		{"competing-leaves", "fn z() {}\n\nfn a() {}\n\nfn main() {\n    z()\n    a()\n}\n", "chdu_a"},
+		{"ready-callers-join-queue-tail", `fn a() {}
+
+fn b() {}
+
+fn left() {
+    a()
+}
+
+fn right() {
+    b()
+}
+
+fn top() {
+    var room: [32]i32 = zeroed()
+    left()
+}
+
+fn main() {
+    var room: [96]i32 = zeroed()
+    top()
+    right()
+}
+`, "chdu_a chdu_b chdu_left chdu_right"},
+		{"ready-callers-use-definition-order", `fn leaf() {}
+
+fn z() {
+    leaf()
+}
+
+fn a() {
+    leaf()
+}
+
+fn main() {
+    var room: [32]i32 = zeroed()
+    a()
+    z()
+}
+`, "chdu_leaf chdu_z"},
+		{"frame-need-once-per-callee", `fn a() {}
+
+fn b() {}
+
+fn main() {
+    var room: [32]i32 = zeroed()
+    a()
+    a()
+    b()
+}
+`, "chdu_a chdu_b"},
+		{"second-caller-lacks-room", `fn leaf() {
+    var room: [32]i32 = zeroed()
+}
+
+fn roomy() {
+    var room: [32]i32 = zeroed()
+    leaf()
+}
+
+fn main() {
+    leaf()
+}
+`, ""},
 		{"frame-at-limit", "fn leaf() {\n    var a: [1]i32 = zeroed()\n}\n\nfn main() {\n    var a: [1]i32 = zeroed()\n    leaf()\n}\n", "chdu_leaf"},
 		{"frame-over-limit", "fn leaf() {\n    var a: [2]i32 = zeroed()\n}\n\nfn main() {\n    var a: [1]i32 = zeroed()\n    leaf()\n}\n", ""},
 		{"called-by-unused", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {}\n", "chdu_leaf"},
