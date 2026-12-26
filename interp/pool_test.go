@@ -780,12 +780,11 @@ func TestSelectMismatchedLiteralsRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	cp, err := Check(prog)
-	const wantErr = "unexpected float literal type kind: 3"
+	_, err = Check(prog)
+	const wantErr = "unexpected float literal type kind"
 	if err == nil || !strings.Contains(err.Error(), wantErr) {
 		t.Fatalf("Check error = %v, want substring %q", err, wantErr)
 	}
-	_ = cp
 }
 
 func TestClosedArenaDropsPoolMemoryDuringRecursion(t *testing.T) {

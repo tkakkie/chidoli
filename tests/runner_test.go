@@ -1859,4 +1859,23 @@ func TestRunnerExecOutputLimit(t *testing.T) {
 	if errRes.timedOut {
 		t.Fatalf("stderr over limit reported as timeout")
 	}
+
+	// A program that never stops printing is ended long before its time is over.
+	for _, script := range []string{
+		`while :; do echo 0123456789abcdef; done`,
+		`while :; do echo 0123456789abcdef; echo 0123456789abcdef >&2; done`,
+	} {
+		slow := testRunner{timeout: time.Minute, waitDelay: time.Second, maxOutput: 16}
+		start := time.Now()
+		res := slow.execCmd(t.TempDir(), "sh", "-c", script)
+		if !errors.Is(res.startErr, errOutputLimit) || res.timedOut {
+			t.Fatalf("%s: got startErr=%v timedOut=%v, want the output limit", script, res.startErr, res.timedOut)
+		}
+		if d := time.Since(start); d > 30*time.Second {
+			t.Fatalf("%s: ended after %s, want an end at the limit", script, d)
+		}
+		if err := slow.checkExecOK(res, 0, "run", nil); err == nil || !strings.Contains(err.Error(), "run: output limit exceeded") {
+			t.Fatalf("%s: message = %v", script, err)
+		}
+	}
 }

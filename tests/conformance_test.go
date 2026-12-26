@@ -1018,6 +1018,9 @@ func reportMissingConformance(listFile string, kind implKind, missing []string, 
 
 const maxOutputBytes int64 = 64 << 20 // 64 MiB per stream
 
+// errOutputLimit is wrapped by the error of a program that printed too much.
+var errOutputLimit = errors.New("output limit exceeded")
+
 type testRunner struct {
 	kind      implKind
 	bin       string
@@ -1454,9 +1457,9 @@ func (r testRunner) execCmdEnv(dir string, extraEnv []string, name string, args 
 	res.stdout, res.stderr = stdout, stderr
 	switch {
 	case outExceeded:
-		res.exitCode, res.startErr = -1, fmt.Errorf("stdout exceeded output limit of %d bytes", maxOut)
+		res.exitCode, res.startErr = -1, fmt.Errorf("%w: stdout has more than %d bytes", errOutputLimit, maxOut)
 	case errExceeded:
-		res.exitCode, res.startErr = -1, fmt.Errorf("stderr exceeded output limit of %d bytes", maxOut)
+		res.exitCode, res.startErr = -1, fmt.Errorf("%w: stderr has more than %d bytes", errOutputLimit, maxOut)
 	case timedOut:
 		res.timedOut, res.exitCode = true, -1
 	case waitExpired:
@@ -1482,6 +1485,8 @@ func (r testRunner) checkExecOK(res execResult, wantCode int, phase string, want
 		return errors.New(formatFailure(fmt.Sprintf("%s timed out after %s", phase, r.timeout), res, wantOut))
 	case errors.Is(res.startErr, exec.ErrWaitDelay):
 		return errors.New(formatFailure(phase+": a child held the output open after the command ended", res, wantOut))
+	case errors.Is(res.startErr, errOutputLimit):
+		return errors.New(formatFailure(fmt.Sprintf("%s: %v", phase, res.startErr), res, wantOut))
 	case res.startErr != nil:
 		return errors.New(formatFailure(fmt.Sprintf("%s failed to start: %v", phase, res.startErr), res, wantOut))
 	case res.exitCode != wantCode:
