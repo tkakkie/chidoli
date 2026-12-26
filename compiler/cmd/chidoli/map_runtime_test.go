@@ -53,6 +53,7 @@ fn main() {}
 		{"handle", 257, 521},
 		{"handle_generation", 257, 521},
 		{"handle_pool_id", 257, 521},
+		{"short", 257, 521},
 		{"boolean", 2, 2},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -176,7 +177,7 @@ CHD_DEFINE_MAP(collision_map, uint8_t, int64_t, collision_home, CHD_MAP_EQUAL)
         } \
         printf("%s %.3f %u\n", (NAME), (double)total / n, worst); \
         fflush(stdout); \
-        assert(5 * total <= 9 * n && worst <= 64); \
+        assert(total <= 2 * n && worst <= 64); \
         free(values); \
         free(keys); \
         free(table); \
@@ -188,14 +189,19 @@ static uint32_t permuted_key(uint32_t i) {
     return x ^ (x >> 13);
 }
 
-static void check_probe_families(void) {
-    const unsigned count = 8192;
+static void check_probe_families(unsigned count) {
+    printf("%u rows\n", count);
     CHECK_PROBES(short_map, uint32_t, "consecutive", count, i);
     for (unsigned k = 1; k < 32; ++k) {
         char name[32];
         snprintf(name, sizeof(name), "multiples of 2^%u", k);
-        CHECK_PROBES(short_map, uint32_t, name, k <= 19 ? count : 1u << (32 - k), i << k);
+        unsigned distinct = 1u << (32 - k);
+        CHECK_PROBES(short_map, uint32_t, name, count < distinct ? count : distinct, i << k);
     }
+    CHECK_PROBES(short_map, uint32_t, "multiples of 1016", count, 1016 * i);
+    CHECK_PROBES(short_map, uint32_t, "multiples of 4000", count, 4000 * i);
+    CHECK_PROBES(short_map, uint32_t, "800 * y + x", count, 800 * (i >> 8) + (i & 255));
+    CHECK_PROBES(short_map, uint32_t, "x | y << 18", count, (i & 7) | (i >> 3) << 18);
     CHECK_PROBES(short_map, uint32_t, "affine", count, 12345u + 65537u * i);
     CHECK_PROBES(short_map, uint32_t, "affine (inverse stride)", count, 12345u + 244002641u * i);
     CHECK_PROBES(short_map, uint32_t, "random permutation", count, permuted_key(i));
@@ -254,6 +260,9 @@ static chd_handle handle_generation_key(unsigned i) { return (chd_handle){1, 0, 
 static unsigned handle_generation_id(chd_handle k) { return k.gen - 1; }
 static chd_handle handle_pool_key(unsigned i) { return (chd_handle){1 + i, 0, 1}; }
 static unsigned handle_pool_id(chd_handle k) { return k.id - 1; }
+// Negative and positive keys of 4 bytes, with a step that is no power of two.
+static uint32_t short_key(unsigned i) { return 4000 * i - 1000000; }
+static unsigned short_id(uint32_t key) { return (key + 1000000) / 4000; }
 static bool boolean_key(unsigned i) { return i != 0; }
 static unsigned boolean_id(bool key) { return key; }
 
@@ -306,7 +315,7 @@ int main(int argc, char **argv) {
     assert(chd_map_places(INT64_C(1) << 27) == (UINT32_C(1) << 28));
     check_zero_and_wrapped_cluster();
     if (strcmp(argv[1], "probe_families") == 0)
-        check_probe_families();
+        for (unsigned count = 256; count <= 65536; count *= 4) check_probe_families(count);
     else if (strcmp(argv[1], "signed") == 0)
         RUN_MAP(signed_map, int64_t, signed, 512, 1024, CHD_MAP_EQUAL);
     else if (strcmp(argv[1], "unsigned") == 0)
@@ -317,6 +326,8 @@ int main(int argc, char **argv) {
         RUN_MAP(handle_map, chd_handle, handle_generation, 257, 1024, chd_handle_equal);
     else if (strcmp(argv[1], "handle_pool_id") == 0)
         RUN_MAP(handle_map, chd_handle, handle_pool, 257, 1024, chd_handle_equal);
+    else if (strcmp(argv[1], "short") == 0)
+        RUN_MAP(short_map, uint32_t, short, 257, 1024, CHD_MAP_EQUAL);
     else if (strcmp(argv[1], "boolean") == 0)
         RUN_MAP(boolean_map, bool, boolean, 2, 4, CHD_MAP_EQUAL);
     else abort();

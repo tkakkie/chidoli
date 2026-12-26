@@ -289,3 +289,29 @@ void inspect(const struct Wrapper *packet, const struct wire_Imported *remote);
 		t.Errorf("header = %q, want %q", got, wantHeader)
 	}
 }
+
+// The hash of a map follows the size of its keys: a hash of 32 bits would let
+// keys of 8 bytes collide that differ in the high half only.
+func TestMapHomeByKey(t *testing.T) {
+	const source = `type Id = distinct u16
+
+fn f(
+    a: ref Map[u8, i64],
+    b: ref Map[i16, i64],
+    c: ref Map[u32, i64],
+    d: ref Map[bool, i64],
+    e: ref Map[Id, i64],
+    g: ref Map[i64, i64],
+    h: ref Map[u64, i64],
+    i: ref Map[Handle[u8], i64],
+) {}
+
+fn main() {}
+`
+	code := translateConstantData(t, source)
+	for home, want := range map[string]int{"chd_map_short_home": 5, "CHD_MAP_INTEGER_HOME": 2, "CHD_MAP_HANDLE_HOME": 1} {
+		if got := strings.Count(code, ", int64_t, "+home+", "); got != want {
+			t.Errorf("%d maps use %s, want %d", got, home, want)
+		}
+	}
+}
