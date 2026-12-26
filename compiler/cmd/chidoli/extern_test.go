@@ -277,10 +277,13 @@ exec "$CHIDOLI_TEST_CLANG" "$@"
 		t.Fatal(err)
 	}
 	const source = "extern \"linked\" fn linked() -> i32\n\nfn main() {\n    print(linked())\n}\n"
-	for _, path := range []string{"@eat.c", "d/@eat.c", "d/@with space.c", `d/@back\slash.c`, `d/@with"quote.c`, `d/@with">.c`} {
+	for _, path := range []string{
+		"@eat.c", "d/@eat.c", "d/@with space.c", `d/@back\slash.c`,
+		`d/@with"quote.c`, `d/@with">.c`, "d/@a??-b.c", "d/@with\nnewline.c",
+	} {
 		t.Run(path, func(t *testing.T) {
-			testFile(t, filepath.Join(filepath.Dir(path), "value.h"), "#define LINKED_VALUE 42\n", 0600)
-			testFile(t, path, "#include \"value.h\"\n#include <stdint.h>\nint32_t linked(void) { return LINKED_VALUE; }\n", 0600)
+			testFile(t, filepath.Join(filepath.Dir(path), "0.c"), "#define LINKED_VALUE 42\n", 0600)
+			testFile(t, path, "#include \"0.c\"\n#include <stdint.h>\nint32_t linked(void) { return LINKED_VALUE; }\n", 0600)
 			runProgram(t, source, "42\n", "", "--link", path)
 			checkAbsent(t, cache)
 		})

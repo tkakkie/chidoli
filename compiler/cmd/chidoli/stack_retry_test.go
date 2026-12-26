@@ -439,8 +439,8 @@ func TestStackCompilerProbeFailure(t *testing.T) {
 	}
 }
 
-// Rule 14.9. Check both compiler families and supported architectures.
-// 14.9 and 14.10. Check the full compile flags for external and generated C.
+// Rules 14.9 and 14.10. Check the full flags for external and generated C
+// across both compiler families and supported architectures.
 func TestStackCompilerFlags(t *testing.T) {
 	llvmFlags := []string{"-mllvm", "-inline-threshold=25", "-mllvm", "-hotcoldsplit-threshold=1000000"}
 	for _, tc := range []struct {

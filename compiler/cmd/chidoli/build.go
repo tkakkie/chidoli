@@ -674,7 +674,8 @@ func (signals interrupts) compileLinkInputs(cc, dir string, stderr io.Writer, ar
 			if err := os.MkdirAll(subdir, 0700); err != nil {
 				return nil, 0, err
 			}
-			stem := filepath.Join(subdir, strconv.Itoa(i))
+			// Avoid shadowing user includes from the source resolved through the alias.
+			stem := filepath.Join(subdir, "__chidoli_link_"+strconv.Itoa(i))
 			object := stem + ".o"
 			compileArgs := args
 			if strings.HasPrefix(filepath.Base(path), "@") {

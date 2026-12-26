@@ -138,13 +138,14 @@ func TestFrontEndThroughput(t *testing.T) {
 	t.Fatalf("front-end throughput fell below %d lines/s on both attempts", minimum)
 }
 
-// 12.6. A scan of the globals for each initializer exceeds this bound.
+// 12.6. The workload exposes a quadratic scan over previously visited
+// globals and leaves headroom for linear analysis on slower machines.
 func TestGlobalAnalysisTime(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping global analysis time check")
 	}
 	var source strings.Builder
-	for i := range 80_000 {
+	for i := range 120_000 {
 		fmt.Fprintf(&source, "let g%d = base\n", i)
 	}
 	source.WriteString("let base = 1\n\nfn main() {}\n")
@@ -155,7 +156,7 @@ func TestGlobalAnalysisTime(t *testing.T) {
 	if diagnostic != nil {
 		t.Fatal(diagnostic.Format(benchmarkPath))
 	}
-	const limit = 1750 * time.Millisecond
+	const limit = 1100 * time.Millisecond
 	t.Logf("global analysis took %v", elapsed)
 	if elapsed > limit {
 		t.Fatalf("global analysis exceeded %v", limit)
