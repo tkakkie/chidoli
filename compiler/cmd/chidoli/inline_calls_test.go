@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,31 @@ import (
 
 // Rule 11.8. Which functions the first compilation always inlines.
 func TestInlinedFunctions(t *testing.T) {
+	functionOfSize := func(tokens int) string {
+		// Six declaration tokens and four for print(0). Each addition adds two.
+		body := "    print(0" + strings.Repeat(" + 0", (tokens-10)/2) + ")\n"
+		if tokens%2 != 0 {
+			body += "    return\n"
+		}
+		return "fn leaf() {\n" + body + "}\n\n"
+	}
+	const twice = "fn main() {\n    var space: [512]i32 = zeroed()\n    leaf()\n    leaf()\n}\n"
+	const chain = `fn leaf() {}
+
+fn mid() {
+    leaf()
+}
+
+fn top() {
+    var room: [64]i32 = zeroed()
+    mid()
+}
+
+fn main() {
+    var room: [256]i32 = zeroed()
+    top()
+}
+`
 	const columns = `struct P {
     x: i64
 }
@@ -29,22 +55,35 @@ fn leaf(x: i64) -> i64 {
 	for _, tc := range []struct{ name, source, want string }{
 		{"one-call", "fn leaf() {}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
 		{"no-call", "fn leaf() {}\n\nfn main() {}\n", ""},
-		{"two-calls", "fn leaf() {}\n\nfn main() {\n    leaf()\n    leaf()\n}\n", ""},
-		{"two-callers", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {\n    leaf()\n    other()\n}\n", ""},
+		{"P-calls", "fn leaf() {}\n\nfn main() {\n    leaf()\n    leaf()\n}\n", "chdu_leaf"},
+		{"P-plus-one-calls", "fn leaf() {}\n\nfn main() {\n    leaf()\n    leaf()\n    leaf()\n}\n", ""},
+		{"N-tokens", functionOfSize(100) + twice, "chdu_leaf"},
+		{"N-plus-one-tokens", functionOfSize(101) + twice, ""},
+		{"one-call-over-N", functionOfSize(101) + strings.Replace(twice, "    leaf()\n", "", 1), "chdu_leaf"},
+		{"expanded-tokens", functionOfSize(46) + "fn mid() {\n    var room: [128]i32 = zeroed()\n    leaf()\n    leaf()\n}\n\n" +
+			strings.ReplaceAll(twice, "leaf()", "mid()"), "chdu_leaf"},
+		{"two-callers", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {\n    leaf()\n    other()\n}\n", "chdu_leaf"},
+		{"competing-leaves", "fn z() {}\n\nfn a() {}\n\nfn main() {\n    z()\n    a()\n}\n", "chdu_a"},
+		{"frame-at-limit", "fn leaf() {\n    var a: [1]i32 = zeroed()\n}\n\nfn main() {\n    var a: [1]i32 = zeroed()\n    leaf()\n}\n", "chdu_leaf"},
+		{"frame-over-limit", "fn leaf() {\n    var a: [2]i32 = zeroed()\n}\n\nfn main() {\n    var a: [1]i32 = zeroed()\n    leaf()\n}\n", ""},
 		{"called-by-unused", "fn leaf() {}\n\nfn other() {\n    leaf()\n}\n\nfn main() {}\n", "chdu_leaf"},
 		{"defined-after-call", "fn main() {\n    leaf()\n}\n\nfn leaf() {}\n", "chdu_leaf"},
-		{"chain", "fn leaf() {}\n\nfn mid() {\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf"},
+		{"chain", chain, "chdu_leaf chdu_mid chdu_top"},
+		{"chain-frame-over-limit", "fn leaf() {}\n\nfn mid() {\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", "chdu_leaf"},
+		{"unmarked-callee", "fn leaf() {}\n\nfn mid() {\n    leaf()\n    leaf()\n    leaf()\n}\n\nfn main() {\n    mid()\n}\n", ""},
 		{"recursion", "fn f(n: i64) {\n    f(n)\n}\n\nfn main() {}\n", ""},
+		{"mutual-recursion", "fn f() {\n    g()\n}\n\nfn g() {\n    f()\n}\n\nfn main() {\n    f()\n}\n", ""},
 		{"main-called", "fn main() {}\n\nfn other() {\n    main()\n}\n", ""},
 		{"main-only", "fn main() {}\n", ""},
-		{"argument", "fn leaf(x: i64) -> i64 {\n    return x\n}\n\nfn f(x: i64) {\n    print(x)\n}\n\nfn main() {\n    f(leaf(1))\n}\n", "chdu_f chdu_leaf"},
+		{"argument", "fn leaf(x: i64) -> i64 {\n    return x\n}\n\nfn f(x: i64) {\n    print(x)\n}\n\nfn main() {\n    var room: [64]i32 = zeroed()\n    f(leaf(1))\n}\n", "chdu_f chdu_leaf"},
 		{"name-in-text", "fn leaf() {}\n\nfn main() {\n    print(\"chdu_leaf(\")\n    leaf()\n}\n", "chdu_leaf"},
 		{"external", "extern \"external\" fn ext()\n\nfn leaf() {\n    ext()\n}\n\nfn main() {\n    leaf()\n}\n", "chdu_leaf"},
 		{"defer-at-one-exit", "fn leaf() {}\n\nfn main() {\n    defer leaf()\n    print(1)\n}\n", "chdu_leaf"},
 		{"defer-at-shared-exits", "fn leaf() {}\n\nfn f(x: Option[i64]) -> i64 {\n    defer leaf()\n    match x {\n        Some(v) {\n            return v\n        }\n        None {\n            return 0\n        }\n    }\n}\n\nfn main() {}\n", "chdu_leaf"},
 		{"loop-once", columns + "fn main() {\n    var s = 0\n    for i in 0..3 {\n        s = leaf(s)\n    }\n    print(s)\n}\n", "chdu_leaf"},
-		{"loop-twice", columns + "fn f(ps: mut soa []P, n: i64) {\n    for i in 0..n {\n        ps[i].x = leaf(i)\n    }\n}\n\nfn main() {}\n", ""},
-		{"generic-uses", "fn one[T](x: T) {}\n\nfn two[T](x: T) {}\n\nfn main() {\n    one(true)\n    one(1)\n    two(1)\n    two(2)\n}\n", "chdg_1_chdu_one chdg_2_chdu_one"},
+		{"loop-twice", columns + "fn f(ps: mut soa []P, n: i64) {\n    for i in 0..n {\n        ps[i].x = leaf(i)\n    }\n}\n\nfn main() {}\n", "chdu_leaf"},
+		{"generic-uses", "fn one[T](x: T) {}\n\nfn two[T](x: T) {}\n\nfn main() {\n    var room: [256]i32 = zeroed()\n    one(true)\n    one(1)\n    two(1)\n    two(2)\n}\n", "chdg_1_chdu_one chdg_2_chdu_one chdg_3_chdu_two"},
+		{"generic-caller", "fn leaf() {}\n\nfn f[T](x: T) {\n    leaf()\n}\n\nfn main() {\n    f(true)\n}\n", "chdu_leaf"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, frames := translateStackSource(t, tc.source)
@@ -144,6 +183,81 @@ fn main() {
     print(mid(3))
 }
 `
+
+// Rule 11.8. A large callee cannot crowd a small callee out of the first compilation.
+func TestInlineLargeCallee(t *testing.T) {
+	const source = `fn big(n: i64) {
+    var a: [4096]i32 = zeroed()
+    for i in 0..4096 {
+        a[i] = i32(i)
+    }
+    let index = n & 4095
+    assert(a[index] == i32(index))
+}
+
+fn small() {
+    print(7)
+}
+
+fn main() {
+    big(clock_ns())
+    small()
+}
+`
+	dir := t.TempDir()
+	t.Setenv("REAL_CC", compilerName())
+	t.Setenv("KEEP", dir)
+	t.Setenv("INLINE", "good")
+	t.Setenv("CC", testFile(t, filepath.Join(dir, "cc"), inlineCC, 0700))
+	runProgram(t, source, "7\n", "", "--no-cache")
+	requireFileContents(t, filepath.Join(dir, "calls"), "inline\n")
+	data, err := os.ReadFile(filepath.Join(dir, "inline.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks := inlineMark.FindAllStringSubmatch(string(data), -1)
+	if len(marks) != 1 || marks[0][1] != "chdu_small" {
+		t.Fatalf("marked definitions: %v", marks)
+	}
+}
+
+// Rule 11.8. The sprite loop's two helpers have no calls left after compilation.
+func TestInlineSprites(t *testing.T) {
+	dir := t.TempDir()
+	workloads, err := filepath.Abs("../../../bench/runtime/workloads")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := compilerName()
+	t.Setenv("REAL_CC", cc)
+	t.Setenv("KEEP", dir)
+	t.Setenv("INLINE", "good")
+	t.Setenv("CC", testFile(t, filepath.Join(dir, "cc"), inlineCC, 0700))
+	var stderr bytes.Buffer
+	args := []string{"build", filepath.Join(workloads, "sprites.chi"),
+		"--link", filepath.Join(workloads, "sprites_draw.c"), "--no-cache", "-o", filepath.Join(dir, "sprites")}
+	if code := run(args, &stderr); code != 0 {
+		t.Fatalf("build exited %d: %s", code, &stderr)
+	}
+	requireFileContents(t, filepath.Join(dir, "calls"), "inline\n")
+	family, _, err := interrupts(nil).cCompilerFamily(cc, dir, &stderr)
+	if err != nil {
+		t.Fatalf("C compiler family: %v: %s", err, &stderr)
+	}
+	flags := generatedCFlags(cCompilerFlags(false, family, runtime.GOARCH), family)
+	asmPath := filepath.Join(dir, "sprites.s")
+	if out, err := exec.Command(cc, append(flags, "-S", filepath.Join(dir, "inline.c"), "-o", asmPath)...).CombinedOutput(); err != nil {
+		t.Fatalf("assembly: %v: %s", err, out)
+	}
+	assembly, err := os.ReadFile(asmPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	call := regexp.MustCompile(`(?m)^\s*(?:bl|callq?)\s+_?chdu_(?:is_wall|update_sprites)(?:[.@\s]|$)`)
+	if match := call.Find(assembly); match != nil {
+		t.Fatalf("call in the first compilation: %s", match)
+	}
+}
 
 // buildInline builds inlineSource, with its external function in C if link is set
 // and otherwise with one in Chidoli.

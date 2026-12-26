@@ -152,8 +152,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	g.globalInit.Reset()
 	var body functionBuffer
 	var pass bodyState
-	places := make(map[string]int)
-	var leaves []string
+	inline := make(inlineGraph, len(functions))
 	buffered := bufio.NewWriter(&body)
 	for _, function := range functions {
 		fn := function.fn
@@ -202,12 +201,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 		} else {
 			g.code.Write(body.Bytes())
 		}
-		for _, callee := range pass.callees {
-			places[callee]++
-		}
-		if len(pass.callees) == 0 && names.symbol != mainSymbol {
-			leaves = append(leaves, names.symbol)
-		}
+		inline.add(names.symbol, fn.DeclTokens, costs[names.symbol], pass.callees)
 		g.sourceLine = pass.sourceLine
 		g.sourceFile = pass.sourceFile
 		g.tempBase = pass.next
@@ -216,11 +210,7 @@ func (trace Recording) generateC(tree *ast.Program, checked check.Program, path 
 	if err := g.code.Flush(); err != nil {
 		return frames, err
 	}
-	for _, name := range leaves {
-		if places[name] == 1 {
-			frames.Inline[name] = true
-		}
-	}
+	inline.mark(frames.Inline)
 	_, err = io.WriteString(out, entry)
 	return frames, err
 }
